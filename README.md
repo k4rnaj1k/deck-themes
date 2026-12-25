@@ -23,6 +23,8 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - the soft white glow behind the selected icon, 0.6 s in and 0.6 s out
 - **Photo**: screenshots by game, with thumbnails, a full-screen viewer and its control panel (Y): zoom, turn, slideshow
 - **Music**: albums and numbered tracks, and the console's player with its control panel (Y): shuffle, repeat, crossfade
+- **PlayStation Network → PlayStation Store**: the PSP's store page as it looked in 2010, filled with the Steam Store (new releases, top
+  sellers, offers, your wishlist, search, prices, screenshots); buying opens Steam's own page
 - the options panel (Y) on the right third of the screen
 - the twelve month colours and the moving sheet of light
 - the three-bar battery, which empties from its tip

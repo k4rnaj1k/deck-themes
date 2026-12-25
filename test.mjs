@@ -74,6 +74,14 @@ try {
   })(), (async () => {
     const { page, errors } = await open(true);
     assert.equal(await selected(page), "Game");
+    // the store opens, says why it is empty, and can be left again
+    await page.locator("[data-psp-xmb]").click({ position: { x: 900, y: 700 } });
+    for (let i = 0; i < 9 && (await selected(page)) !== "PlayStation Network"; i++) await key(page, "ArrowRight", 250);
+    await key(page, "Enter", 1800);
+    assert.equal(await page.locator(".dht-psp-store-side").count(), 8, "the store opens");
+    await shot(page, "native-store");
+    await key(page, "Escape", 300); await key(page, "Enter", 400);
+    assert.equal(await page.locator(".dht-psp-store").count(), 0, "the store closes");
     assert.deepEqual(errors, []);
     console.log("PASS native theme without a Decky backend");
   })()]);

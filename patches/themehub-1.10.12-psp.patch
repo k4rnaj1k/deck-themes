@@ -111,10 +111,10 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..444d167 100644
+index c51796f..04415b1 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
-@@ -15,20 +15,22 @@ import { openDestination } from "../destinations";
+@@ -15,20 +15,23 @@ import { openDestination } from "../destinations";
  import { CSSProperties, ReactNode, useEffect, useMemo, useRef, useState } from "react";
  import { AnimCanvas } from "../canvas";
  import { useReportFocus } from "../focus";
@@ -137,10 +137,11 @@ index c51796f..444d167 100644
 -import { fmtDuration, fmtSize, LocalVideo, LocalVideoView, TrailerVideo, useScreenshots, useVideos } from "../media";
 +import { fmtDuration, fmtSize, LocalVideo, LocalVideoView, Shot, TrailerVideo, useScreenshots, useVideos } from "../media";
 +import { FormatBadge, PspMusicScreen, PspOptionsHint, PspPhotoViewer, TrackNumber } from "./pspScreens";
++import { PspStore } from "./pspStore";
  import { applyPreset, currentPresetId, presetGroups } from "../presets";
  import { downloadLine, pauseDownload, removeDownload, resumeDownload, useDownloads } from "../downloads";
  import { fmtClock, MusicAlbum, musicPlaybackItems, musicPlayer, useMusic, usePlayer } from "../musicPlayer";
-@@ -80,14 +82,47 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
+@@ -80,14 +83,47 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
  
  type Variant = "ps3" | "psp";
  
@@ -191,7 +192,7 @@ index c51796f..444d167 100644
    if(variant==="psp" && name==="music") return <svg viewBox="0 0 64 64" style={style} aria-hidden="true"><defs><linearGradient id="pspNote" x2="0" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#bfc0c1"/></linearGradient></defs><path d="M28 5 L52 10 V45 C52 57 32 62 32 51 C32 45 40 41 47 42 V17 L33 13 V48 C33 60 12 65 12 54 C12 47 21 43 28 45 Z" fill="url(#pspNote)" stroke="#efefef" strokeWidth="1"/></svg>;
    if(variant==="psp" && (name==="globe"||name==="network")) return <svg data-icon-source="authored-fallback" viewBox="0 0 64 64" style={style} aria-hidden="true"><g fill="none" stroke="#eee" strokeWidth="3"><circle cx="32" cy="32" r="25"/><ellipse cx="32" cy="32" rx="11" ry="25"/><path d="M7 32h50M12 18h40M12 46h40"/></g></svg>;
    const recreated=PS3_ICONS[name];
-@@ -158,6 +193,10 @@ interface XItem {
+@@ -158,6 +194,10 @@ interface XItem {
    visual?: XmbVisual; // theme-supplied state picture (loading…), only when the theme has one
    game?: Game;
    image?: string; // picture icon (screenshots)
@@ -202,7 +203,7 @@ index c51796f..444d167 100644
    trailer?: boolean; // Video category: plays the game's trailer
    video?: LocalVideo; // Video category: a video stored on the Deck
    children?: () => XItem[];
-@@ -174,7 +213,7 @@ interface XCat {
+@@ -174,7 +214,7 @@ interface XCat {
    start?: number;
  }
  
@@ -211,7 +212,7 @@ index c51796f..444d167 100644
  const LAYOUT = {
    ps3: {
      catY: 0.27,
-@@ -232,33 +271,74 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
+@@ -232,33 +272,74 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
  
  /** The PSP's own proportions, measured on console screenshots (480 × 272) and fitted to the
   *  screen. TV mode's safe margins shrink the stage, so they are respected automatically; its
@@ -300,7 +301,7 @@ index c51796f..444d167 100644
  // ───────────── background ─────────────
  function nightFactor(d: Date) {
    // Darker late at night, brightest mid-day (the PS3 dims through the day).
-@@ -267,7 +347,7 @@ function nightFactor(d: Date) {
+@@ -267,7 +348,7 @@ function nightFactor(d: Date) {
    return 0.18 + 0.82 * day;
  }
  
@@ -309,7 +310,7 @@ index c51796f..444d167 100644
    const surface = styleOf(useSettings(), "ps3");
    const themeBackground = surface<boolean>("themeBackground");
    const themeEffects = surface<boolean>("themeEffects");
-@@ -292,9 +372,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -292,9 +373,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
    const bg =
      variant === "ps3"
        ? `radial-gradient(ellipse at 30% 35%, ${rgb(lighten(mid, 0.12))} 0%, transparent 60%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(mid)} 55%, ${rgb(bot)} 100%)`
@@ -323,7 +324,7 @@ index c51796f..444d167 100644
    ) : null;
    return (
      <div style={{ position: "absolute", inset: 0 }}>
-@@ -317,9 +399,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -317,9 +400,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
            {/* your own wallpaper is dimmed for legibility; a theme's background is shown as the console shows it */}
            {userWall && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)" }} />}
          </>
@@ -334,7 +335,7 @@ index c51796f..444d167 100644
      </div>
    );
  }
-@@ -460,38 +540,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
+@@ -460,38 +541,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
    ctx.globalCompositeOperation = "source-over";
  }
  
@@ -373,7 +374,7 @@ index c51796f..444d167 100644
  /** A .ctf's own font (its .pgf, converted to TrueType by the backend) for the XMB's text. */
  const loadedFonts = new Map<string, Promise<string | null>>();
  function useThemeFont(font: { name: string; ttf: string } | null) {
-@@ -634,7 +682,22 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
+@@ -634,7 +683,22 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
    );
  }
  
@@ -397,7 +398,7 @@ index c51796f..444d167 100644
    const bat = useBattery();
    const { W, H } = useStage();
    const date = fmtDate(now);
-@@ -644,7 +707,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -644,7 +708,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
    const clockText = `${date} ${fmtTime(now, h24)}`;
    const spanRef = useRef<HTMLSpanElement>(null);
    const [{ fit, ls }, setFitting] = useState({ fit: 1, ls: 0 });
@@ -406,7 +407,7 @@ index c51796f..444d167 100644
    useEffect(() => {
      const measure = () => {
        const el = spanRef.current;
-@@ -655,7 +718,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -655,7 +719,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        if (!w) return;
        const n = clockText.length, natural = (w - ls * n) / fit; // the width at fit 1 without spacing
        const want = CLOCK_CHAR * n * clockU * clockK;
@@ -415,7 +416,7 @@ index c51796f..444d167 100644
        if (Math.abs(next.fit - fit) > 0.015 || Math.abs(next.ls - ls) > 0.25) setFitting(next);
      };
      measure();
-@@ -664,7 +727,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -664,7 +728,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      if (ro && spanRef.current) ro.observe(spanRef.current);
      const timers = [150, 500, 1200, 3000].map((ms) => setTimeout(measure, ms)); // …and a few more looks in case the observer misses it
      return () => { ro?.disconnect(); timers.forEach(clearTimeout); };
@@ -424,7 +425,7 @@ index c51796f..444d167 100644
    if (variant === "psp") {
      // a theme can move the clock (e.g. to the bottom of the screen)
      const u = clockU;
-@@ -672,7 +735,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -672,7 +736,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      // from the centre, y up), moved by a theme's module patch (console_themes reads them as "right" and "mid"; checked on 276 real
      // shots). The layout's own x/y are not used by the console.
      const place = clock as (ThemeText & { right?: number; mid?: number }) | undefined;
@@ -433,7 +434,7 @@ index c51796f..444d167 100644
      const cy = (136 - (place?.mid ?? CLOCK_HOME.y)) * u;
      const banner = battery?.banner;
      const level = bat ? (bat.charging ? 1 : bat.level) : 1;
-@@ -681,14 +744,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -681,14 +745,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        {battery && !banner && <BatterySprite src={battery.battery} frames={battery.frames} level={bat ? (bat.charging ? 1 : bat.level) : 1} h={u} band />}
        {banner && bat && <BatteryBannerView banner={banner} u={u} W={W} level={level} charging={!!bat.charging} animate={animate} />}
        {/* the text: its right end at the place (stock 443 of 480), its line's middle at the height (stock 13 from the top) */}
@@ -451,7 +452,7 @@ index c51796f..444d167 100644
          </div>
        )}
        </>
-@@ -724,10 +787,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -724,10 +788,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
    const s = api.settings;
    const { W, H } = useStage();
    const pspSkin = usePsp();
@@ -467,7 +468,7 @@ index c51796f..444d167 100644
    const now = useClock(15000);
    const menu = useMenu();
    const p3tSkin = useP3t();
-@@ -769,10 +833,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -769,10 +834,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // Standard options → Colour picks the wave colour when the XMB's own colour is left on "by month"
    const tint = colorIdx < 0 && /^#/.test(s.tint) ? s.tint : "";
    const color = hex(cssColor || tint || (variant === "ps3" ? PS3_MONTHS : PSP_MONTHS)[month]);
@@ -478,11 +479,12 @@ index c51796f..444d167 100644
    const folderItems = (games: Game[]) => () => games.map(gameItem);
  
 +  const nestGames = accurate && api.lib.games.length > 0;
++  const [storeOpen, setStoreOpen] = useState(false);
 +  const [viewer, setViewer] = useState<{ list: Shot[]; index: number } | null>(null);
    const cats: XCat[] = useMemo(() => {
      const themeItems = (): XItem[] => presetGroups().map(group=>({key:group.name,label:group.name,icon:"folder",children:()=>group.presets.map(p=>({key:p.id,label:p.label,icon:"palette",sub:p.id===currentPresetId()?"Current preset":undefined,action:()=>applyPreset(p)}))}));
      const colorItems = (): XItem[] => [
-@@ -786,7 +854,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -786,7 +856,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
        for (const c of api.lib.collections) games.push({ key: `col-${c.id}`, label: c.name, icon: "folder", p3t: "icon_savedata", sub: `${c.games.length} items`, children: folderItems(c.games) });
      }
      const firstGame = games.length;
@@ -493,7 +495,7 @@ index c51796f..444d167 100644
      const settingsCat: XCat = {
        key: "settings",
        label: "Settings",
-@@ -856,6 +926,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -856,6 +928,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
          });
        }
      }
@@ -513,7 +515,7 @@ index c51796f..444d167 100644
      const photo: XCat = { key: "photo", label: "Photo", icon: "photo", p3t: "icon_photo", items: photoItems };
      // Video: videos stored on the Deck (Steam recordings, files); store trailers optional
      const videoItems: XItem[] = [];
-@@ -887,6 +970,10 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -887,6 +972,10 @@ export function XmbHome({ variant }: { variant: Variant }) {
        }
        if (!vids.length) videoItems.push({ key: "vnone", label: "No videos", icon: "video", p3t: "icon_video", visual: "unknown", sub: "Steam game recordings and videos in Videos, Downloads or on an SD card show up here" });
      }
@@ -524,7 +526,7 @@ index c51796f..444d167 100644
      const video: XCat = { key: "video", label: "Video", icon: "video", p3t: "icon_video", items: videoItems };
      // PSP: Extras only exists when the theme has an Extras ("+") icon, like on firmware that shows it
      // …and only when that icon belongs to the theme's category row: a one-bar theme whose bar has no "+" (Large Original Midnight
-@@ -922,11 +1009,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -922,11 +1011,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
        if (!music.length) musicItems.push({ key: "m-none", label: "No music", icon: "music", p3t: "icon_music", visual: "unknown", sub: "Steam soundtracks and music in Music or on an SD card show up here" });
      }
      musicItems.push({ key: "player", label: "Music Player", icon: "music", p3t: "icon_music", sub: "Albums, queue, shuffle and repeat", action: () => openDestination({ place: "music" }) });
@@ -537,7 +539,8 @@ index c51796f..444d167 100644
 +      })) : [{ key: "m-none", label: "There are no tracks.", icon: "music" as IconName, sub: "Steam soundtracks and music in Music or on an SD card show up here" }] });
 +    }
      const music_: XCat = { key: "music", label: "Music", icon: "music", p3t: "icon_music", items: musicItems };
-     const psn: XCat = {key:"psn",label:"PlayStation Network",icon:"psn",p3t:"icon_psn",items:[{key:"store",label:"PlayStation Store",sub:"Steam Store catalog",icon:"store",p3t:"icon_store",action:()=>openSteam("store")},{key:"account",label:"Account",icon:"user",p3t:"icon_user",action:()=>openSteam("friends")}]};
+-    const psn: XCat = {key:"psn",label:"PlayStation Network",icon:"psn",p3t:"icon_psn",items:[{key:"store",label:"PlayStation Store",sub:"Steam Store catalog",icon:"store",p3t:"icon_store",action:()=>openSteam("store")},{key:"account",label:"Account",icon:"user",p3t:"icon_user",action:()=>openSteam("friends")}]};
++    const psn: XCat = {key:"psn",label:"PlayStation Network",icon:"psn",p3t:"icon_psn",items:[{key:"store",label:"PlayStation Store",sub:stockLook?undefined:"Steam Store catalog",icon:"store",p3t:"icon_store",action:()=>stockLook?setStoreOpen(true):openSteam("store")},{key:"account",label:"Account",icon:"user",p3t:"icon_user",action:()=>openSteam("friends")}]};
      const tv: XCat = {key:"tv",label:"TV / Video Services",icon:"tv",p3t:"icon_tv",items:[{key:"trailers",label:"Game Trailers",icon:"video",p3t:"icon_video",children:()=>api.lib.games.filter(g=>!g.shortcut).map(g=>({key:`tr${g.appid}`,label:g.name,game:g,trailer:true}))},...api.lib.apps.map(g=>({key:`app${g.appid}`,label:g.name,game:g,icon:"apps" as IconName}))]};
      // a PSP opens every category on its top entry; the PS3 starts the Game column on the first game
 -    const game: XCat = { key: "game", label: "Game", icon: "game", p3t: "icon_game", items: games, start: variant === "psp" ? 0 : Math.min(firstGame, games.length - 1) };
@@ -545,7 +548,7 @@ index c51796f..444d167 100644
      if (variant === "psp") {
        // Extras (the "+" category of later PSP firmware): Steam's tools, non-Steam shortcuts and apps
        const shortcuts = api.lib.games.filter((g) => g.shortcut);
-@@ -959,12 +1054,17 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -959,12 +1056,17 @@ export function XmbHome({ variant }: { variant: Variant }) {
      };
      const friends: XCat = { key: "friends", label: "Friends", icon: "friends", p3t: "icon_friend", items: [{ key: "chat", p3t: "icon_chatroom", label: "Friends & Chat", icon: "friends", action: () => openSteam("friends") }] };
      return [users, settingsCat, photo, music_, video, tv, game, network, psn, friends];
@@ -565,7 +568,7 @@ index c51796f..444d167 100644
  
    const cat = cats[clamp(catIdx, 0, cats.length - 1)];
    const inFolder = stack.length > 0;
-@@ -984,19 +1084,24 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -984,19 +1086,24 @@ export function XmbHome({ variant }: { variant: Variant }) {
    useEffect(() => {
      setPreviewKey("");
      setBackdrop(null);
@@ -593,7 +596,7 @@ index c51796f..444d167 100644
    // PSP: the info bar drops down when a download starts or finishes
    const [infoMsg, setInfoMsg] = useState("");
    const seenDl = useRef<Map<number, { active: boolean; completed: boolean }> | null>(null);
-@@ -1029,7 +1134,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1029,7 +1136,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
      if (!it) return;
      if (it.children) {
        const kids = it.children();
@@ -602,7 +605,7 @@ index c51796f..444d167 100644
        selectSound();
      } else if (it.game && it.trailer) {
        api.playTrailer(it.game);
-@@ -1062,19 +1167,32 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1062,19 +1169,32 @@ export function XmbHome({ variant }: { variant: Variant }) {
      } else menu.open(extra);
    };
  
@@ -641,7 +644,7 @@ index c51796f..444d167 100644
          return true;
        }
        case "l1":
-@@ -1139,7 +1257,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1139,7 +1259,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // …and the item list hangs from the layout's category container, not from the bar: the selected row sits at the container's
    // place (Blackstorm, Midnight Black: the middle of the screen; Persona 3: turned with the bar, just above its left end),
    // the rows above and below it in a column through that place, and the bar is drawn over the rows that run under it
@@ -650,7 +653,7 @@ index c51796f..444d167 100644
    const hang = bar && bar.ix != null && bar.iy != null ? { x: W / 2 + bar.ix * nat, y: bar.tilt ? H - (136 + bar.iy) * nat : H / 2 - bar.iy * nat } : null;
    const itemX = hang ? hang.x : L.catX; // column centre
    // The "large" XMB family (Large Original, Midnight Black, Blue Neon, Large Black/White, Organ; console_themes sets catBar.big): the
-@@ -1160,12 +1278,23 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1160,12 +1280,23 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = pngDim(skinIcon(it.p3t));
      return d ? [d[0] * itemK, d[1] * itemK] : null;
    };
@@ -676,7 +679,7 @@ index c51796f..444d167 100644
    const selDrop = () => Math.max(L.selGapBelow, catLabelBottom + L.labelGap + (items[sel] ? cell(items[sel], true)[1] : L.iconSel[1]) / 2);
    const below = (i: number) =>
      (hang ? hang.y : catY + selDrop()) +
-@@ -1173,12 +1302,18 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1173,12 +1304,18 @@ export function XmbHome({ variant }: { variant: Variant }) {
        : lay.pitch // PSP-accurate: even rows, like the console (a selected game icon pushes them a little further)
          ? (items[sel]?.game ? L.iconSel[1] / 2 - L.icon[1] / 2 : 0) + (i - sel) * lay.pitch
          : L.iconSel[1] / 2 - L.icon[1] / 2 + 18 + (i - sel) * L.gap);
@@ -699,7 +702,7 @@ index c51796f..444d167 100644
  
    // live state under a row: a download's progress, the playing track's time
    const dlOf = (it: XItem) => {
-@@ -1215,12 +1350,30 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1215,12 +1352,30 @@ export function XmbHome({ variant }: { variant: Variant }) {
        </div>
      );
    };
@@ -732,7 +735,7 @@ index c51796f..444d167 100644
            {vis("defaultThumb") && <img src={vis("defaultThumb")} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />}
            <GameArt g={it.game} kind="landscape" style={{ width: "100%", height: "100%", position: "relative" }} />
            {/* like the console's animated icons: after resting on a game, its trailer plays inside the icon */}
-@@ -1235,20 +1388,93 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1235,20 +1390,93 @@ export function XmbHome({ variant }: { variant: Variant }) {
            {selected && previewKey === it.key && <LocalVideoView video={it.video} sound={false} loop style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
          </div>
        );
@@ -830,7 +833,7 @@ index c51796f..444d167 100644
        </div>
      );
    };
-@@ -1262,102 +1488,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1262,102 +1490,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // bigger words push the categories apart instead of running into each other
    const catGap = wordAspect > 1 ? Math.max(L.catGap, wordH * wordAspect * 1.08) : L.catGap;
  
@@ -936,7 +939,7 @@ index c51796f..444d167 100644
            // a turned bar (Persona 3): the rows below the selected one run down the left edge, under the bar's blue band and out past its
            // lower edge, where the console shows nothing (real shot: only the selected row's name, on the orange band)
            if (bar?.tilt && i > sel) return null;
-@@ -1389,7 +1527,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1389,7 +1529,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  style={{ position: "absolute", left: hang.x - iw / 2, top: y - ih / 2, width: iw, height: ih }}>
                  {pic && nm
                    ? <img src={pic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: iw, height: ih, clipPath: cut, WebkitClipPath: cut } as CSSProperties} />
@@ -945,7 +948,7 @@ index c51796f..444d167 100644
                  {nm?.fill && nm.x0 != null && nm.x1 != null && <div style={{ position: "absolute", left: nm.x0 * k, top: nm.top * k, width: (nm.x1 - nm.x0) * k, height: (nm.bottom - nm.top) * k, background: nm.fill }} />}
                  <div className="dht-xmb-label" style={{ position: "absolute", left: nm?.fill && nm.x0 != null && nm.x1 != null ? nm.x0 * k : "50%", width: nm?.fill && nm.x0 != null && nm.x1 != null ? (nm.x1 - nm.x0) * k : undefined, top: band.top, transform: nm?.fill ? undefined : "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
                    <span className="dht-xmb-title" style={{ fontFamily: tile ? "inherit" : "var(--dht-xmb-font, inherit)", color: ink ?? "var(--dht-xmb-text, #fff)", textShadow: ink ? undefined : "0 1px 2px rgba(0,0,0,0.65)", whiteSpace: "nowrap", overflow: tile ? "hidden" : undefined, textOverflow: tile ? "ellipsis" : undefined, maxWidth: tile ? "100%" : W * 0.7, fontSize: `calc(${fs}px * var(--dht-xmb-text-scale, 1))`, lineHeight: `${Math.max(band.bottom - band.top, fs)}px`, textTransform: tile ? "uppercase" : undefined, letterSpacing: tile ? "0.08em" : undefined }}>{it.label}</span>
-@@ -1407,18 +1545,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1407,18 +1547,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
                onClick={()=>{setSel(i);activate(it);}}
                style={{
                  position: "absolute",
@@ -969,7 +972,7 @@ index c51796f..444d167 100644
                {/* the theme's focus line under the selected row */}
                {selected && vis("focusLine") && <img src={vis("focusLine")} alt="" className="dht-xmb-focusline" style={{ position: "absolute", left: 0, top: ih + L.lineGap * 2, width: Math.min(W - (itemX - iw / 2) - 24, iw + L.textGap + 337 * (lay.box ? lay.box / 48 : 1)), height: Math.max(2, 4 * (lay.box ? lay.box / 48 : 1)), pointerEvents: "none" }} />}
                <div className="dht-xmb-label" style={{ opacity: variant === "psp" && !selected ? fx.textLevel / 100 : 1, boxShadow:"none",filter:"none",background:"transparent",display: "flex", flexDirection: "column", gap: L.lineGap, visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
-@@ -1431,10 +1570,131 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1431,10 +1572,131 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  {selected && it.game && <span style={{ ...label, fontSize: L.subFont - 2, opacity: 0.65 }}>Last played: {fmtLastPlayed(it.game.lastPlayed)}</span>}
                  {selected && it.game && <Badges g={it.game} size={L.subFont - 4} style={{ marginTop: 4 }} />}
                </div>
@@ -985,7 +988,7 @@ index c51796f..444d167 100644
 +      <Stage>
 +        {variant==='ps3'&&<Ps3Pointers pointers={fx.icons?rawSkin?.pointers:undefined}/>}
 +        <div style={{ position: "absolute", inset: 0, filter: fx.bgLevel !== 100 ? `brightness(${fx.bgLevel / 100})` : undefined }}>
-+          <XmbBackground variant={variant} color={color} animate={s.animations} now={now} skin={skin} fx={fx} palette={palette} month={month} />
++          <XmbBackground variant={variant} color={color} animate={s.animations && !storeOpen && !viewer} now={now} skin={skin} fx={fx} palette={palette} month={month} />
 +        </div>
 +        {/* the selected game's own backdrop fades in after a moment, like PIC1 on the console */}
 +        {backdrop && (
@@ -1002,7 +1005,7 @@ index c51796f..444d167 100644
 +        <style>{".dht-xmb-shadowed > div > div{box-shadow:none!important}"}</style>
 +        <ThemeFontStyle font={fx.font ? skin?.font ?? null : null} />
 +        {variant === "ps3" && fx.font && PS3_FONT_STYLES[rawSkin?.look?.font ?? 0] && <style>{`.dht-root{--dht-xmb-font:${PS3_FONT_STYLES[rawSkin!.look!.font!]}}`}</style>}
-+        {!(stockLook && (musicOpen || viewer)) && <XmbStatus variant={variant} now={now} h24={s.clock24} k={s.tvMode ? 1.08 : 1} battery={fx.visuals ? rawSkin?.status : null} clock={fx.labels ? rawSkin?.text?.clock : undefined} animate={s.animations} size={fit} />}
++        {!(stockLook && (musicOpen || viewer || storeOpen)) && <XmbStatus variant={variant} now={now} h24={s.clock24} k={s.tvMode ? 1.08 : 1} battery={fx.visuals ? rawSkin?.status : null} clock={fx.labels ? rawSkin?.text?.clock : undefined} animate={s.animations} size={fit} />}
 +
 +        {/* category bar */}
 +        <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, opacity: (inFolder && !nest) || musicOpen ? 0 : 1, transition: "opacity 200ms", zIndex: bar ? 2 : undefined, pointerEvents: bar ? "none" : undefined }}>
@@ -1102,13 +1105,14 @@ index c51796f..444d167 100644
          {items.length === 0 && (
            <div style={{ position: "absolute", left: itemX - 40, top: catY + L.selGapBelow - 14, color: "#fff", opacity: 0.7, fontSize: L.font }}>{localText("noItems")}</div>
          )}
-@@ -1443,7 +1703,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1443,7 +1705,10 @@ export function XmbHome({ variant }: { variant: Variant }) {
          {variant === "psp" && <XmbInfoBar W={W} H={H} message={infoMsg} art={art} text={fx.labels ? rawSkin?.text?.info : undefined} />}
          {variant === "ps3" && <Ps3Notifications W={W} message={infoMsg} art={skin?.visuals?.notice} />}
          {downloads.running && <XmbBusy W={W} H={H} art={art} />}
 -        {variant === "psp" && <XmbMusicScreen W={W} H={H} art={art} />}
 +        {variant === "psp" && (stockLook ? <PspMusicScreen W={W} H={H} u={nat} badge={rgb(palette.grid[1])} /> : <XmbMusicScreen W={W} H={H} art={art} />)}
-+        {stockLook && !menu.isOpen && !musicOpen && !viewer && <PspOptionsHint key={`${columnKey}/${sel}`} u={nat} on={!!cur?.game || !!cur?.track} />}
++        {stockLook && !menu.isOpen && !musicOpen && !viewer && !storeOpen && <PspOptionsHint key={`${columnKey}/${sel}`} u={nat} on={!!cur?.game || !!cur?.track} />}
++        {storeOpen && <PspStore W={W} H={H} lib={api.lib} onClose={() => setStoreOpen(false)} onLaunch={(g) => api.launch(g)} />}
 +        {viewer && <PspPhotoViewer {...viewer} W={W} H={H} u={nat} onClose={(i) => { setViewer(null); setSel(clamp(sel + i - viewer.index, 0, items.length - 1)); }} />}
          <MenuView menu={menu} variant={variant === "psp" ? "psp" : "xmb"} art={variant === "psp" && fx.visuals ? { panel: rawSkin?.visuals?.optionMenu, focus: rawSkin?.visuals?.menuFocus } : undefined} />
          {gameBackgroundPicker.view}
@@ -1523,6 +1527,381 @@ index 0000000..d88a222
 +  }
 +  ctx.restore();
 +};
+diff --git a/src/themes/pspStore.tsx b/src/themes/pspStore.tsx
+new file mode 100644
+index 0000000..ab5f0aa
+--- /dev/null
++++ b/src/themes/pspStore.tsx
+@@ -0,0 +1,369 @@
++// The PlayStation Store as it looked on the PSP (rebuilt from a recording of 2010, the service is gone), filled with the Steam
++// Store: lists, wishlist, search, prices and descriptions are Steam's, and buying happens on Steam's own page.
++// Drawn in the console's 480 × 272 units; every symbol is drawn here.
++import { CSSProperties, ReactNode, useEffect, useRef, useState } from "react";
++import { Navigation } from "@decky/ui";
++import { pushModalInput } from "../input";
++import { Game, Library, openSteam } from "../library";
++import { playSound } from "../steam";
++import { showSteamKeyboard, opensKeyboardOnTap } from "../steamKeyboard";
++import { fmtPrice, loadStoreDetails, loadStoreLists, loadStoreWishlist, searchStore, StoreDetails, StoreItem } from "../store";
++import { PadKey, PspPhotoViewer } from "./pspScreens";
++
++const web = (path: string) => { try { Navigation.NavigateToSteamWeb("https://store.steampowered.com/" + path); } catch { /* no Steam around */ } };
++const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
++const text: CSSProperties = { fontFamily: "var(--dht-xmb-font, inherit)", whiteSpace: "nowrap" };
++const cut: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis" };
++const priceOf = (it: StoreItem) => (it.soon ? "Coming Soon" : it.free ? "Free" : fmtPrice(it.price, it.currency));
++
++type Page =
++  | { kind: "home" }
++  | { kind: "list"; title: string; tab: 0 | 1; items: StoreItem[] | null; error?: string; sel: number }
++  | { kind: "item"; it: StoreItem; details: StoreDetails | null; btn: number; scroll: number; reading: boolean };
++type Zone = "head" | "side" | "ban" | "rows";
++
++const SIDE: { label: string; list?: string; run?: () => void }[] = [
++  { label: "New Releases", list: "new" }, { label: "Top Sellers", list: "top" }, { label: "Special Offers", list: "specials" }, { label: "Coming Soon", list: "soon" },
++  { label: "Recommended", list: "featured" }, { label: "Download List", run: () => openSteam("downloads") }, { label: "Steam Website", run: () => web("") }, { label: "View All", list: "*" },
++];
++
++// ───────────── drawn parts ─────────────
++const Shapes = () => ( // the placeholder of a picture that is still loading
++  <svg viewBox="0 0 60 60" preserveAspectRatio="xMaxYMid meet" width="100%" height="100%" style={{ position: "absolute", inset: 0 }}><g fill="none" stroke="#d8ebfb" strokeWidth="3" opacity=".85" transform="translate(14 8)"><path d="M4 9l15-4 4 15-15 4zM29 20l9-17 10 15zM10 35l17 13M12 49l13-15" /><circle cx="42" cy="37" r="10" /></g></svg>
++);
++const Bag = ({ u }: { u: number }) => <svg viewBox="0 0 12 14" width={8 * u} height={10 * u}><path d="M1 5h10v8H1z" fill="#7fb8ea" /><path d="M3.500 5q0-4 2.500-4t2.500 4" fill="none" stroke="#7fb8ea" strokeWidth="1.200" /><path d="M3 7.200h2v2H3zM7 9.200l1.200-2 1.200 2zM3 10.300l2 2m0-2-2 2" fill="none" stroke="#0a3a80" strokeWidth=".7" /><circle cx="8.200" cy="11.300" r="1" fill="none" stroke="#0a3a80" strokeWidth=".7" /></svg>;
++const sym = (d: string) => <svg viewBox="0 0 24 24" width="100%" height="100%"><path d={d} fill="none" stroke="#e6f3ff" strokeWidth="2.600" strokeLinecap="round" strokeLinejoin="round" /></svg>;
++const HEAD: { label: string; icon: ReactNode; x: number; w: number }[] = [
++  { label: "Game", icon: <svg viewBox="0 0 24 16" width="100%" height="100%"><path d="M6 1h12q3 0 4 5l1.500 7q.5 3-2 2.500L17 11H7l-4.500 4.500Q0 16 .5 13L2 6q1-5 4-5z" fill="#fff" /></svg>, x: 141.6, w: 70 },
++  { label: "Wishlist", icon: <svg viewBox="0 0 24 22" width="100%" height="100%"><path d="M12 21C-6 9 5-3 12 5c7-8 18 4 0 16z" fill="#fff" /></svg>, x: 289, w: 72 },
++  { label: "Search", icon: sym("M10 4a6 6 0 1 0 .01 0M14.500 14.500 20 20"), x: 369, w: 22 },
++  { label: "Redeem Codes", icon: sym("M3 7h18v10H3zM7 10.500v3M11 10.500v3M15 10.500v3M18 10.500v3"), x: 394, w: 22 },
++  { label: "Download List", icon: sym("M12 3v10M8 9.500l4 4 4-4M4 14v6h16v-6"), x: 420, w: 22 },
++  { label: "Shopping Cart", icon: sym("M2 4h4l3 11h10l3-8H7M10 20h.01M18 20h.01"), x: 445, w: 22 },
++];
++
++function Pic({ src, style }: { src?: string; style: CSSProperties }) {
++  const [ok, setOk] = useState("");
++  return (
++    <div style={{ position: "relative", overflow: "hidden", background: "linear-gradient(135deg, #9fcbf2, #5c9fdc)", ...style }}>
++      {ok !== src && <Shapes />}
++      {src && <img src={src} alt="" decoding="async" onLoad={() => setOk(src)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: ok === src ? 1 : 0, transition: "opacity 200ms" }} />}
++    </div>
++  );
++}
++
++export function PspStore({ W, H, lib, onClose, onLaunch }: { W: number; H: number; lib: Library; onClose: () => void; onLaunch: (g: Game) => void }) {
++  const u = Math.min(W / 480, H / 272), ox = (W - 480 * u) / 2, oy = (H - 272 * u) / 2;
++  const [booting, setBooting] = useState(true);
++  const [lists, setLists] = useState<Record<string, StoreItem[]> | null>(null);
++  const [error, setError] = useState("");
++  const [pages, setPages] = useState<Page[]>([{ kind: "home" }]);
++  const [zone, setZone] = useState<Zone>("side");
++  const [idx, setIdx] = useState({ head: 0, side: 0, ban: 0, rows: 0 });
++  const [ask, setAsk] = useState<null | 0 | 1>(null); // "Do you want to exit?": Yes / No
++  const [search, setSearch] = useState(false);
++  const [query, setQuery] = useState("");
++  const [shots, setShots] = useState<string[] | null>(null);
++  const box = useRef<HTMLInputElement>(null), scrollBox = useRef<HTMLDivElement>(null), rowBox = useRef<HTMLDivElement>(null);
++  const [bar, setBar] = useState([0, 1]); // position and length of the scroll bar's lit part
++  const alive = useRef(true);
++  const page = pages[pages.length - 1];
++
++  useEffect(() => {
++    alive.current = true;
++    const t = setTimeout(() => setBooting(false), 1100);
++    loadStoreLists().then((l) => alive.current && setLists(l)).catch((e) => alive.current && setError(e instanceof Error ? e.message : "The store could not be loaded."));
++    return () => { alive.current = false; clearTimeout(t); };
++  }, []);
++
++  const change = (p: Partial<Extract<Page, { kind: "list" }>> | Partial<Extract<Page, { kind: "item" }>>) => setPages((s) => [...s.slice(0, -1), { ...s[s.length - 1], ...p } as Page]);
++  const push = (p: Page) => { setPages((s) => [...s, p]); setZone("rows"); };
++  const back = () => { setPages((s) => s.slice(0, -1)); if (pages.length === 2) setZone(zone === "head" ? "side" : homeZone.current); playSound("back"); };
++  const homeZone = useRef<Zone>("side");
++  const openList = (title: string, tab: 0 | 1, load: () => Promise<StoreItem[]>) => {
++    if (page.kind === "home") homeZone.current = zone;
++    const p: Page = { kind: "list", title, tab, items: null, sel: 0 };
++    push(p);
++    const put = (x: Partial<Extract<Page, { kind: "list" }>>) => alive.current && setPages((s) => s.map((q) => (q.kind === "list" && q.title === title && !q.items ? { ...q, ...x } : q)));
++    load().then((items) => put({ items })).catch((e) => put({ items: [], error: e instanceof Error ? e.message : "This list could not be loaded." }));
++  };
++  const openItem = (it?: StoreItem) => {
++    if (!it) return;
++    if (page.kind === "home") homeZone.current = zone;
++    push({ kind: "item", it, details: null, btn: 0, scroll: 0, reading: false });
++    loadStoreDetails(it.id).then((details) => details && alive.current && setPages((s) => s.map((q) => (q.kind === "item" && q.it.id === it.id ? { ...q, details } : q)))).catch(() => {});
++  };
++  const all = () => { const seen = new Set<number>(); return Object.values(lists ?? {}).flat().filter((x) => !seen.has(x.id) && !!seen.add(x.id)); };
++  const banners = (lists?.featured ?? []).slice(0, 3);
++  const fresh = (lists?.new ?? []).slice(0, 5), top = (lists?.top ?? []).slice(0, 10), rows = [...fresh, ...top];
++
++  const runHead = (i: number) => {
++    playSound("select");
++    if (i === 0) { setPages([{ kind: "home" }]); setZone("side"); }
++    else if (i === 1) { if (!(page.kind === "list" && page.tab === 1)) { setPages([{ kind: "home" }]); openList("Wishlist", 1, loadStoreWishlist); } else setZone("rows"); }
++    else if (i === 2) setSearch(true);
++    else if (i === 3) web("account/registerkey");
++    else if (i === 4) openSteam("downloads");
++    else web("cart/");
++  };
++  const runSide = (i: number) => {
++    const x = SIDE[i];
++    playSound("select");
++    if (x.run) return x.run();
++    if (lists) openList(x.label, 0, async () => (x.list === "*" ? all() : lists[x.list!] ?? []));
++  };
++  const doSearch = () => {
++    const q = query.trim();
++    if (!q) return;
++    setSearch(false);
++    setPages([{ kind: "home" }]);
++    openList(`“${q}”`, 0, () => searchStore(q));
++  };
++  useEffect(() => { if (search) showSteamKeyboard(box.current); }, [search]);
++
++  // what the item page offers
++  const owned = page.kind === "item" ? lib.byId.get(page.it.id) : undefined;
++  const buttons = page.kind !== "item" ? [] : [
++    ...(owned ? [{ label: owned.installed ? "Start" : "Download", run: () => { onClose(); onLaunch(owned); } }] : []),
++    { label: owned ? "Store Page" : page.it.soon ? "Store Page" : page.it.free || page.details?.free ? "Download" : "Purchase", run: () => web(`app/${page.it.id}/`) },
++    ...(page.details?.screenshots.length ? [{ label: "Screenshots", run: () => setShots(page.details!.screenshots) }] : []),
++  ];
++
++  const input = useRef<(btn: string) => boolean>(() => true);
++  input.current = (btn) => {
++    const go = (z: Zone, i?: number) => { setZone(z); if (i !== undefined) setIdx((x) => ({ ...x, [z]: i })); playSound("move"); };
++    if (search) {
++      if (btn === "b") { setSearch(false); playSound("back"); } else if (btn === "a") showSteamKeyboard(box.current); else if (btn === "y" || btn === "menu") doSearch();
++      return true;
++    }
++    if (ask !== null) {
++      if (btn === "left" || btn === "right") { setAsk(btn === "left" ? 0 : 1); playSound("move"); }
++      else if (btn === "b" || (btn === "a" && ask === 1)) { setAsk(null); playSound("back"); }
++      else if (btn === "a") { playSound("select"); onClose(); }
++      return true;
++    }
++    if (btn === "y") { setSearch(true); return true; }
++    if (btn === "b") { if (pages.length > 1) back(); else { setAsk(0); playSound("select"); } return true; }
++    if (booting) return true;
++    if (zone === "head") {
++      if (btn === "left" || btn === "right") { const n = clamp(idx.head + (btn === "left" ? -1 : 1), 0, HEAD.length - 1); if (n !== idx.head) go("head", n); }
++      else if (btn === "down") page.kind === "home" ? (idx.head === 0 ? go("side", 0) : go("ban", idx.head === 1 ? 1 : 2)) : go("rows");
++      else if (btn === "a") runHead(idx.head);
++      return true;
++    }
++    if (page.kind === "home") {
++      if (zone === "side") {
++        if (btn === "up") idx.side ? go("side", idx.side - 1) : go("head", 0);
++        else if (btn === "down" && idx.side < SIDE.length - 1) go("side", idx.side + 1);
++        else if (btn === "right") idx.side < 3 && banners.length ? go("ban", 0) : rows.length && go("rows", 0);
++        else if (btn === "a") runSide(idx.side);
++      } else if (zone === "ban") {
++        if (btn === "left") idx.ban ? go("ban", idx.ban - 1) : go("side", 1);
++        else if (btn === "right" && idx.ban < banners.length - 1) go("ban", idx.ban + 1);
++        else if (btn === "up") go("head", idx.ban === 0 ? 0 : idx.ban === 1 ? 1 : 3);
++        else if (btn === "down" && rows.length) go("rows", 0);
++        else if (btn === "a") { playSound("select"); openItem(banners[idx.ban]); }
++      } else {
++        if (btn === "up") idx.rows ? go("rows", idx.rows - 1) : go("ban", 1);
++        else if (btn === "down" && idx.rows < rows.length - 1) go("rows", idx.rows + 1);
++        else if (btn === "l1") go("rows", 0);
++        else if (btn === "r1") go("rows", clamp(fresh.length, 0, rows.length - 1));
++        else if (btn === "left") go("side", 4);
++        else if (btn === "a") { playSound("select"); openItem(rows[idx.rows]); }
++      }
++      return true;
++    }
++    if (page.kind === "list") {
++      const n = page.items?.length ?? 0;
++      const to = (i: number) => { const x = clamp(i, 0, n - 1); if (n && x !== page.sel) { change({ sel: x }); playSound("move"); } };
++      if (btn === "up") page.sel ? to(page.sel - 1) : go("head", page.tab);
++      else if (btn === "down") to(page.sel + 1);
++      else if (btn === "l1") to(page.sel - 4);
++      else if (btn === "r1") to(page.sel + 4);
++      else if (btn === "a" && n) { playSound("select"); openItem(page.items![page.sel]); }
++      return true;
++    }
++    // an item: its buttons on the left, the text on the right scrolls
++    const read = (d: number) => scrollBox.current?.scrollBy({ top: d * 46 * u, behavior: "smooth" });
++    if (btn === "l1" || btn === "r1") read(btn === "l1" ? -2 : 2);
++    else if (btn === "right" && !page.reading) { change({ reading: true }); playSound("move"); }
++    else if (btn === "left" && page.reading) { change({ reading: false }); playSound("move"); }
++    else if (btn === "up" || btn === "down") {
++      const d = btn === "up" ? -1 : 1;
++      if (page.reading) (d < 0 && !scrollBox.current?.scrollTop ? go("head", 0) : read(d));
++      else if (page.btn + d < 0) go("head", 0);
++      else if (page.btn + d < buttons.length) { change({ btn: page.btn + d }); playSound("move"); }
++    } else if (btn === "a" && !page.reading) { playSound("select"); buttons[Math.min(page.btn, buttons.length - 1)]?.run(); }
++    return true;
++  };
++  useEffect(() => pushModalInput((e) => input.current(e.btn)), []);
++
++  // the list's selected row stays in sight; its bar shows where the view is
++  const measure = (e: HTMLElement | null) => { if (e) setBar([e.scrollTop / Math.max(1, e.scrollHeight), Math.min(1, e.clientHeight / Math.max(1, e.scrollHeight))]); };
++  useEffect(() => {
++    const list = rowBox.current, row = list?.querySelector<HTMLElement>("[data-selected=true]");
++    if (list && row) { const y = row.offsetTop, h = row.offsetHeight; if (idx.rows === 0) list.scrollTop = 0; else if (y < list.scrollTop) list.scrollTop = y; else if (y + h > list.scrollTop + list.clientHeight) list.scrollTop = y + h - list.clientHeight; }
++    measure(page.kind === "item" ? scrollBox.current : list);
++  }, [idx.rows, zone, page, lists, booting]);
++
++  // ───── view ─────
++  const at = (x: number, y: number, w: number, h: number): CSSProperties => ({ position: "absolute", left: x * u, top: y * u, width: w * u, height: h * u, boxSizing: "border-box" });
++  const ring = (on: boolean): CSSProperties => (on ? { boxShadow: `0 0 0 ${1.6 * u}px #e9f5ff, 0 0 ${7 * u}px ${2 * u}px rgba(150,215,255,0.9)`, zIndex: 2 } : {});
++  const blue = (on: boolean): CSSProperties => ({ background: on ? "linear-gradient(#2f9ce8, #0f74c8)" : "linear-gradient(#0c6cbf, #045aa8 60%, #0a66b6)", borderRadius: 2.5 * u, border: `${0.7 * u}px solid ${on ? "#8fd0fb" : "#1b76c4"}`, color: "#e8f5ff" });
++  const panel: CSSProperties = { background: "linear-gradient(160deg, rgba(1,8,40,0.94), rgba(3,18,62,0.92) 70%, rgba(22,66,124,0.9))", borderRadius: 4 * u };
++  const headTab = page.kind === "list" ? page.tab : 0;
++  const scrollBar = (x: number, y: number, h: number) => (
++    <div style={{ ...at(x, y, 4, h), background: "#f1f6ff", borderRadius: 1 * u }}><div style={{ position: "absolute", left: 0, right: 0, top: `${bar[0] * 100}%`, height: `${bar[1] * 100}%`, background: "#4258c8", borderRadius: 1 * u }} /></div>
++  );
++  const row = (it: StoreItem, i: number, lead: string) => (
++    <div key={`${i}-${it.id}`} data-selected={zone === "rows" && idx.rows === i} onClick={() => { setZone("rows"); setIdx((x) => ({ ...x, rows: i })); openItem(it); }}
++      style={{ position: "relative", display: "flex", height: 12 * u, alignItems: "center", fontSize: 10.2 * u, padding: `0 ${2 * u}px`, borderRadius: 2.5 * u, ...(zone === "rows" && idx.rows === i ? { boxShadow: `inset 0 0 0 ${1.2 * u}px #e9f5ff`, background: "rgba(80,140,210,0.35)" } : {}) }}>
++      <span style={{ width: 45 * u, flex: "none", color: "#4f9fe0" }}>{lead}</span>
++      <span style={{ ...cut, color: "#dcebfa", flex: 1 }}>{it.name}{priceOf(it) ? ` (${priceOf(it)})` : ""}</span>
++    </div>
++  );
++  const heading = (s: string, first = false) => <div style={{ fontSize: 10.2 * u, color: "#c8dcf2", borderBottom: `${0.6 * u}px solid rgba(160,200,240,0.55)`, margin: `${first ? 0 : 5 * u}px 0 ${2 * u}px`, padding: `0 ${2 * u}px ${1.5 * u}px`, letterSpacing: "0.03em" }}>{s}</div>;
++  const cur = page.kind === "list" ? page.items?.[page.sel] : undefined;
++  const info = useDetails(cur);
++  const dialogLine: CSSProperties = { position: "absolute", left: 84 * u, width: 311 * u, height: Math.max(1, 0.8 * u), background: "rgba(255,255,255,0.9)" };
++  const dialogText: CSSProperties = { ...text, position: "absolute", left: 0, width: 480 * u, textAlign: "center", color: "#fff", fontSize: 13.5 * u, lineHeight: 1.2, textShadow: "0 1px 2px rgba(20,30,60,0.8)", transform: "translateY(-50%)" };
++
++  return (
++    <div className="dht-psp-store" data-page={page.kind} style={{ position: "absolute", inset: 0, zIndex: 40, overflow: "hidden", ...text, background: "radial-gradient(ellipse 62% 17% at 50% 88%, rgba(150,203,255,0.95), rgba(70,140,220,0.55) 45%, transparent 100%), linear-gradient(#01205a, #012867 45%, #0c4ba0 80%, #1a63bb)", animation: "dhtStoreIn 300ms ease-out both" }}>
++      <style>{"@keyframes dhtStoreIn{from{opacity:0}}@keyframes dhtStoreRing{50%{opacity:.35}}"}</style>
++      {!booting && <div style={{ position: "absolute", inset: 0, background: "linear-gradient(#012057, #01296a 40%, #0a4796 84%, #0f59ad)", animation: "dhtStoreIn 250ms ease-out both" }} />}
++      <div style={{ position: "absolute", left: ox, top: oy, width: 480 * u, height: 272 * u }}>
++        {(booting || (page.kind === "list" && !page.items)) && <div className="dht-psp-store-busy" style={{ ...at(446, 222, 13, 13), border: `${2.6 * u}px solid #cfe4f8`, borderRadius: "50%", boxShadow: "0 1px 3px rgba(0,0,0,.5), inset 0 1px 2px rgba(0,0,0,.4)", animation: "dhtStoreRing 1s linear infinite" }} />}
++        {!booting && <>
++          {/* header: the store's name, the two shelves and the four tools */}
++          <div style={{ ...at(11, 8, 128, 15), display: "flex", alignItems: "center", gap: 2 * u, color: "#dcecfb", fontSize: 11.5 * u }}><span>PlayStation®<b>Store</b></span><Bag u={u} /></div>
++          {HEAD.map((h, i) => (
++            <div key={h.label} role="button" aria-label={h.label} className="dht-psp-store-head" data-selected={zone === "head" && idx.head === i} onClick={() => { setZone("head"); setIdx((x) => ({ ...x, head: i })); runHead(i); }}
++              style={{ ...at(h.x, 8, h.w, 15.5), ...blue(i === headTab), ...(i > 1 ? { background: "linear-gradient(#0b50a2, #06408c)" } : {}), ...ring(zone === "head" && idx.head === i), display: "flex", alignItems: "center", justifyContent: "center", gap: 3 * u, fontSize: 11.5 * u }}>
++              <span style={{ width: (i < 2 ? 13 : 12) * u, height: (i < 2 ? 9 : 12) * u, display: "flex", flex: "none", lineHeight: 0 }}>{h.icon}</span>{i < 2 && h.label}
++            </div>
++          ))}
++
++          {page.kind === "home" && <>
++            {SIDE.map((x, i) => (
++              <div key={x.label} role="button" className="dht-psp-store-side" data-selected={zone === "side" && idx.side === i} onClick={() => { setZone("side"); setIdx((k) => ({ ...k, side: i })); runSide(i); }}
++                style={{ ...at(11.7, 26.7 + i * 26.9, 122.8, 21.3), ...blue(false), ...ring(zone === "side" && idx.side === i), ...cut, padding: `0 ${5 * u}px`, fontSize: 11.7 * u, lineHeight: `${19.6 * u}px` }}>{lists || x.run ? x.label : ""}</div>
++            ))}
++            {[[141.6, 152.9], [306, 76], [391, 77]].map(([x, w], i) => (
++              <div key={i} role="button" aria-label={banners[i]?.name} className="dht-psp-store-banner" data-selected={zone === "ban" && idx.ban === i} onClick={() => { setZone("ban"); setIdx((k) => ({ ...k, ban: i })); openItem(banners[i]); }}
++                style={{ ...at(x, 29.8, w, 72.2), borderRadius: 4 * u, ...ring(zone === "ban" && idx.ban === i) }}><Pic src={banners[i]?.header} style={{ width: "100%", height: "100%", borderRadius: 4 * u, border: `${0.8 * u}px solid rgba(190,222,250,0.8)`, boxSizing: "border-box" }} /></div>
++            ))}
++            <div style={{ ...at(140, 107, 329, 134), ...panel }}>
++              <div style={{ position: "absolute", left: 13 * u, right: 5 * u, top: 5 * u, bottom: 5 * u, overflow: "hidden", color: "#dcebfa" }} ref={rowBox} onScroll={(e) => measure(e.currentTarget)}>
++                {error ? <div style={{ whiteSpace: "normal", fontSize: 11 * u, padding: 8 * u, lineHeight: 1.4 }}>{error}</div> : lists && <div style={{ position: "relative" }}>
++                  {heading("WHAT'S NEW", true)}
++                  {fresh.map((it, i) => row(it, i, it.discount ? `-${it.discount}%` : "NEW"))}
++                  {heading("TOP 10")}
++                  {top.map((it, i) => row(it, fresh.length + i, `${i + 1}.`))}
++                </div>}
++              </div>
++              {scrollBar(5, 20, 92)}
++            </div>
++          </>}
++
++          {page.kind === "list" && <>
++            <div style={{ ...at(11.7, 29, 255.5, 216), background: "linear-gradient(135deg, #1587d8, #0567ba 55%, #0a70c4 80%, #7cc3f2)", borderRadius: 3 * u, border: `${0.7 * u}px solid #48a5e6`, color: "#fff" }}>
++              <div style={{ position: "absolute", left: 0, right: 0, top: 84 * u, height: 0.7 * u, background: "rgba(150,210,250,0.7)" }} />
++              {cur ? <>
++                <Pic key={cur.id} src={cur.header} style={{ position: "absolute", left: 4.5 * u, top: 4.5 * u, width: 77 * u, height: 75 * u }} />
++                <div style={{ position: "absolute", left: 87 * u, right: 5 * u, top: 4 * u, fontSize: 11.5 * u, lineHeight: 1.2 }}>
++                  <div style={{ fontWeight: 700, whiteSpace: "normal", maxHeight: 28 * u, overflow: "hidden" }}>{cur.name}</div>
++                  <div style={{ ...cut, marginTop: 1 * u }}>{info?.publishers[0] ?? info?.developers[0] ?? ""}</div>
++                  <div style={{ marginTop: 5 * u, fontWeight: 700 }}>{cur.discount ? <span style={{ background: "#f2c53a", color: "#3a2a00", borderRadius: 2 * u, padding: `0 ${3 * u}px`, marginRight: 4 * u }}>-{cur.discount}%</span> : null}{lib.byId.has(cur.id) ? "In your library" : priceOf(cur)}</div>
++                </div>
++                <div style={{ position: "absolute", left: 4.5 * u, right: 6 * u, top: 89 * u, whiteSpace: "normal", fontSize: 11 * u, lineHeight: `${12.4 * u}px`, display: "-webkit-box", WebkitLineClamp: 9, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{info?.short ?? ""}</div>
++              </> : <div style={{ position: "absolute", inset: 8 * u, whiteSpace: "normal", fontSize: 12 * u, lineHeight: 1.4 }}><b>{page.title}</b><br />{!page.items ? "Please wait..." : page.error ?? "There are no items."}</div>}
++            </div>
++            {(() => {
++              const items = page.items ?? [], from = clamp(page.sel - 1, 0, Math.max(0, items.length - 4)), pagesOf = Math.max(1, Math.ceil(items.length / 4));
++              return <>
++                {items.slice(from, from + 4).map((it, k) => {
++                  const i = from + k, on = zone === "rows" && i === page.sel;
++                  return <div key={it.id} role="button" className="dht-psp-store-row" data-selected={on} onClick={() => { setZone("rows"); if (i === page.sel) openItem(it); else change({ sel: i }); }}
++                    style={{ ...at(276.5, 30 + k * 45.200, 192.5, 42), ...panel, background: "linear-gradient(rgba(2,14,58,0.95), rgba(3,16,60,0.92) 60%, rgba(26,58,110,0.9))", ...ring(on) }}>
++                    <Pic src={it.header} style={{ position: "absolute", left: 2 * u, top: 2 * u, width: 38 * u, height: 38 * u, borderRadius: 2 * u }} />
++                    <div style={{ ...cut, position: "absolute", left: 45 * u, right: 5 * u, top: 6 * u, fontSize: 11.5 * u, color: "#eaf4ff" }}>{it.name}</div>
++                    <div style={{ ...cut, position: "absolute", left: 45 * u, right: 5 * u, top: 22 * u, fontSize: 10 * u, color: "#8fc4f2" }}>{it.discount ? `-${it.discount}%  ` : ""}{priceOf(it)}</div>
++                  </div>;
++                })}
++                {!!items.length && <div style={{ ...at(278, 213, 60, 12), fontSize: 10.5 * u, color: "#dcebfa", textAlign: "center", background: "rgba(2,14,58,0.6)", lineHeight: `${12 * u}px` }}>{Math.floor(page.sel / 4) + 1}/{pagesOf}</div>}
++                {from + 4 < items.length && <div style={{ ...at(368, 215, 7, 5), background: "#cfe4f8", clipPath: "polygon(0 0, 100% 0, 50% 100%)" }} />}
++              </>;
++            })()}
++          </>}
++
++          {page.kind === "item" && (() => {
++            const d = page.details, price = owned ? "Owned" : d?.free ? "Free" : d?.priceText || priceOf(page.it);
++            const line: CSSProperties = { position: "absolute", left: 5.5 * u, right: 5.5 * u, height: Math.max(1, 0.6 * u), background: "rgba(170,205,240,0.7)" };
++            return <div style={{ ...at(11, 26, 458, 218), ...panel, color: "#dcebfa" }}>
++              <div style={{ ...line, top: 7.5 * u }} /><div style={{ ...line, top: 39 * u }} />
++              <div style={{ ...cut, position: "absolute", left: 8.500 * u, right: 62 * u, top: 10 * u, fontSize: 11.5 * u, color: "#57a6e6" }}>{page.it.name}</div>
++              <div style={{ ...cut, position: "absolute", left: 8.500 * u, right: 62 * u, top: 23 * u, fontSize: 11 * u, color: "#3f86c6" }}>{d?.publishers[0] ?? d?.developers[0] ?? ""}</div>
++              {price && <div className="dht-psp-store-price" style={{ position: "absolute", right: 8 * u, top: 15.5 * u, height: 15 * u, lineHeight: `${15 * u}px`, padding: `0 ${5 * u}px`, borderRadius: 3.5 * u, background: "linear-gradient(#ffdf6a, #edb521)", color: "#33260a", fontSize: 11 * u, fontWeight: 700 }}>{d?.discount && !owned ? `-${d.discount}%  ` : ""}{price}</div>}
++              <Pic src={page.it.header} style={{ position: "absolute", left: 23 * u, top: 52 * u, width: 72 * u, height: 70 * u, borderRadius: 5 * u }} />
++              {buttons.map((b, i) => (
++                <div key={b.label} role="button" className="dht-psp-store-button" data-selected={zone === "rows" && !page.reading && i === page.btn} onClick={() => { change({ btn: i, reading: false }); b.run(); }}
++                  style={{ position: "absolute", left: 5.500 * u, top: (134 + i * 23) * u, width: 107 * u, height: 17 * u, lineHeight: `${17 * u}px`, textAlign: "center", fontSize: 11.5 * u, borderRadius: 3 * u, color: "#fff3d2", background: "linear-gradient(#f3a21d, #d97f06)", ...ring(zone === "rows" && !page.reading && i === page.btn) }}>{b.label}</div>
++              ))}
++              {scrollBar(118.5, 53, 151)}
++              <div ref={scrollBox} className="dht-psp-store-text" onScroll={(e) => measure(e.currentTarget)} style={{ position: "absolute", left: 128 * u, right: 4 * u, top: 44 * u, bottom: 4 * u, overflow: "hidden", whiteSpace: "pre-wrap", fontSize: 11.5 * u, lineHeight: `${15.400 * u}px`, padding: `${3 * u}px ${5 * u}px`, borderRadius: 3 * u, ...(zone === "rows" && page.reading ? { boxShadow: `inset 0 0 0 ${1.4 * u}px #e9f5ff` } : {}) }}>
++                {!d ? "Please wait..." : <>
++                  {d.metacritic ? <div style={{ display: "inline-block", border: `${1.500 * u}px solid #fff`, background: "#fff", color: "#111", textAlign: "center", lineHeight: 1.05, marginBottom: 6 * u }}><div style={{ fontSize: 22 * u, fontWeight: 900, border: `${1.5 * u}px solid #111`, padding: `${3 * u}px ${5 * u}px` }}>{d.metacritic}</div><div style={{ fontSize: 5.5 * u, fontWeight: 800 }}>METASCORE</div></div> : null}
++                  <div>{[d.genres.join(", "), d.release].filter(Boolean).join("\n")}</div>
++                  <div style={{ marginTop: 10 * u }}>{d.description || d.short}</div>
++                </>}
++              </div>
++            </div>;
++          })()}
++        </>}
++      </div>
++
++      {/* the bright bar with the button guide, over a paler floor */}
++      {!booting && <>
++        <div style={{ position: "absolute", left: 0, right: 0, top: oy + 251.6 * u, bottom: 0, background: "linear-gradient(#2b74c4, #0f58ac)" }} />
++        <div style={{ position: "absolute", left: 0, right: 0, top: oy + 251.6 * u, height: 13.9 * u, background: "linear-gradient(90deg, rgba(150,195,235,0.85), #f2f9ff 50%, rgba(150,195,235,0.85))", boxShadow: "inset 0 1px 0 rgba(255,255,255,.7), 0 1px 3px rgba(0,20,70,.5)" }}>
++          <div style={{ position: "absolute", left: ox + 11 * u, right: ox + 12 * u, top: 0, bottom: 0, display: "flex", alignItems: "center", gap: 12 * u, color: "#16335e", fontSize: 11 * u }}>
++            {[["A", "Enter"], ["B", pages.length > 1 ? "Back" : "Exit"], ["Y", "Search"]].map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 2.500 * u }}><PadKey k={k} u={u * 0.88} />{l}</span>)}
++            <span style={{ marginLeft: "auto", fontSize: 10 * u, opacity: 0.85 }}>Steam Store | {page.kind === "list" ? page.title : "Purchases open in Steam"}</span>
++          </div>
++        </div>
++      </>}
++
++      {/* the console's plain dialog: two lines over a veiled screen */}
++      {(ask !== null || search) && <div className="dht-psp-dialog" style={{ position: "absolute", inset: 0, background: "rgba(128,142,172,0.86)", animation: "dhtStoreIn 160ms ease-out both", zIndex: 5 }}>
++        <div style={{ position: "absolute", left: ox, top: oy, width: 480 * u, height: 272 * u }}>
++          <div style={{ ...dialogLine, top: 102 * u }} /><div style={{ ...dialogLine, top: 168 * u }} />
++          {ask !== null ? <>
++            <div style={{ ...dialogText, top: 122 * u }}>Do you want to exit PlayStation®Store?</div>
++            {["Yes", "No"].map((l, i) => <div key={l} role="button" className="dht-psp-dialog-choice" data-selected={ask === i} onClick={() => (i ? setAsk(null) : onClose())} style={{ ...dialogText, left: (i ? 252 : 178) * u, width: 50 * u, top: 151 * u, padding: `${2 * u}px 0`, borderRadius: 3 * u, ...(ask === i ? { background: "rgba(255,255,255,0.28)", boxShadow: `0 0 ${6 * u}px rgba(255,255,255,0.75)` } : { opacity: 0.8 }) }}>{l}</div>)}
++          </> : <>
++            <div style={{ ...dialogText, top: 118 * u }}>Enter the name of a game.</div>
++            <form onSubmit={(e) => { e.preventDefault(); doSearch(); }}><input ref={box} value={query} onChange={(e) => setQuery(e.target.value)} {...opensKeyboardOnTap} aria-label="Search" autoFocus style={{ position: "absolute", left: 120 * u, width: 240 * u, top: 134 * u, height: 22 * u, boxSizing: "border-box", border: `${1 * u}px solid #fff`, borderRadius: 2 * u, background: "rgba(255,255,255,0.92)", color: "#22314d", fontSize: 13 * u, padding: `0 ${6 * u}px`, fontFamily: "inherit" }} /></form>
++          </>}
++          <div style={{ ...dialogText, top: 242 * u, display: "flex", justifyContent: "center", gap: 14 * u, fontSize: 12.5 * u }}>
++            {(search ? [["A", "Keyboard"], ["Y", "Search"], ["B", "Back"]] : [["A", "Enter"], ["B", "Back"]]).map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3 * u }}><PadKey k={k} u={u} />{l}</span>)}
++          </div>
++        </div>
++      </div>}
++      {shots && <PspPhotoViewer list={shots.map((url) => ({ appid: 0, url, created: 0, caption: "", w: 0, h: 0 }))} index={0} W={W} H={H} u={u} onClose={() => setShots(null)} />}
++    </div>
++  );
++}
++
++/** Publisher and short text of the row in view, looked up after a short rest on it. */
++function useDetails(it?: StoreItem): StoreDetails | null {
++  const [d, setD] = useState<StoreDetails | null>(null);
++  useEffect(() => {
++    setD(null);
++    if (!it) return;
++    let on = true;
++    const t = setTimeout(() => loadStoreDetails(it.id).then((x) => on && setD(x)).catch(() => {}), 250);
++    return () => { on = false; clearTimeout(t); };
++  }, [it?.id]);
++  return d;
++}
 diff --git a/tests/verify-psp-stock-look.mjs b/tests/verify-psp-stock-look.mjs
 new file mode 100644
 index 0000000..9eb61f3
@@ -1651,6 +2030,58 @@ index 0000000..9eb61f3
 +} finally {
 +  await browser.close(); server.closeAllConnections(); server.close();
 +}
+diff --git a/tests/verify-psp-store.mjs b/tests/verify-psp-store.mjs
+new file mode 100644
+index 0000000..4e1df97
+--- /dev/null
++++ b/tests/verify-psp-store.mjs
+@@ -0,0 +1,46 @@
++// The PSP home's own store page, over the preview's sample catalog. Build the preview first: node preview/build.mjs
++import assert from 'node:assert/strict';
++import { launch } from './browser.mjs';
++import { startPreviewServer } from '../preview/server.mjs';
++const { server, url } = await startPreviewServer(0);
++const browser = await launch(), errors = [];
++try {
++  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
++  p.setDefaultTimeout(8000); p.on('pageerror', (e) => errors.push(String(e)));
++  await p.goto(`${url}?theme=psp&h=800&still=1&embed=1`);
++  await p.locator('.dht-xmb-item[data-selected="true"]').waitFor();
++  const key = async (k, ms = 80) => { await p.keyboard.press(k); await p.waitForTimeout(ms); };
++  const on = (c) => p.locator(`.dht-psp-store-${c}[data-selected="true"]`);
++  await p.waitForTimeout(500);
++  for (let i = 0; i < 9; i++) await key('ArrowRight');
++  await key('Enter', 100);
++  const store = p.locator('.dht-psp-store'); await store.waitFor();
++  assert.equal(await p.locator('.dht-psp-store-busy').count(), 1, 'opens on the loading screen');
++  await on('side').waitFor(); assert.equal(await on('side').innerText(), 'New Releases');
++  assert.equal(await p.locator('.dht-xmb-clock').count(), 0, 'no clock over the store');
++  // banners, then the rows below them
++  await key('ArrowRight'); assert.equal(await on('banner').count(), 1);
++  await key('ArrowRight'); await key('ArrowDown'); await key('ArrowUp'); await key('ArrowUp'); assert.equal(await on('head').getAttribute('aria-label'), 'Wishlist');
++  await key('ArrowDown'); await key('Enter', 300); assert.equal(await store.getAttribute('data-page'), 'item', 'a banner opens its game');
++  assert.match(await p.locator('.dht-psp-store-price').innerText(), /\d|Free|Owned/);
++  await key('ArrowDown'); assert.equal(await on('button').innerText(), 'Screenshots');
++  await key('Enter', 300); assert.equal(await p.locator('.dht-psp-photo').count(), 1, 'screenshots open full screen');
++  await key('Escape', 200); assert.equal(await p.locator('.dht-psp-photo').count(), 0);
++  await key('Escape', 200); assert.equal(await store.getAttribute('data-page'), 'home');
++  assert.equal(await on('banner').count(), 1, 'back lands where it left');
++  // a category
++  await key('ArrowLeft'); await key('ArrowLeft'); assert.equal(await on('side').innerText(), 'Top Sellers');
++  await key('Enter', 300); assert.equal(await store.getAttribute('data-page'), 'list');
++  const first = await on('row').innerText(); await key('ArrowDown'); assert.notEqual(await on('row').innerText(), first);
++  // search
++  await key('y', 200); await p.locator('.dht-psp-dialog input').fill('hades'); await key('Enter', 300);
++  assert.match(await on('row').innerText(), /Hades/, 'search results');
++  // leaving asks first
++  await key('Escape', 150); await key('Escape', 150);
++  assert.equal(await p.locator('.dht-psp-dialog-choice[data-selected="true"]').innerText(), 'Yes');
++  await key('ArrowRight'); await key('Enter', 150); assert.equal(await p.locator('.dht-psp-dialog').count(), 0, 'No stays');
++  await key('Escape', 150); await key('Enter', 250); assert.equal(await store.count(), 0, 'Yes leaves');
++  assert.equal(await p.locator('.dht-xmb-item[data-selected="true"]').count(), 1);
++  assert.deepEqual(errors, []);
++  console.log('PASS PSP store: loading, banners, game page, screenshots, categories, search, exit dialog');
++} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-ui-refinements.mjs b/tests/verify-ui-refinements.mjs
 index a089d8d..64fd9d2 100644
 --- a/tests/verify-ui-refinements.mjs
