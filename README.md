@@ -25,6 +25,10 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - **Music**: albums and numbered tracks, and the console's player with its control panel (Y): shuffle, repeat, crossfade
 - **PlayStation Network → PlayStation Store**: the PSP's store page as it looked in 2010, filled with the Steam Store (new releases, top
   sellers, offers, your wishlist, search, prices, screenshots); buying opens Steam's own page
+- **Video** with the console's list and player: Ⓐ pauses, left / right skip ten seconds, Ⓨ opens the control panel (screen mode, speed,
+  repeat, display)
+- **Settings** sorted like the console's, each with its value on the right; colours change while you move through them
+- **Information** (Ⓨ on a game) as the console's own page: play time, last played, size
 - the options panel (Y) on the right third of the screen
 - the twelve month colours and the moving sheet of light
 - the three-bar battery, which empties from its tip

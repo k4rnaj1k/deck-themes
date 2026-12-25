@@ -68,6 +68,12 @@ try {
     assert.equal(before, "native");
     await page.evaluate(() => window.__updateTheme({ xmb: { ...window.__getThemeSettings().xmb, pspColor: 7 } })); await page.waitForTimeout(500);
     await shot(page, "native-home");
+    // a colour picked in the theme's own settings is saved by ThemeHub
+    for (let i = 0; i < 9 && (await selected(page)) !== "Settings"; i++) await key(page, "ArrowLeft", 250);
+    await key(page, "ArrowDown", 300); await key(page, "Enter", 600); await key(page, "ArrowDown", 300); await key(page, "Enter", 500);
+    assert.equal(await page.locator(".dht-psp-choice").count(), 1, "the colours open in a panel");
+    await key(page, "ArrowDown", 200); await key(page, "Enter", 500);
+    assert.equal(await page.evaluate(() => window.__getThemeSettings().xmb.pspColor), 8, "the colour reaches ThemeHub");
     assert.equal(await page.evaluate(() => window.__getThemeSettings().theme), "native");
     assert.deepEqual(errors, []);
     console.log("PASS native theme: loads, moves, opens the Memory Stick, options, back, shared settings");
