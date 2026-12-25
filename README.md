@@ -17,13 +17,15 @@ Needs ThemeHub 1.10.12 or newer.
 
 ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 
-- positions, icon sizes and text lines of the 480 × 272 screen, scaled to the Deck
-- the 200 ms slide between categories, with the firmware's easing
-- games inside the **Memory Stick**, which opens to the right
+- positions, icon sizes and text lines of the 480 × 272 screen; **Auto** draws them a little smaller, "Console size" fills the Deck
+- the 200 ms slide between categories, with the firmware's easing, and 20 rows a second while you hold a direction
+- games inside the **Memory Stick**, which opens to the right; a game shows its background in place of its name
 - the soft white glow behind the selected icon, 0.6 s in and 0.6 s out
+- **Photo**: screenshots by game, with thumbnails, a full-screen viewer and its control panel (Y): zoom, turn, slideshow
+- **Music**: albums and numbered tracks, and the console's player with its control panel (Y): shuffle, repeat, crossfade
 - the options panel (Y) on the right third of the screen
 - the twelve month colours and the moving sheet of light
-- the three-bar battery
+- the three-bar battery, which empties from its tip
 
 The console's own icons are not included. ThemeHub downloads its PSP icon pack when you use its built-in PSP theme; this theme
 uses that pack when it is installed and drawn icons otherwise. Colour, sounds and layout size follow ThemeHub's PSP settings.
