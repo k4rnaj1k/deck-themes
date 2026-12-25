@@ -1,0 +1,1057 @@
+diff --git a/src/common.tsx b/src/common.tsx
+index 4c89c9b..051fcb8 100644
+--- a/src/common.tsx
++++ b/src/common.tsx
+@@ -572,6 +572,12 @@ export function MenuView({
+   useEffect(() => { const k = openKey.current; if (menu.isOpen) openMenus.add(k); else openMenus.delete(k); return () => { openMenus.delete(k); }; }, [menu.isOpen]);
+   useEffect(() => {
+     const node=scroller.current;
++    if (!node&&variant==="psp") {
++      // the panel is still sliding in from the edge: scrollIntoView would drag the whole screen after it
++      const list=panel.current,row=list?.querySelector("[data-selected=true]")?.getBoundingClientRect(),bounds=list?.getBoundingClientRect();
++      if(list&&row&&bounds)list.scrollTop+=Math.min(0,row.top-bounds.top)+Math.max(0,row.bottom-bounds.bottom);
++      return;
++    }
+     if (!node) {panel.current?.querySelector("[data-selected=true]")?.scrollIntoView({block:"nearest"});return;}
+     node.scrollTop=menu.stack[menu.stack.length-1]?.scrollTop ?? 0;
+     const row=node.querySelector<HTMLElement>("[data-selected=true]");
+@@ -581,7 +587,8 @@ export function MenuView({
+   }, [selected, menu.stack.length]);
+   const [retained,setRetained]=useState<MenuLevel|undefined>();
+   const liveTop=menu.stack[menu.stack.length-1];
+-  const centered=!!((liveTop??retained)?.settingsMenu||(liveTop??retained)?.optionsPopup);
++  // the PSP opens its options as a panel along the right edge, not as a prompt in the middle
++  const centered=!!((liveTop??retained)?.settingsMenu||((liveTop??retained)?.optionsPopup&&variant!=="psp"));
+   useEffect(()=>{
+     if((variant==="castle"||variant==="old-big-picture"||variant==="old-beta-big-picture")&&liveTop)setRetained(liveTop);
+   },[variant,liveTop]);
+@@ -722,7 +729,7 @@ export function MenuView({
+   // PSP: the options menu slides in from the right edge as a tall translucent panel with a bright
+   // left edge; entries are left-aligned, the selected one sits on the theme's highlight picture
+   styles.psp = {
+-    panel: { position: "absolute", top: 0, right: 0, bottom: 0, width: "34%", minWidth: 300, padding: "0 18px 0 26px", display: "flex", flexDirection: "column", justifyContent: "center", gap: 2, isolation: "isolate", animation: "dhtPspMenuIn 180ms ease-out both", fontFamily: "var(--dht-xmb-font, inherit)" },
++    panel: { position: "absolute", top: 0, right: 0, bottom: 0, width: "33.4%", minWidth: 300, boxSizing: "border-box", padding: "0 18px 0 26px", display: "flex", flexDirection: "column", justifyContent: "safe center", gap: 2, isolation: "isolate", animation: getSettings().animations ? "dhtPspMenuIn 200ms cubic-bezier(.21,1,.54,.95) both" : undefined, fontFamily: "var(--dht-xmb-font, inherit)" },
+     item: (s, d) => ({ color: d ? "#ffffff66" : "#fff", fontSize: 19, padding: "7px 14px", textShadow: "0 1px 2px #0009", background: s ? (art?.focus ? `url("${art.focus}") center / 100% 100% no-repeat` : "linear-gradient(90deg,#ffffff38,#ffffff14)") : "none", borderRadius: art?.focus ? 0 : 4, boxShadow: s && !art?.focus ? "0 0 10px #ffffff40" : "none" }),
+     title: { color: "#ffffffb0", fontSize: 15, padding: "0 14px 10px" },
+   };
+@@ -741,7 +748,8 @@ export function MenuView({
+   };
+   const cinematic = variant === "castle" || variant === "republic";
+   const st = cinematic ? {panel:{position:"absolute",left:"50%",top:"50%",transform:"translate(-50%,-50%)",minWidth:420,padding:18,background:variant==="castle"?"#eff8ffff":"#071019f5",border:"1px solid #e5c470",boxShadow:"0 15px 70px #0009"} as CSSProperties,item:(on:boolean)=>({fontSize:22,padding:"12px 22px",color:on?"#302400":variant==="castle"?"#30455c":"#e8d7af",background:on?"linear-gradient(100deg,#ffe579,#d4b157)":"transparent"}),title:{padding:12,fontSize:20,color:variant==="castle"?"#30455c":"#e8d7af"}} : (styles[variant] ?? styles.ps5);
+-  const centeredOptions = !!top.optionsPopup && !settingsMenu;
++  const centeredOptions = !!top.optionsPopup && !settingsMenu && variant !== "psp";
++  const pspPanel = variant === "psp" && !settingsMenu;
+   const sharedCenterMotion=centered&&(settingsMenu||!wrapPanel)&&variant!=="castle"&&variant!=="old-big-picture"&&variant!=="old-beta-big-picture";
+   const panelMinWidth = appearance?.panel?.minWidth ?? st.panel.minWidth;
+   const optionsPlacement: CSSProperties = centeredOptions ? {
+@@ -769,7 +777,7 @@ export function MenuView({
+     </>
+   );
+   return (
+-    <div className="dht-menu-backdrop" aria-hidden={!menu.isOpen} onClick={(e) => e.target === e.currentTarget && menu.handle({ btn: "b", repeat: false })} style={{ position: "absolute", inset: 0, zIndex: 50, pointerEvents:menu.isOpen?"auto":"none", background: variant === "xmb" ? "transparent" : "rgba(0,0,0,0.25)",...appearance?.backdrop, ...(settingsMenu?{zIndex:6000}:{}) }}>
++    <div className="dht-menu-backdrop" aria-hidden={!menu.isOpen} onClick={(e) => e.target === e.currentTarget && menu.handle({ btn: "b", repeat: false })} style={{ position: "absolute", inset: 0, zIndex: 50, pointerEvents:menu.isOpen?"auto":"none", background: variant === "xmb" || pspPanel ? "transparent" : "rgba(0,0,0,0.25)",...(pspPanel?{overflow:"clip"}:{}),...appearance?.backdrop, ...(settingsMenu?{zIndex:6000}:{}) }}>
+       {sharedCenterMotion&&<style>{`@keyframes dhtCenteredMenuIn{from{opacity:0;transform:translate(-50%,-50%) scale(.98)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}.dht-menu[data-center-motion]{animation:none!important}@media(prefers-reduced-motion:no-preference){.dht-menu[data-center-motion="on"]{animation:dhtCenteredMenuIn 180ms ease-out both!important}}`}</style>}
+       {appearance?.capture&&<div className="dht-menu-capture" style={{position:"absolute",inset:0,pointerEvents:"none",...appearance.capture}}/>}
+       {appearance?.mask&&<div className="dht-menu-mask" style={{position:"absolute",inset:0,pointerEvents:"none",...appearance.mask}}/>}
+@@ -780,11 +788,11 @@ export function MenuView({
+         {variant === "psp" && <>
+           <style>{"@keyframes dhtPspMenuIn{from{transform:translateX(100%)}}"}</style>
+           {/* the panel: dark glass, its opacity profile from the theme's picture; the bright left edge */}
+-          <div style={{ position: "absolute", inset: 0, zIndex: -1, background: "#000", opacity: art?.panel ? 0.95 : 0.6, ...(art?.panel ? { WebkitMaskImage: `url("${art.panel}")`, maskImage: `url("${art.panel}")`, WebkitMaskSize: "100% 100%", maskSize: "100% 100%" } : {}) }} />
++          <div style={{ position: "absolute", inset: 0, zIndex: -1, background: "#000", opacity: art?.panel ? 0.95 : pspPanel ? 0.4 : 0.6, ...(art?.panel ? { WebkitMaskImage: `url("${art.panel}")`, maskImage: `url("${art.panel}")`, WebkitMaskSize: "100% 100%", maskSize: "100% 100%" } : {}) }} />
+           <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2, zIndex: -1, background: "linear-gradient(#fff0,#ffffffd0 15%,#ffffffd0 85%,#fff0)", boxShadow: "0 0 6px #fff8" }} />
+         </>}
+         {((settingsMenu ? settingsBody : renderBody)??(({header,title,items}:{header:ReactNode;title:ReactNode;items:ReactNode})=><>{header}{title}{items}</>))({header:<>{appearance?.header}{appearance?.decoration}</>,title:top.title && (renderTitle?renderTitle(localizeLabel(top.title)):<div style={st.title}>{localizeLabel(top.title)}</div>),items:top.items.map((it, i) => (
+-          <div key={i} className="dht-menu-item" role="button" aria-disabled={it.disabled || undefined} data-selected={i === top.sel} onPointerDown={()=>setTouchIndex(i)} onPointerUp={()=>setTouchIndex(null)} onPointerCancel={()=>setTouchIndex(null)} onPointerLeave={()=>setTouchIndex(null)} onClick={() => menu.clickItem(i)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20, ...st.item(i === top.sel, it.disabled),...(it.sectionBreak?{marginTop:18,borderTop:"1px solid currentColor"}:{}),...appearance?.optionBase,...appearance?.item,...(i===top.sel?appearance?.selectedItem:{}),...(i===touchIndex?appearance?.touchItem:{}),...(settingsMenu?{width:"100%",maxWidth:"100%",fontSize:20,lineHeight:1.35,padding:"12px 16px",minHeight:46,boxSizing:"border-box" as const,flexShrink:0}:{}) }}>
++          <div key={i} className="dht-menu-item" role="button" aria-disabled={it.disabled || undefined} data-selected={i === top.sel} onPointerDown={()=>setTouchIndex(i)} onPointerUp={()=>setTouchIndex(null)} onPointerCancel={()=>setTouchIndex(null)} onPointerLeave={()=>setTouchIndex(null)} onClick={() => menu.clickItem(i)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20, ...st.item(i === top.sel, it.disabled),...(it.sectionBreak?{marginTop:18,borderTop:"1px solid currentColor"}:{}),...appearance?.optionBase,...appearance?.item,...(i===top.sel?appearance?.selectedItem:{}),...(i===touchIndex?appearance?.touchItem:{}),...(pspPanel?{fontSize:29,letterSpacing:".03em",padding:"10px 14px 10px 40px",margin:"0 -18px 0 -26px",flexShrink:0,borderRadius:0,...(i===top.sel&&!art?.focus?{background:"rgba(255,255,255,.28)",boxShadow:"inset 0 1px #ffffff90, inset 0 -1px #ffffff90"}:{})}:{}),...(settingsMenu?{width:"100%",maxWidth:"100%",fontSize:20,lineHeight:1.35,padding:"12px 16px",minHeight:46,boxSizing:"border-box" as const,flexShrink:0}:{}) }}>
+             {renderItem && !settingsMenu?renderItem(it,i===top.sel,i===touchIndex):<><span style={{...appearance?.text,minWidth:0,overflowWrap:"anywhere"}}>{localizeLabel(it.value!==undefined?it.label.split(":")[0]:it.label)}{it.scope&&<small style={{display:"block",fontSize:13,opacity:.75}}>{localizeLabel(it.scope)}</small>}{it.description&&<small style={{display:"block",fontSize:13,opacity:.75}}>{localizeLabel(it.description)}</small>}</span>{it.value!==undefined&&it.control?.kind!=="text"&&<span style={{marginLeft:"auto",textAlign:"right",fontSize:16,maxWidth:"48%"}}>{localizeLabel(String(it.value))}</span>}
+             {settingsMenu&&it.control?.kind==="text"&&<input aria-label={it.label} key={it.label} defaultValue={it.control.get()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onBlur={e=>{if(it.control?.kind==="text")it.control.set(e.currentTarget.value);}} style={{width:"45%",minWidth:0,padding:8,font:"inherit",fontSize:17}}/>}
+             <span style={{ opacity: 0.8 }}>{it.checked !== undefined ? it.checked ? "✓" : "○" : it.sub ? "›" : ""}</span></>}
+diff --git a/src/themeSettingsMenu.ts b/src/themeSettingsMenu.ts
+index 401e333..2884e28 100644
+--- a/src/themeSettingsMenu.ts
++++ b/src/themeSettingsMenu.ts
+@@ -309,7 +309,7 @@ function xmbItems(variant: "ps3" | "psp", part: "file" | "look"): MenuItem[] {
+   return [
+     group("Brightness", () => (fxItems(xmbFxKey(S(), variant), variant, false)[0] as any).sub()),
+     choice("Background colour", months, () => (variant === "ps3" ? x().ps3Color : x().pspColor), (v) => setX(variant === "ps3" ? { ps3Color: v } : { pspColor: v })),
+-    ...(variant === "psp" ? [choice("PSP size", [{ id: "auto" as const, name: "Auto (console size with a theme file)" }, { id: "console" as const, name: "Console proportions" }, { id: "compact" as const, name: "Compact" }], () => x().pspSize, (v) => setX({ pspSize: v, pspAccurate: v === "console" }))] : []),
++    ...(variant === "psp" ? [choice("PSP size", [{ id: "auto" as const, name: "Auto (console proportions)" }, { id: "console" as const, name: "Console proportions" }, { id: "compact" as const, name: "Compact" }], () => x().pspSize, (v) => setX({ pspSize: v, pspAccurate: v === "console" }))] : []),
+   ];
+ }
+ 
+diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
+index c51796f..bed8d04 100644
+--- a/src/themes/Xmb.tsx
++++ b/src/themes/Xmb.tsx
+@@ -15,7 +15,7 @@ import { openDestination } from "../destinations";
+ import { CSSProperties, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+ import { AnimCanvas } from "../canvas";
+ import { useReportFocus } from "../focus";
+-import { darken, hex, lighten, mix, MONTH_NAMES, PS3_MONTHS, PSP_FIRMWARE_MONTHS, PSP_FIRMWARE_WAVE, PSP_MONTHS, rgb, RGB } from "../color";
++import { darken, hex, lighten, MONTH_NAMES, PS3_MONTHS, PSP_FIRMWARE_MONTHS, PSP_FIRMWARE_WAVE, PSP_MONTHS, rgb, RGB } from "../color";
+ import { BatteryGlyph, GameArt, Icon, IconName, MenuItem, MenuView, themeMenu, useHome, useMenu, useRemembered } from "../common";
+ import { clamp, Press, Stage, ThemeRoot, useStage } from "../input";
+ import { fmtLastPlayed, fmtPlaytime, Game, openSteam } from "../library";
+@@ -23,6 +23,7 @@ import { pspFile, Settings, showTitle, themeFx, ThemeFx, THEMES, updateSettings,
+ import { fmtDate, fmtTime, playSound, SoundKind, useBattery, useClock, useWallpaper } from "../steam";
+ import { P3tSkin, ThemeText, useP3t, usePsp, useRafScene, XmbVisual } from "../skins";
+ import { RafBackground } from "../ps3/RafBackground";
++import { PspPalette, PSP_STOCK_MONTHS, pspBackdrop, pspPaletteFrom, pspSheetWave } from "./pspStock";
+ import { createPspScene, createPspWave, PSP_NATIVE_Y, modelWave, nativeModel, PspSceneData, sceneModels, scenePages } from "./pspScene";
+ import { Badges } from "../badges";
+ import { useCssVar } from "../cssvars";
+@@ -80,14 +81,47 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
+ 
+ type Variant = "ps3" | "psp";
+ 
+-function StockXmbIcon({name,size,variant,skinFallback=false}:{name:string;size:number;variant:Variant;skinFallback?:boolean}) {
++/** Where the drawing sits in a console icon: some of the PSP's icon files keep empty space on one side. */
++type ArtBox = { w: number; h: number; cx: number; cy: number };
++const artBoxes = new Map<string, ArtBox>();
++function useArtBox(src?: string): ArtBox | undefined {
++  const [, seen] = useState("");
++  useEffect(() => {
++    if (!src || artBoxes.has(src)) return;
++    let alive = true;
++    const im = new Image();
++    im.onload = () => {
++      const w = im.naturalWidth, h = im.naturalHeight;
++      let x0 = w, x1 = -1, y0 = h, y1 = -1;
++      try {
++        const c = document.createElement("canvas");
++        c.width = w; c.height = h;
++        const g = c.getContext("2d")!;
++        g.drawImage(im, 0, 0);
++        const a = g.getImageData(0, 0, w, h).data;
++        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (a[(y * w + x) * 4 + 3] > 24) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
++      } catch { /* centre the whole picture */ }
++      artBoxes.set(src, x1 < 0 ? { w, h, cx: w / 2, cy: h / 2 } : { w, h, cx: (x0 + x1 + 1) / 2, cy: (y0 + y1 + 1) / 2 });
++      if (alive) seen(src);
++    };
++    im.src = src;
++    return () => { alive = false; };
++  }, [src]);
++  return src ? artBoxes.get(src) : undefined;
++}
++
++/** `px`: how large one pixel of the console's own icon is drawn (each icon then keeps its own size, as on the console). */
++function StockXmbIcon({name,size,variant,skinFallback=false,category=false,px}:{name:string;size:number;variant:Variant;skinFallback?:boolean;category?:boolean;px?:number}) {
+   const fallbackStyle=useSettings().pspFallbackIconStyle??"classic";
+   const original=useAssets(variant==="psp"?"xmb-psp-native":"xmb-ps3-native");
+   const alias:Record<string,string>={settings:"gear",globe:"network",psn:"network",trophies:"trophy",games:"game",images:"photo",mail:"chat"};
+-  const native=variant==="psp"&&(name==="globe"||name==="network")?original.browser??original[name]:original[name]??original[alias[name]];
++  const native=variant==="psp"&&category&&name==="gear"&&original.settings?original.settings // the category is the toolbox; "gear" is a row's icon
++    :variant==="psp"&&(name==="globe"||name==="network")?original.browser??original[name]:original[name]??original[alias[name]];
++  const art=useArtBox(variant==="psp"&&px?native:undefined);
+   const style:CSSProperties={width:size,height:size,display:"block",objectFit:"contain",filter:!["psn","store"].includes(name)?"brightness(0) invert(1) drop-shadow(0 2px 1px #0003)":variant==="psp"||skinFallback?"grayscale(1) drop-shadow(0 2px 1px #0007)":undefined};
++  if(native&&art&&px)return <span style={{width:size,height:size,display:"block",position:"relative"}}><img className="dht-xmb-icon" data-icon-source="gitflic-native" data-native-role={name} src={native} style={{position:"absolute",left:size/2-art.cx*px,top:size/2-art.cy*px,width:art.w*px,height:art.h*px,maxWidth:"none",filter:"drop-shadow(0 2px 1px #0003)"}}/></span>;
+   if(native)return <img className="dht-xmb-icon" data-icon-source="gitflic-native" data-native-role={name} src={native} style={{...style,filter:"drop-shadow(0 2px 1px #0003)"}}/>;
+-  if(variant==="psp"&&fallbackStyle!=="legacy")return <img className="dht-xmb-icon" data-icon-source="independent-fallback" data-fallback-style={fallbackStyle} src={pspFallbackIcon(name,fallbackStyle)} style={{...style,filter:"drop-shadow(0 2px 1px #0004)"}}/>;
++  if(variant==="psp"&&fallbackStyle!=="legacy")return <img className="dht-xmb-icon" data-icon-source="independent-fallback" data-fallback-style={fallbackStyle} src={pspFallbackIcon(category&&name==="gear"?"settings":name,fallbackStyle,!!original.game)} style={{...style,filter:"drop-shadow(0 2px 1px #0004)"}}/>;
+   if(variant==="psp" && name==="music") return <svg viewBox="0 0 64 64" style={style} aria-hidden="true"><defs><linearGradient id="pspNote" x2="0" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#bfc0c1"/></linearGradient></defs><path d="M28 5 L52 10 V45 C52 57 32 62 32 51 C32 45 40 41 47 42 V17 L33 13 V48 C33 60 12 65 12 54 C12 47 21 43 28 45 Z" fill="url(#pspNote)" stroke="#efefef" strokeWidth="1"/></svg>;
+   if(variant==="psp" && (name==="globe"||name==="network")) return <svg data-icon-source="authored-fallback" viewBox="0 0 64 64" style={style} aria-hidden="true"><g fill="none" stroke="#eee" strokeWidth="3"><circle cx="32" cy="32" r="25"/><ellipse cx="32" cy="32" rx="11" ry="25"/><path d="M7 32h50M12 18h40M12 46h40"/></g></svg>;
+   const recreated=PS3_ICONS[name];
+@@ -174,7 +208,7 @@ interface XCat {
+   start?: number;
+ }
+ 
+-type XmbLayout = (typeof LAYOUT)["psp"] & { box?: number; pitch?: number };
++type XmbLayout = (typeof LAYOUT)["psp"] & { box?: number; pitch?: number; stock?: boolean };
+ const LAYOUT = {
+   ps3: {
+     catY: 0.27,
+@@ -232,33 +266,52 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
+ 
+ /** The PSP's own proportions, measured on console screenshots (480 × 272) and fitted to the
+  *  screen. TV mode's safe margins shrink the stage, so they are respected automatically; its
+- *  larger text applies here too. The per-theme icon size slider still scales the icons. */
+-function pspAccurateLayout(W: number, H: number, tv: boolean): XmbLayout {
++ *  larger text applies here too. The per-theme icon size slider still scales the icons.
++ *  `stock`: no theme file, so the drawn icons stand where the firmware's pictures do (their boxes have less empty edge). */
++function pspAccurateLayout(W: number, H: number, tv: boolean, stock: boolean): XmbLayout {
+   const u = Math.min(W / 480, H / 272);
+   const t = tv ? 1.08 : 1;
+   return {
+-    catY: (64 * u) / H,
++    catY: ((stock ? 70 : 64) * u) / H,
+     catX: 109 * u,
+     catGap: 80 * u,
+-    catIcon: 31 * u,
+-    catIconSel: 37 * u,
+-    gap: 62 * u,
+-    selGapBelow: 72 * u,
+-    iconSel: [144 * u * 0.9, 80 * u * 0.9],
+-    icon: [100 * u * 0.9, 56 * u * 0.9],
++    catIcon: (stock ? 32 : 31) * u,
++    catIconSel: (stock ? 54 : 37) * u,
++    gap: 63 * u,
++    selGapBelow: (stock ? 66 : 72) * u,
++    iconSel: [144 * u, 80 * u], // ICON0's own size
++    icon: [80 * u, 44 * u],
+     glyphSel: 40 * u,
+     glyph: 30 * u,
+     font: 14.5 * u * t,
+-    fontSel: 16 * u * t,
+-    subFont: 9.5 * u * t,
++    fontSel: 14.5 * u * t,
++    subFont: 10 * u * t,
+     labelGap: 3 * u,
+-    textGap: 17 * u,
++    textGap: 8 * u,
+     lineGap: 2 * u,
+     box: 48 * u, // non-game rows: the icon cell is the focus box, not a game-icon frame
+-    pitch: 65 * u, // row spacing below the selected item
++    pitch: 63 * u, // row spacing below the selected item
++    stock,
+   };
+ }
+ 
++/** The console's typeface is much wider than the system's: the same letter height takes about 1.35 × the width. */
++const PSP_STRETCH = 1.2, PSP_SPACING = "0.035em";
++
++/** The firmware's own motion for the category row and the lists: 200 ms, each 60th of a second covering 32 % of what is left.
++ *  The curve below follows that to within half a percent. */
++const PSP_MOVE = "200ms cubic-bezier(.21,1,.54,.95)";
++
++/** True for a moment after `key` changes: the names of the rows around the selected one only show while you scroll. */
++function useJustMoved(key: string, ms: number): boolean {
++  const [settled, setSettled] = useState(key);
++  useEffect(() => {
++    const t = setTimeout(() => setSettled(key), ms);
++    return () => clearTimeout(t);
++  }, [key, ms]);
++  return settled !== key;
++}
++
+ // ───────────── background ─────────────
+ function nightFactor(d: Date) {
+   // Darker late at night, brightest mid-day (the PS3 dims through the day).
+@@ -267,7 +320,7 @@ function nightFactor(d: Date) {
+   return 0.18 + 0.82 * day;
+ }
+ 
+-function XmbBackground({ variant, color, animate, now, skin, fx, month = now.getMonth() }: { variant: Variant; color: RGB; animate: boolean; now: Date; skin: P3tSkin | null; fx: ThemeFx; month?: number }) {
++function XmbBackground({ variant, color, animate, now, skin, fx, palette, month = now.getMonth() }: { palette: PspPalette; variant: Variant; color: RGB; animate: boolean; now: Date; skin: P3tSkin | null; fx: ThemeFx; month?: number }) {
+   const surface = styleOf(useSettings(), "ps3");
+   const themeBackground = surface<boolean>("themeBackground");
+   const themeEffects = surface<boolean>("themeEffects");
+@@ -292,9 +345,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+   const bg =
+     variant === "ps3"
+       ? `radial-gradient(ellipse at 30% 35%, ${rgb(lighten(mid, 0.12))} 0%, transparent 60%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(mid)} 55%, ${rgb(bot)} 100%)`
+-      : `radial-gradient(ellipse at 48% 30%, rgba(255,255,255,0.14), transparent 62%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(top)} 22%, ${rgb(mix(top, bot, 0.5))} 68%, ${rgb(bot)} 100%)`;
++      : `url("${pspBackdrop(palette)}") center / 100% 100% no-repeat, ${rgb(palette.grid[4])}`;
++  const pspWave = useMemo(() => pspSheetWave(palette.sheet), [palette]);
++  const drawnWave = <AnimCanvas className="dht-xmb-wave" width={W} height={H} animate={animate} fps={30} draw={variant === "ps3" ? drawPs3Wave : pspWave} deps={[palette]} style={variant === "psp" ? { mixBlendMode: "plus-lighter" } : undefined} />;
+   const slideshow = slides.length ? (
+-    <XmbSlides urls={slides} animate={animate} fx={fx} staticSlides={!!skin?.staticSlides} fallback={wall ? <BackgroundMedia src={wall} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} /> : (cssWave ? <AnimCanvas className="dht-xmb-wave" width={W} height={H} animate={animate} fps={30} draw={variant === "ps3" ? drawPs3Wave : drawPspWave} /> : null)} />
++    <XmbSlides urls={slides} animate={animate} fx={fx} staticSlides={!!skin?.staticSlides} fallback={wall ? <BackgroundMedia src={wall} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} /> : (cssWave ? drawnWave : null)} />
+   ) : null;
+   return (
+     <div style={{ position: "absolute", inset: 0 }}>
+@@ -317,9 +372,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+           {/* your own wallpaper is dimmed for legibility; a theme's background is shown as the console shows it */}
+           {userWall && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)" }} />}
+         </>
+-      ) : cssWave ? (
+-        <AnimCanvas className="dht-xmb-wave" width={W} height={H} animate={animate} fps={30} draw={variant === "ps3" ? drawPs3Wave : drawPspWave} />
+-      ) : null}
++      ) : cssWave ? drawnWave : null}
+     </div>
+   );
+ }
+@@ -460,38 +513,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
+   ctx.globalCompositeOperation = "source-over";
+ }
+ 
+-/** PSP: two broad, soft folds of light low on the screen, each with a faint crest. */
+-function drawPspWave(ctx: CanvasRenderingContext2D, t: number, w: number, h: number) {
+-  const fold = (base: number, amp: number, freq: number, speed: number, phase: number, sheet: number, edge: number) => {
+-    const pts: [number, number][] = [];
+-    for (let x = 0; x <= w + 20; x += 20) {
+-      const u = x / w;
+-      pts.push([x, (base + amp * Math.sin(u * Math.PI * 2 * freq + t * speed + phase) + amp * 0.35 * Math.sin(u * Math.PI * 2 * freq * 2.1 - t * speed * 0.6)) * h]);
+-    }
+-    const grad = ctx.createLinearGradient(0, base * h - amp * h, 0, h);
+-    grad.addColorStop(0, `rgba(255,255,255,${sheet})`);
+-    grad.addColorStop(0.35, `rgba(255,255,255,${sheet * 0.7})`);
+-    grad.addColorStop(1, `rgba(255,255,255,${sheet * 0.25})`);
+-    ctx.beginPath();
+-    ctx.moveTo(0, h);
+-    pts.forEach(([x, y]) => ctx.lineTo(x, y));
+-    ctx.lineTo(w, h);
+-    ctx.closePath();
+-    ctx.fillStyle = grad;
+-    ctx.fill();
+-    ctx.beginPath();
+-    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+-    ctx.strokeStyle = `rgba(255,255,255,${edge * 0.45})`;
+-    ctx.lineWidth = h * 0.02;
+-    ctx.stroke();
+-    ctx.strokeStyle = `rgba(255,255,255,${edge})`;
+-    ctx.lineWidth = Math.max(1.5, h * 0.004);
+-    ctx.stroke();
+-  };
+-  fold(0.62, 0.045, 0.8, -0.38, 1.7, 0.09, 0.12);
+-  fold(0.75, 0.06, 0.42, 0.3, 3.1, 0.1, 0.14);
+-}
+-
+ /** A .ctf's own font (its .pgf, converted to TrueType by the backend) for the XMB's text. */
+ const loadedFonts = new Map<string, Promise<string | null>>();
+ function useThemeFont(font: { name: string; ttf: string } | null) {
+@@ -634,7 +655,21 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
+   );
+ }
+ 
+-function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }: { variant: Variant; now: Date; h24: boolean; k?: number; battery?: P3tSkin["status"]; clock?: ThemeText; animate?: boolean }) {
++/** The console's battery: the terminal on the left, a thin rounded case and up to three separate bars (which fill up in turn
++ *  while charging). Drawn in PSP pixels, measured on a capture. */
++function PspBattery({ level, charging, u, animate }: { level: number; charging: boolean; u: number; animate: boolean }) {
++  const bars = charging ? 3 : level > 0.66 ? 3 : level > 0.33 ? 2 : level > 0.1 ? 1 : 0;
++  return (
++    <svg className="dht-xmb-battery" data-bars={bars} viewBox="0 0 24.2 13" width={24.2 * u} height={13 * u} style={{ display: "block", filter: "drop-shadow(0 1px 1px rgba(0,0,0,0.35))" }}>
++      {charging && animate && <style>{"@keyframes dhtPspCharge1{0%,24.9%{opacity:0}25%,100%{opacity:1}}@keyframes dhtPspCharge2{0%,49.9%{opacity:0}50%,100%{opacity:1}}@keyframes dhtPspCharge3{0%,74.9%{opacity:0}75%,100%{opacity:1}}"}</style>}
++      <rect x="0" y="4" width="3.6" height="5" rx="0.6" fill="#fff" />
++      <rect x="3.85" y="0.75" width="19.6" height="11.5" rx="1.3" fill="none" stroke="#fff" strokeWidth="1.5" />
++      {[6.6, 11.7, 16.8].slice(0, bars).map((x, i) => <rect key={x} x={x} y="3.3" width="3.3" height="6.4" fill="#fff" style={charging && animate ? { animation: `dhtPspCharge${i + 1} 2s linear infinite` } : undefined} />)}
++    </svg>
++  );
++}
++
++function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true, stretch = 1 }: { stretch?: number; variant: Variant; now: Date; h24: boolean; k?: number; battery?: P3tSkin["status"]; clock?: ThemeText; animate?: boolean }) {
+   const bat = useBattery();
+   const { W, H } = useStage();
+   const date = fmtDate(now);
+@@ -654,7 +689,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+       const w = el.offsetWidth || el.getBoundingClientRect().width;
+       if (!w) return;
+       const n = clockText.length, natural = (w - ls * n) / fit; // the width at fit 1 without spacing
+-      const want = CLOCK_CHAR * n * clockU * clockK;
++      const want = (CLOCK_CHAR * n * clockU * clockK) / stretch;
+       const next = natural > want ? { fit: Math.max(0.4, want / natural), ls: 0 } : { fit: 1, ls: (want - natural) / n };
+       if (Math.abs(next.fit - fit) > 0.015 || Math.abs(next.ls - ls) > 0.25) setFitting(next);
+     };
+@@ -664,7 +699,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+     if (ro && spanRef.current) ro.observe(spanRef.current);
+     const timers = [150, 500, 1200, 3000].map((ms) => setTimeout(measure, ms)); // …and a few more looks in case the observer misses it
+     return () => { ro?.disconnect(); timers.forEach(clearTimeout); };
+-  }, [clockText, clockU, clockK, fit, ls]);
++  }, [clockText, clockU, clockK, fit, ls, stretch]);
+   if (variant === "psp") {
+     // a theme can move the clock (e.g. to the bottom of the screen)
+     const u = clockU;
+@@ -681,14 +716,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+       {battery && !banner && <BatterySprite src={battery.battery} frames={battery.frames} level={bat ? (bat.charging ? 1 : bat.level) : 1} h={u} band />}
+       {banner && bat && <BatteryBannerView banner={banner} u={u} W={W} level={level} charging={!!bat.charging} animate={animate} />}
+       {/* the text: its right end at the place (stock 443 of 480), its line's middle at the height (stock 13 from the top) */}
+-      <div className="dht-xmb-clock dht-statusbar" style={{ position: "absolute", left: anchorX, top: cy, transform: "translate(-100%, -50%)", whiteSpace: "nowrap", color: "var(--dht-xmb-clock, #fff)", fontFamily: "var(--dht-xmb-font, inherit)", fontSize: `calc(${CLOCK_PX * u * clockK * fit}px * var(--dht-xmb-clock-scale, 1))`, lineHeight: 1, textShadow: "var(--dht-xmb-clock-shadow, 0 1px 3px rgba(0,0,0,0.5))" }}>
++      <div className="dht-xmb-clock dht-statusbar" style={{ position: "absolute", left: anchorX, top: cy, transform: `translate(-100%, -50%)${stretch !== 1 ? ` scaleX(${stretch})` : ""}`, transformOrigin: "100% 50%", whiteSpace: "nowrap", color: "var(--dht-xmb-clock, #fff)", fontFamily: "var(--dht-xmb-font, inherit)", fontSize: `calc(${CLOCK_PX * u * clockK * fit}px * var(--dht-xmb-clock-scale, 1))`, lineHeight: 1, textShadow: "var(--dht-xmb-clock-shadow, 0 1px 3px rgba(0,0,0,0.5))" }}>
+         <span ref={spanRef} style={{ opacity: "var(--dht-xmb-clock-alpha, 1)" as any, letterSpacing: ls ? `${ls}px` : undefined, marginRight: ls ? -ls : undefined }}>
+           {clockText}
+         </span>
+       </div>
+       {bat && !banner && (
+         <div style={{ position: "absolute", left: W / 2 + 210 * u, top: cy, transform: "translateY(-50%)" }}>
+-          {battery ? <BatterySprite src={battery.battery} frames={battery.frames} level={bat.charging ? 1 : bat.level} h={10 * u} /> : <BatteryGlyph level={bat.level} charging={bat.charging} w={21 * u} />}
++          {battery ? <BatterySprite src={battery.battery} frames={battery.frames} level={bat.charging ? 1 : bat.level} h={10 * u} /> : <div style={{ marginTop: -2 * u }}><PspBattery level={bat.level} charging={!!bat.charging} u={u} animate={animate} /></div>}
+         </div>
+       )}
+       </>
+@@ -724,10 +759,10 @@ export function XmbHome({ variant }: { variant: Variant }) {
+   const s = api.settings;
+   const { W, H } = useStage();
+   const pspSkin = usePsp();
+-  // console proportions: chosen, or Auto with a theme file applied (its wallpaper's selector marks and 1:1 pictures are drawn for
+-  // the console's places; with the compact layout Persona 3 FES's selector circle sat beside the selected row)
+-  const accurate = variant === "psp" && (s.xmb.pspSize === "console" || (s.xmb.pspSize === "auto" && !!pspFile(s) && !!pspSkin && !pspSkin.stock));
+-  const L = useMemo(() => (accurate ? pspAccurateLayout(W, H, s.tvMode) : variant === "ps3" ? { ...LAYOUT.ps3, catX: ps3ColumnX(W, H) } : LAYOUT[variant]), [accurate, W, H, s.tvMode, variant]);
++  // the console's own proportions, unless the smaller layout is chosen (Auto = the console's, with or without a theme file)
++  const accurate = variant === "psp" && s.xmb.pspSize !== "compact";
++  const stockLook = accurate && !pspSkin;
++  const L = useMemo(() => (accurate ? pspAccurateLayout(W, H, s.tvMode, stockLook) : variant === "ps3" ? { ...LAYOUT.ps3, catX: ps3ColumnX(W, H) } : LAYOUT[variant]), [accurate, stockLook, W, H, s.tvMode, variant]);
+   const now = useClock(15000);
+   const menu = useMenu();
+   const p3tSkin = useP3t();
+@@ -769,10 +804,13 @@ export function XmbHome({ variant }: { variant: Variant }) {
+   // Standard options → Colour picks the wave colour when the XMB's own colour is left on "by month"
+   const tint = colorIdx < 0 && /^#/.test(s.tint) ? s.tint : "";
+   const color = hex(cssColor || tint || (variant === "ps3" ? PS3_MONTHS : PSP_MONTHS)[month]);
++  const ownColor = cssColor || tint;
++  const palette = useMemo(() => (ownColor ? pspPaletteFrom(hex(ownColor)) : PSP_STOCK_MONTHS[month]), [ownColor, month]);
+ 
+   const gameItem = (g: Game): XItem => ({ key: `g${g.appid}`, label: g.name, sub: fmtPlaytime(g.playtime, g.lastPlayed, true), game: g });
+   const folderItems = (games: Game[]) => () => games.map(gameItem);
+ 
++  const nestGames = accurate && api.lib.games.length > 0;
+   const cats: XCat[] = useMemo(() => {
+     const themeItems = (): XItem[] => presetGroups().map(group=>({key:group.name,label:group.name,icon:"folder",children:()=>group.presets.map(p=>({key:p.id,label:p.label,icon:"palette",sub:p.id===currentPresetId()?"Current preset":undefined,action:()=>applyPreset(p)}))}));
+     const colorItems = (): XItem[] => [
+@@ -786,7 +824,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+       for (const c of api.lib.collections) games.push({ key: `col-${c.id}`, label: c.name, icon: "folder", p3t: "icon_savedata", sub: `${c.games.length} items`, children: folderItems(c.games) });
+     }
+     const firstGame = games.length;
+-    api.lib.games.forEach((g) => games.push(gameItem(g)));
++    // like the console, the games are inside the Memory Stick, which opens to the right (the Compact layout lists them in the column)
++    if (nestGames) games.push({ key: "ms", p3t: "icon_ms", label: "Memory Stick™", icon: "card", sub: `${api.lib.games.length} games`, children: () => api.lib.games.map(gameItem) });
++    else api.lib.games.forEach((g) => games.push(gameItem(g)));
+     const settingsCat: XCat = {
+       key: "settings",
+       label: "Settings",
+@@ -926,7 +966,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+     const psn: XCat = {key:"psn",label:"PlayStation Network",icon:"psn",p3t:"icon_psn",items:[{key:"store",label:"PlayStation Store",sub:"Steam Store catalog",icon:"store",p3t:"icon_store",action:()=>openSteam("store")},{key:"account",label:"Account",icon:"user",p3t:"icon_user",action:()=>openSteam("friends")}]};
+     const tv: XCat = {key:"tv",label:"TV / Video Services",icon:"tv",p3t:"icon_tv",items:[{key:"trailers",label:"Game Trailers",icon:"video",p3t:"icon_video",children:()=>api.lib.games.filter(g=>!g.shortcut).map(g=>({key:`tr${g.appid}`,label:g.name,game:g,trailer:true}))},...api.lib.apps.map(g=>({key:`app${g.appid}`,label:g.name,game:g,icon:"apps" as IconName}))]};
+     // a PSP opens every category on its top entry; the PS3 starts the Game column on the first game
+-    const game: XCat = { key: "game", label: "Game", icon: "game", p3t: "icon_game", items: games, start: variant === "psp" ? 0 : Math.min(firstGame, games.length - 1) };
++    const game: XCat = { key: "game", label: "Game", icon: "game", p3t: "icon_game", items: games, start: variant === "psp" && !nestGames ? 0 : Math.min(firstGame, games.length - 1) };
+     if (variant === "psp") {
+       // Extras (the "+" category of later PSP firmware): Steam's tools, non-Steam shortcuts and apps
+       const shortcuts = api.lib.games.filter((g) => g.shortcut);
+@@ -959,12 +999,17 @@ export function XmbHome({ variant }: { variant: Variant }) {
+     };
+     const friends: XCat = { key: "friends", label: "Friends", icon: "friends", p3t: "icon_friend", items: [{ key: "chat", p3t: "icon_chatroom", label: "Friends & Chat", icon: "friends", action: () => openSteam("friends") }] };
+     return [users, settingsCat, photo, music_, video, tv, game, network, psn, friends];
+-  }, [api.lib, s.theme, s.clock24, s.sounds, colorIdx, s.xmb.collectionFolders, api.user, shots, vids, s.trailers.video, s.trailers.sound, s.trailers.preview, skin, music, player.album?.id, player.index]);
++  }, [api.lib, s.theme, s.clock24, s.sounds, colorIdx, s.xmb.collectionFolders, nestGames, api.user, shots, vids, s.trailers.video, s.trailers.sound, s.trailers.preview, skin, music, player.album?.id, player.index]);
+ 
+   const gameCat = cats.findIndex((c) => c.key === "game");
+   const [catIdx, setCatIdx] = useRemembered(`${variant}-cat-v2`, gameCat);
+   const [sels, setSels] = useRemembered<Record<string, number>>(`${variant}-sels`, {});
+-  const [stack, setStack] = useState<{ label: string; items: XItem[]; sel: number }[]>([]);
++  // the Memory Stick stays open, on the same game, when you come back from a game (−1 = closed)
++  const [msSel, setMsSel] = useRemembered("psp-memory-stick", -1);
++  const [stack, setStack] = useState<{ label: string; items: XItem[]; sel: number; key?: string }[]>(() =>
++    nestGames && msSel >= 0 && cats[catIdx]?.key === "game" ? [{ key: "ms", label: "Memory Stick™", items: api.lib.games.map(gameItem), sel: msSel }] : []);
++  const openSel = stack.length === 1 && stack[0].key === "ms" ? stack[0].sel : stack.length ? msSel : -1;
++  useEffect(() => { if (openSel !== msSel) setMsSel(openSel); }, [openSel]);
+ 
+   const cat = cats[clamp(catIdx, 0, cats.length - 1)];
+   const inFolder = stack.length > 0;
+@@ -1029,7 +1074,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+     if (!it) return;
+     if (it.children) {
+       const kids = it.children();
+-      setStack((st) => [...st, { label: it.label, items: kids, sel: 0 }]);
++      setStack((st) => [...st, { key: it.key, label: it.label, items: kids, sel: 0 }]);
+       selectSound();
+     } else if (it.game && it.trailer) {
+       api.playTrailer(it.game);
+@@ -1160,12 +1205,22 @@ export function XmbHome({ variant }: { variant: Variant }) {
+     const d = pngDim(skinIcon(it.p3t));
+     return d ? [d[0] * itemK, d[1] * itemK] : null;
+   };
++  // The console's own rows and folders (not for themes that replace the category row with one bar or with words)
++  const native = accurate && !bar && !words;
++  // …and its wide lettering, unless the theme brings its own typeface
++  const wide = native && !(fx.font && skin?.font);
++  const thumbs = !!(items[0]?.game || items[0]?.video || items[0]?.image);
++  // An opened folder slides the first level to the left and takes its place; pictures are wider and push it almost off the screen.
++  const nest = native && inFolder ? (thumbs ? { list: 92 * nat, parent: -45 * nat, cat: 0, arrow: 7 * nat } : { list: 131 * nat, parent: 47 * nat, cat: 50 * nat, arrow: 98 * nat }) : null;
++  const colX = nest ? nest.list : itemX;
++  const nearRows = useJustMoved(`${cat.key}/${stack.length}/${sel}`, 1100);
+   const above = (i: number) => hang
+     ? hang.y - (L.iconSel[1] / 2 - L.icon[1] / 2 + 18) - (sel - i) * L.gap
+-    : catY - L.catIconSel * 0.5 - 40 - (sel - 1 - i) * L.gap - L.icon[1] / 2; // centre of items above the bar
++    : (L as XmbLayout).stock ? catY - 60 * nat - (sel - 1 - i) * L.gap
++    : catY - (accurate ? 18.5 * nat : L.catIconSel * 0.5) - 40 - (sel - 1 - i) * L.gap - L.icon[1] / 2; // centre of items above the bar
+   const lay = L as XmbLayout;
+   // the selected row always starts below the category's name, however tall its icon is (game covers are)
+-  const catLabelBottom = (L.catIconSel * 1.3) / 2 + L.labelGap + (L.font - 4) * 1.3;
++  const catLabelBottom = lay.stock ? 36 * nat : (L.catIconSel * 1.3) / 2 + L.labelGap + (L.font - 4) * 1.3;
+   const selDrop = () => Math.max(L.selGapBelow, catLabelBottom + L.labelGap + (items[sel] ? cell(items[sel], true)[1] : L.iconSel[1]) / 2);
+   const below = (i: number) =>
+     (hang ? hang.y : catY + selDrop()) +
+@@ -1176,7 +1231,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
+   const cell = (it: XItem, selected: boolean): number[] => bigDim(it) ?? (lay.box && !it.game ? [lay.box, lay.box] : selected ? L.iconSel : L.icon);
+   // large family: the selected picture is centred on the container's place, the rows around it follow in an even column
+   const bigPitch = 78 * itemK;
+-  const yOf = (i: number) => (big && hang ? (i === sel ? hang.y : i < sel ? hang.y - (sel - i) * bigPitch : hang.y + 22 * itemK + (i - sel) * bigPitch) : i < sel ? above(i) : below(i));
++  // inside a folder nothing crosses the list: even rows both ways from the selected one
++  const nestY = (i: number) => {
++    const y = catY + L.selGapBelow;
++    return i === sel ? y : y + Math.sign(i - sel) * ((items[sel]?.game || items[sel]?.video || items[sel]?.image ? 73 : 55) + (Math.abs(i - sel) - 1) * 45) * nat;
++  };
++  const yOf = (i: number) => (nest ? nestY(i) : big && hang ? (i === sel ? hang.y : i < sel ? hang.y - (sel - i) * bigPitch : hang.y + 22 * itemK + (i - sel) * bigPitch) : i < sel ? above(i) : below(i));
+   const lo = Math.max(0, sel - 6);
+   const hi = Math.min(items.length - 1, sel + 9);
+ 
+@@ -1199,7 +1259,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+   };
+   const musicOpen = variant === "psp" && player.open && !!player.album;
+   const art: HudArt | undefined = variant === "psp" && fx.visuals ? (rawSkin?.visuals as HudArt | undefined) : undefined;
+-  const label: CSSProperties = { fontFamily: "var(--dht-xmb-font, inherit)", color: "var(--dht-xmb-text, #fff)", textShadow: "var(--dht-xmb-text-shadow, none)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: W - itemX - 220 };
++  const label: CSSProperties = { fontFamily: "var(--dht-xmb-font, inherit)", color: "var(--dht-xmb-text, #fff)", textShadow: "var(--dht-xmb-text-shadow, none)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: W - itemX - 220, ...(wide ? { letterSpacing: PSP_SPACING } : {}) };
+ 
+   // the theme's shadow picture under thumbnails (games, videos, pictures) instead of a drawn one
+   const shadowPic = useShadowPic(vis("shadow"));
+@@ -1215,12 +1275,23 @@ export function XmbHome({ variant }: { variant: Variant }) {
+       </div>
+     );
+   };
++  // The console's focus glow: a soft white halo behind the selected row's icon or picture (never the category's), fading in and
++  // out evenly, 0.6 s each way (measured on firmware 6.61).
++  const glowOn = native && fx.glowItem > 0;
++  const glowPulse: CSSProperties = { ["--dht-glow" as any]: Math.min(1, fx.glowItem / 100), opacity: "var(--dht-glow)", pointerEvents: "none", ...(fx.glowPulse && s.animations ? { animation: "dhtPspGlow 604ms linear infinite alternate" } : {}) };
++  const pictureGlow = (it: XItem, selected: boolean, icon: ReactNode) => !native || !(it.game || it.video || it.image) ? icon : (
++    <div style={{ position: "relative", flexShrink: 0 }}>
++      {selected && glowOn && <div className="dht-xmb-glow" style={{ position: "absolute", inset: 0, boxShadow: `0 0 ${12 * nat}px ${nat}px #fff`, ...glowPulse }} />}
++      <div style={{ position: "relative" }}>{icon}</div>
++    </div>
++  );
++  const glyph = (it: XItem, gs: number) => <StockXmbIcon name={it.icon ?? "folder"} size={gs*1.15} px={stockLook ? nat * gs / L.glyphSel : undefined} variant={variant} skinFallback={!!skin}/>;
+   const renderIcon = (it: XItem, selected: boolean) => {
+     const [iw, ih] = cell(it, selected);
+     if(it.key==="me"&&customProfilePicture())return <img src={customProfilePicture()} alt="Custom profile picture" style={{width:iw,height:ih,objectFit:"cover",borderRadius:8}}/>;
+     if (it.game)
+       return (
+-        <div className="dht-xmb-game-icon" data-preview={selected && previewKey === it.key} style={{ width: iw, height: ih, boxShadow: selected ? "0 6px 20px rgba(0,0,0,0.45)" : "0 3px 10px rgba(0,0,0,0.35)", overflow: "hidden", transition: "width 160ms, height 160ms", position: "relative" }}>
++        <div className="dht-xmb-game-icon" data-preview={selected && previewKey === it.key} style={{ width: iw, height: ih, boxShadow: selected ? (native ? "0 5px 12px rgba(0,0,0,0.4)" : "0 6px 20px rgba(0,0,0,0.45)") : "0 3px 10px rgba(0,0,0,0.35)", overflow: "hidden", transition: native ? move && `width ${move}, height ${move}` : "width 160ms, height 160ms", position: "relative" }}>
+           {vis("defaultThumb") && <img src={vis("defaultThumb")} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />}
+           <GameArt g={it.game} kind="landscape" style={{ width: "100%", height: "100%", position: "relative" }} />
+           {/* like the console's animated icons: after resting on a game, its trailer plays inside the icon */}
+@@ -1246,9 +1317,60 @@ export function XmbHome({ variant }: { variant: Variant }) {
+     const focus = selected && fx.glowItem > 0 && !nativeSz ? vis("focus") : undefined;
+     const statePic = (it.visual && vis(it.visual)) || (it.icon === "folder" && !(it.p3t && skinIcon(it.p3t)) ? vis("folder") : undefined);
+     return (
+-      <div style={{ width: iw, height: ih, display: "flex", alignItems: "center", justifyContent: "center", position: "relative", filter: nativeSz ? undefined : focus ? "drop-shadow(0 2px 4px rgba(0,0,0,0.4))" : selected ? "drop-shadow(0 0 10px rgba(255,255,255,0.75))" : "drop-shadow(0 2px 4px rgba(0,0,0,0.4))" }}>
++      <div style={{ width: iw, height: ih, display: "flex", alignItems: "center", justifyContent: "center", position: "relative", filter: nativeSz ? undefined : focus ? "drop-shadow(0 2px 4px rgba(0,0,0,0.4))" : selected && !native ? "drop-shadow(0 0 10px rgba(255,255,255,0.75))" : "drop-shadow(0 2px 4px rgba(0,0,0,0.4))" }}>
++        {selected && glowOn && !focus && !nativeSz && !statePic && !(it.p3t && skinIcon(it.p3t)) && <div className="dht-xmb-glow" style={{ position: "absolute", inset: 0, zIndex: -1, display: "flex", alignItems: "center", justifyContent: "center", filter: `drop-shadow(0 0 ${3.5 * nat}px #fff) drop-shadow(0 0 ${1.5 * nat}px rgba(255,255,255,.5))`, ...glowPulse }}>{glyph(it, gs)}</div>}
+         {focus && <img src={focus} alt="" className={`dht-xmb-focus${fx.glowPulse ? "" : " dht-xmb-nopulse"}`} style={{ position: "absolute", left: "50%", top: "50%", width: gs * 1.75 * glowSize(fx.glowItem), height: gs * 1.75 * glowSize(fx.glowItem), ["--dht-glow" as any]: fx.glowItem / 100, transform: "translate(-50%,-50%)", objectFit: "contain", pointerEvents: "none", zIndex: -1 }} />}
+-        {statePic ? <img src={statePic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ width: gs * 1.35, height: gs * 1.35, objectFit: "contain" }} /> : it.p3t && skinIcon(it.p3t) ? <XmbImage source="skin" src={skinIcon(it.p3t)!} style={{ width: nativeSz ? nativeSz[0] : gs * 1.35, height: nativeSz ? nativeSz[1] : gs * 1.35,objectFit:"contain" }} fallback={<StockXmbIcon name={it.icon??"folder"} size={gs*1.15} variant={variant} skinFallback={!!skin}/>}/> : <StockXmbIcon name={it.icon ?? "folder"} size={gs*1.15} variant={variant} skinFallback={!!skin}/>}
++        {statePic ? <img src={statePic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ width: gs * 1.35, height: gs * 1.35, objectFit: "contain" }} /> : it.p3t && skinIcon(it.p3t) ? <XmbImage source="skin" src={skinIcon(it.p3t)!} style={{ width: nativeSz ? nativeSz[0] : gs * 1.35, height: nativeSz ? nativeSz[1] : gs * 1.35,objectFit:"contain" }} fallback={<StockXmbIcon name={it.icon??"folder"} size={gs*1.15} variant={variant} skinFallback={!!skin}/>}/> : glyph(it, gs)}
++      </div>
++    );
++  };
++
++  // How the list on screen came in: a category's list travels with its icon, the old one leaving on the other side; an opened
++  // folder comes from the right and its parent from the left. (Kept in refs: they only describe the last change.)
++  const move = native && s.animations ? PSP_MOVE : undefined;
++  const columnKey = `${cat.key}/${stack.length}`;
++  const entered = useRef<{ key: string; idx: number; depth: number; dx: number }>({ key: columnKey, idx: catIdx, depth: stack.length, dx: 0 });
++  const lastColumn = useRef<{ key: string; node: ReactNode } | null>(null);
++  const leaving = useRef<{ key: string; node: ReactNode; dx: number } | null>(null);
++  if (entered.current.key !== columnKey) {
++    const from = entered.current;
++    const dx = from.idx !== catIdx ? Math.sign(catIdx - from.idx) * L.catGap : Math.sign(stack.length - from.depth) * 60 * nat;
++    leaving.current = move && from.idx !== catIdx && lastColumn.current ? { ...lastColumn.current, dx: -dx } : null;
++    entered.current = { key: columnKey, idx: catIdx, depth: stack.length, dx };
++  }
++  const [, setGone] = useState("");
++  useEffect(() => {
++    if (!leaving.current) return;
++    const t = setTimeout(() => { leaving.current = null; setGone(columnKey); }, 220); // the old list (and a trailer in it) goes away
++    return () => clearTimeout(t);
++  }, [columnKey]);
++
++  /** The console's row text: the name on the focus line, the details under it; the line runs to the edge of the screen. */
++  const nativeLabel = (it: XItem, selected: boolean, iw: number, ih: number) => {
++    const u = nat, sub = selected ? liveSub(it) : undefined, d = dlOf(it), line = selected && (!!sub || !!nest);
++    // the Settings column stands a little further right on the console, clear of its wide icons
++    const left = iw + (cat.key === "settings" && !nest ? 18 * u : L.textGap);
++    const room = W - (colX - iw / 2 + left);
++    const face: CSSProperties = { ...label, display: "block", maxWidth: (room - 16 * u) / (wide ? PSP_STRETCH : 1), transformOrigin: "0 50%", lineHeight: 1.25 };
++    const at = (y: number): CSSProperties => ({ position: "absolute", left: 0, top: y * u, transform: `translateY(-50%)${wide ? ` scaleX(${PSP_STRETCH})` : ""}` });
++    // two lines sit evenly around the line; a game's third line (last played) moves all of them up
++    const three = !!it.game, lineY = !sub ? 10 : three ? -5.5 : 0;
++    const pic = vis("focusLine");
++    // the names around the selected row show while you scroll and then fade; a folder of plain rows keeps them, dimmed
++    const near = nest && !thumbs ? 1 : nearRows ? 1 : 0;
++    return (
++      <div className="dht-xmb-label" style={{ position: "absolute", left, top: ih / 2, width: room, height: 0, opacity: selected ? 1 : (near * fx.textLevel) / 100, transition: move ? `left ${move}, top ${move}, opacity ${selected || near ? move : "350ms ease-out"}` : undefined, visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
++        {line && (pic
++          ? <img src={pic} alt="" className="dht-xmb-focusline" style={{ position: "absolute", left: 0, top: (lineY - 1) * u, width: "100%", height: Math.max(2, 4 * u), pointerEvents: "none" }} />
++          : <div className="dht-xmb-focusline" style={{ position: "absolute", left: 0, right: 0, top: lineY * u, height: Math.max(1, 0.9 * u), background: "linear-gradient(90deg, rgba(255,255,255,0.95), rgba(255,255,255,0.8))", boxShadow: "0 1px 2px rgba(0,0,0,0.3)", pointerEvents: "none" }} />)}
++        <span className="dht-xmb-title" style={{ ...face, ...at(!sub ? 0 : three ? -14 : -9.5), fontSize: `calc(${selected ? L.fontSel : L.font}px * var(--dht-xmb-text-scale, 1))`, textShadow: "var(--dht-xmb-text-shadow, 0 1px 2px rgba(0,0,0,0.5))", boxShadow: "none", filter: "none", background: "transparent" }}>{it.label}</span>
++        {sub && <span style={{ ...face, ...at(three ? 3.5 : 10.5), fontSize: L.subFont, textShadow: "var(--dht-xmb-text-shadow, 0 1px 2px rgba(0,0,0,0.5))" }}>{sub}</span>}
++        <div style={{ position: "absolute", left: 0, top: (!sub ? 12 : three ? 11 : 17) * u, display: "flex", flexDirection: "column", gap: L.lineGap }}>
++          {/* a download's bar sits under its name, selected or not (the PSP's Video download bar) */}
++          {d && !d.completed && <XmbBar value={d.progress} w={Math.min(room - 24 * u, 115 * u)} h={Math.max(4, 3 * u)} base={art?.dlBase ?? art?.progressBase} fill={art?.dlBar ?? art?.progressBar} style={{ opacity: d.paused ? 0.6 : 1 }} />}
++          {selected && it.game && <span style={{ ...face, fontSize: L.subFont * 0.85, opacity: 0.75, transform: wide ? `scaleX(${PSP_STRETCH})` : undefined }}>Last played: {fmtLastPlayed(it.game.lastPlayed)}</span>}
++          {selected && it.game && <Badges g={it.game} size={L.subFont * 0.8} style={{ marginTop: 4 }} />}
++        </div>
+       </div>
+     );
+   };
+@@ -1262,96 +1384,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+   // bigger words push the categories apart instead of running into each other
+   const catGap = wordAspect > 1 ? Math.max(L.catGap, wordH * wordAspect * 1.08) : L.catGap;
+ 
+-  return (
+-    <ThemeRoot onInput={onInput} hints={{ a: "Select", y: "Options", menu: "Options" }}>
+-      <Stage>
+-        {variant==='ps3'&&<Ps3Pointers pointers={fx.icons?rawSkin?.pointers:undefined}/>}
+-        <div style={{ position: "absolute", inset: 0, filter: fx.bgLevel !== 100 ? `brightness(${fx.bgLevel / 100})` : undefined }}>
+-          <XmbBackground variant={variant} color={color} animate={s.animations} now={now} skin={skin} fx={fx} month={month} />
+-        </div>
+-        {/* the selected game's own backdrop fades in after a moment, like PIC1 on the console */}
+-        {backdrop && (
+-          <div className="dht-xmb-game-backdrop" key={backdrop.appid} style={{ position: "absolute", inset: 0, animation: "dhtPic1 900ms ease-out both" }}>
+-            <GameHero g={backdrop} theme={variant} />
+-            <div style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(0,0,0,0.55), rgba(0,0,0,0.25) 60%, rgba(0,0,0,0.15))" }} />
+-          </div>
+-        )}
+-        <GameBackgroundLayer media={customBackground} paused={api.busy||gameBackgroundPicker.isOpen} onFailure={()=>setFailedBackground(assignedBackground?.url??"")}/>
+-        <style>{"@keyframes dhtPic1 { from { opacity: 0 } to { opacity: 1 } } @keyframes dhtFocusIn { from { opacity: 0; transform: translate(-50%,-50%) scale(.7) } to { opacity: calc(.6 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1) } } @keyframes dhtFocusPulse { 0%,100% { opacity: calc(.45 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(.97) } 50% { opacity: calc(.7 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1.03) } } .dht-xmb-focus { animation: dhtFocusIn 280ms cubic-bezier(.2,.8,.2,1) both, dhtFocusPulse 2.6s ease-in-out 280ms infinite; } @keyframes dhtFocusInCat { from { opacity: 0; transform: translate(-50%,-50%) scale(.7) } to { opacity: calc(1 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1) } } @keyframes dhtFocusPulseCat { 0%,100% { opacity: calc(.78 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(.97) } 50% { opacity: calc(1 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1.04) } } .dht-xmb-focus { filter: brightness(max(1, var(--dht-glow, 1))); } .dht-xmb-focus--cat { animation: dhtFocusInCat 280ms cubic-bezier(.2,.8,.2,1) both, dhtFocusPulseCat 2.6s ease-in-out 280ms infinite; } .dht-xmb-focus.dht-xmb-nopulse { animation: dhtFocusIn 280ms cubic-bezier(.2,.8,.2,1) both; } .dht-xmb-focus--cat.dht-xmb-nopulse { animation: dhtFocusInCat 280ms cubic-bezier(.2,.8,.2,1) both; }"}</style>
+-        {fx.labels && skin?.text && <style>{themeTextCss(skin.text)}</style>}
+-        <style>{".dht-xmb-shadowed > div > div{box-shadow:none!important}"}</style>
+-        <ThemeFontStyle font={fx.font ? skin?.font ?? null : null} />
+-        {variant === "ps3" && fx.font && PS3_FONT_STYLES[rawSkin?.look?.font ?? 0] && <style>{`.dht-root{--dht-xmb-font:${PS3_FONT_STYLES[rawSkin!.look!.font!]}}`}</style>}
+-        <XmbStatus variant={variant} now={now} h24={s.clock24} k={s.tvMode ? 1.08 : 1} battery={fx.visuals ? rawSkin?.status : null} clock={fx.labels ? rawSkin?.text?.clock : undefined} animate={s.animations} />
+-
+-        {/* category bar */}
+-        <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, opacity: inFolder || musicOpen ? 0 : 1, transition: "opacity 200ms", zIndex: bar ? 2 : undefined, pointerEvents: bar ? "none" : undefined }}>
+-          {cats.map((c, i) => {
+-            const selected = i === catIdx;
+-            if (words) {
+-              // words along the bottom edge, one slot each (the container's x + gap × slot), the frame behind the selected word
+-              const WORDS: Record<string, string> = { Settings: "Setting", Network: "Net", "PlayStation Network": "PSN®" };
+-              const slot = ["settings", "extras", "photo", "music", "video", "game", "network", "psn"].indexOf(c.key);
+-              return (
+-                <div key={c.key} className="dht-xmb-cat" data-selected={selected} data-name={c.label} onClick={() => { setCatIdx(i); setStack([]); playSound("tab"); }}
+-                  style={{ position: "absolute", left: W / 2 + (words.x + words.gap * (slot < 0 ? i : slot)) * wordK, top: H - 10 * wordK, width: words.w * wordK, height: words.h * wordK, transform: "translate(-50%,-50%)", display: "flex", alignItems: "center", justifyContent: "center", transition: "left 220ms ease-out" }}>
+-                  {selected && <img src={words.frame} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
+-                  <span style={{ position: "relative", fontFamily: "var(--dht-xmb-font, inherit)", color: "var(--dht-xmb-text, #fff)", fontSize: 13 * wordK, whiteSpace: "nowrap", textShadow: "0 1px 2px rgba(0,0,0,0.85)" }}>{WORDS[c.label] ?? c.label}</span>
+-                </div>
+-              );
+-            }
+-            const size = selected ? L.catIconSel : L.catIcon;
+-            const barred = !!bar && !!skinIcon(c.p3t);
+-            const x = bar ? W / 2 + (bar.dx ?? 0) * barK : itemX + (i - catIdx) * catGap;
+-            if (x < -200 || x > W + 200) return null;
+-            return (
+-              <div
+-                key={c.key}
+-                className="dht-xmb-cat"
+-                data-selected={selected}
+-                data-name={c.label}
+-                onClick={()=>{setCatIdx(i);setStack([]);playSound("tab");}}
+-                style={{
+-                  position: "absolute",
+-                  left: x,
+-                  top: barred ? H - (bar!.h * barK) / 2 + (bar!.dy ?? 0) * barK : catY,
+-                  transform: barred && bar!.tilt ? `translate(-50%,-50%) rotate(${bar!.tilt}deg)` : "translate(-50%,-50%)",
+-                  transition: "left 220ms ease-out",
+-                  display: "flex",
+-                  flexDirection: "column",
+-                  alignItems: "center",
+-                  // a turned bar is drawn over the item rows (the rows run on under its blue band and vanish there, as on the console)
+-                  zIndex: barred && bar!.tilt ? 3 : undefined,
+-                  opacity: bar ? (selected || bar.row ? 1 : 0) : selected ? 1 : fx.catLevel / 100,
+-                  pointerEvents: bar ? (!selected && !bar.row ? "none" : "auto") : undefined,
+-                }}
+-              >
+-                <div style={{ position: "relative", filter: selected && !vis("focus") ? "drop-shadow(0 0 12px rgba(255,255,255,0.8))" : "drop-shadow(0 2px 4px rgba(0,0,0,0.35))" }}>
+-                  {selected && !bar && vis("focus") && fx.glowCat > 0 && <img src={vis("focus")} alt="" className={`dht-xmb-focus dht-xmb-focus--cat${fx.glowPulse ? "" : " dht-xmb-nopulse"}`} style={{ position: "absolute", left: "50%", top: "50%", width: size * 2.4 * glowSize(fx.glowCat), height: size * 2.4 * glowSize(fx.glowCat), ["--dht-glow" as any]: fx.glowCat / 100, transform: "translate(-50%,-50%)", objectFit: "contain", pointerEvents: "none", zIndex: -1 }} />}
+-                  {barred ? <div style={{ height: bar!.h * barK, display: "flex", alignItems: "center", position: "relative" }}><img src={skinIcon(c.p3t)!} alt="" data-icon-source="skin" data-dht-from-skin="" className="dht-xmb-cat-bar" style={{ width: "auto", height: "auto", display: "block", maxWidth: "none", imageRendering: "auto", zoom: barK }} />
+-                    {/* a row of single icons has no pointer in its pictures: a small ▼ over the selected icon, in the icon's colour (the real consoles show it) */}
+-                    {selected && bar!.row && bar!.marks?.[c.p3t] && <div className="dht-xmb-cat-mark" style={{ position: "absolute", left: `calc(50% + ${bar!.marks[c.p3t].x * barK - 5.5 * barK}px)`, top: (bar!.marks[c.p3t].y - 10) * barK, width: 11 * barK, height: 7 * barK, background: bar!.marks[c.p3t].c, clipPath: "polygon(0 0, 100% 0, 50% 100%)", pointerEvents: "none" }} />}
+-                  </div> : skinIcon(c.p3t) ? <CatSkinIcon src={skinIcon(c.p3t)!} size={size} wordH={wordH * (selected ? 1 : L.catIcon / L.catIconSel)} onReady={wordsLoaded} fallback={<StockXmbIcon name={c.icon} size={size*1.12} variant={variant} skinFallback={!!skin}/>}/> : <StockXmbIcon name={c.icon} size={size*1.12} variant={variant} skinFallback={!!skin}/>}
+-                </div>
+-                <div style={{ position: "absolute", display: bar || (skinIcon(c.p3t) && wideLabel(skinIcon(c.p3t)!)) ? "none" : undefined, top: (skinIcon(c.p3t) ? size * 1.3 : size * 1.12) + L.labelGap, fontFamily: "var(--dht-xmb-font, inherit)", color: "var(--dht-xmb-text, #fff)", fontSize: L.font - 4, opacity: selected ? 1 : 0, whiteSpace: "nowrap", textShadow: "var(--dht-xmb-text-shadow, 0 1px 4px rgba(0,0,0,0.5))" }}>{c.label}</div>
+-              </div>
+-            );
+-          })}
+-        </div>
+-
+-        {/* the PSP's music player takes the place of the menus while it is open */}
+-        <div style={{ position: "absolute", inset: 0, opacity: musicOpen ? 0 : 1, transition: "opacity 200ms", pointerEvents: musicOpen ? "none" : undefined }}>
+-        {/* folder breadcrumb */}
+-        {inFolder && (
+-          <div style={{ position: "absolute", left: itemX - 150, top: catY - 22, display: "flex", alignItems: "center", gap: 14, color: "#fff", fontSize: L.font - 2, opacity: 0.9 }}>
+-            <Icon name="folder" size={L.catIcon - 10} color="#fff" />
+-            <span style={{ textShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>{stack.map((f) => f.label).join(" › ")}</span>
+-          </div>
+-        )}
+-
+-        {/* item column (a turned bar turns its list with it, about the selected row) */}
+-        <div style={{ position: "absolute", inset: 0, transform: hang && bar?.tilt ? `rotate(${bar.tilt}deg)` : undefined, transformOrigin: hang ? `${hang.x}px ${hang.y}px` : undefined }}>
+-        {items.slice(lo, hi + 1).map((it, k) => {
++  const rows = items.slice(lo, hi + 1).map((it, k) => {
+           const i = lo + k;
+           const selected = i === sel;
+           const [iw, ih] = cell(it, selected);
+@@ -1389,7 +1422,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+                 style={{ position: "absolute", left: hang.x - iw / 2, top: y - ih / 2, width: iw, height: ih }}>
+                 {pic && nm
+                   ? <img src={pic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: iw, height: ih, clipPath: cut, WebkitClipPath: cut } as CSSProperties} />
+-                  : withShadow(it, selected, renderIcon(it, selected))}
++                  : withShadow(it, selected, pictureGlow(it, selected, renderIcon(it, selected)))}
+                 {nm?.fill && nm.x0 != null && nm.x1 != null && <div style={{ position: "absolute", left: nm.x0 * k, top: nm.top * k, width: (nm.x1 - nm.x0) * k, height: (nm.bottom - nm.top) * k, background: nm.fill }} />}
+                 <div className="dht-xmb-label" style={{ position: "absolute", left: nm?.fill && nm.x0 != null && nm.x1 != null ? nm.x0 * k : "50%", width: nm?.fill && nm.x0 != null && nm.x1 != null ? (nm.x1 - nm.x0) * k : undefined, top: band.top, transform: nm?.fill ? undefined : "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
+                   <span className="dht-xmb-title" style={{ fontFamily: tile ? "inherit" : "var(--dht-xmb-font, inherit)", color: ink ?? "var(--dht-xmb-text, #fff)", textShadow: ink ? undefined : "0 1px 2px rgba(0,0,0,0.65)", whiteSpace: "nowrap", overflow: tile ? "hidden" : undefined, textOverflow: tile ? "ellipsis" : undefined, maxWidth: tile ? "100%" : W * 0.7, fontSize: `calc(${fs}px * var(--dht-xmb-text-scale, 1))`, lineHeight: `${Math.max(band.bottom - band.top, fs)}px`, textTransform: tile ? "uppercase" : undefined, letterSpacing: tile ? "0.08em" : undefined }}>{it.label}</span>
+@@ -1407,18 +1440,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+               onClick={()=>{setSel(i);activate(it);}}
+               style={{
+                 position: "absolute",
+-                left: itemX - iw / 2,
++                left: colX - iw / 2,
+                 top: y - ih / 2,
+                 display: "flex",
+                 alignItems: "center",
+                 gap: L.textGap,
+-                transition: "top 180ms ease-out, left 160ms",
++                transition: native ? move && `top ${move}, left ${move}` : "top 180ms ease-out, left 160ms",
+                 // PSP: list icons keep full brightness and only the names of unselected rows dim (measured on console screenshots)
+                 // PS3: the whole row dims (rows above the bar a little more)
+                 opacity: variant === "psp" || selected ? 1 : (i < sel ? 0.7 : 1) * (fx.textLevel / 100),
+               }}
+             >
+-              {!selected && fx.iconLevel < 100 ? <div style={{ opacity: fx.iconLevel / 100 }}>{withShadow(it, selected, renderIcon(it, selected))}</div> : withShadow(it, selected, renderIcon(it, selected))}
++              {!selected && fx.iconLevel < 100 ? <div style={{ opacity: fx.iconLevel / 100 }}>{withShadow(it, selected, pictureGlow(it, selected, renderIcon(it, selected)))}</div> : withShadow(it, selected, pictureGlow(it, selected, renderIcon(it, selected)))}
++              {native ? nativeLabel(it, selected, iw, ih) : <>
+               {/* the theme's focus line under the selected row */}
+               {selected && vis("focusLine") && <img src={vis("focusLine")} alt="" className="dht-xmb-focusline" style={{ position: "absolute", left: 0, top: ih + L.lineGap * 2, width: Math.min(W - (itemX - iw / 2) - 24, iw + L.textGap + 337 * (lay.box ? lay.box / 48 : 1)), height: Math.max(2, 4 * (lay.box ? lay.box / 48 : 1)), pointerEvents: "none" }} />}
+               <div className="dht-xmb-label" style={{ opacity: variant === "psp" && !selected ? fx.textLevel / 100 : 1, boxShadow:"none",filter:"none",background:"transparent",display: "flex", flexDirection: "column", gap: L.lineGap, visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
+@@ -1431,10 +1465,128 @@ export function XmbHome({ variant }: { variant: Variant }) {
+                 {selected && it.game && <span style={{ ...label, fontSize: L.subFont - 2, opacity: 0.65 }}>Last played: {fmtLastPlayed(it.game.lastPlayed)}</span>}
+                 {selected && it.game && <Badges g={it.game} size={L.subFont - 4} style={{ marginTop: 4 }} />}
+               </div>
++              </>}
+             </div>
+           );
+-        })}
++  });
++  if (native) lastColumn.current = { key: columnKey, node: rows };
++
++  return (
++    <ThemeRoot onInput={onInput} hints={{ a: "Select", y: "Options", menu: "Options" }}>
++      <Stage>
++        {variant==='ps3'&&<Ps3Pointers pointers={fx.icons?rawSkin?.pointers:undefined}/>}
++        <div style={{ position: "absolute", inset: 0, filter: fx.bgLevel !== 100 ? `brightness(${fx.bgLevel / 100})` : undefined }}>
++          <XmbBackground variant={variant} color={color} animate={s.animations} now={now} skin={skin} fx={fx} palette={palette} month={month} />
++        </div>
++        {/* the selected game's own backdrop fades in after a moment, like PIC1 on the console */}
++        {backdrop && (
++          <div className="dht-xmb-game-backdrop" key={backdrop.appid} style={{ position: "absolute", inset: 0, animation: "dhtPic1 900ms ease-out both" }}>
++            <GameHero g={backdrop} theme={variant} />
++            <div style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(0,0,0,0.55), rgba(0,0,0,0.25) 60%, rgba(0,0,0,0.15))" }} />
++          </div>
++        )}
++        <GameBackgroundLayer media={customBackground} paused={api.busy||gameBackgroundPicker.isOpen} onFailure={()=>setFailedBackground(assignedBackground?.url??"")}/>
++        <style>{"@keyframes dhtPspGlow { from { opacity: 0 } to { opacity: var(--dht-glow, 1) } } @keyframes dhtPic1 { from { opacity: 0 } to { opacity: 1 } } @keyframes dhtFocusIn { from { opacity: 0; transform: translate(-50%,-50%) scale(.7) } to { opacity: calc(.6 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1) } } @keyframes dhtFocusPulse { 0%,100% { opacity: calc(.45 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(.97) } 50% { opacity: calc(.7 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1.03) } } .dht-xmb-focus { animation: dhtFocusIn 280ms cubic-bezier(.2,.8,.2,1) both, dhtFocusPulse 2.6s ease-in-out 280ms infinite; } @keyframes dhtFocusInCat { from { opacity: 0; transform: translate(-50%,-50%) scale(.7) } to { opacity: calc(1 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1) } } @keyframes dhtFocusPulseCat { 0%,100% { opacity: calc(.78 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(.97) } 50% { opacity: calc(1 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1.04) } } .dht-xmb-focus { filter: brightness(max(1, var(--dht-glow, 1))); } .dht-xmb-focus--cat { animation: dhtFocusInCat 280ms cubic-bezier(.2,.8,.2,1) both, dhtFocusPulseCat 2.6s ease-in-out 280ms infinite; } .dht-xmb-focus.dht-xmb-nopulse { animation: dhtFocusIn 280ms cubic-bezier(.2,.8,.2,1) both; } .dht-xmb-focus--cat.dht-xmb-nopulse { animation: dhtFocusInCat 280ms cubic-bezier(.2,.8,.2,1) both; }"}</style>
++        {fx.labels && skin?.text && <style>{themeTextCss(skin.text)}</style>}
++        <style>{".dht-xmb-shadowed > div > div{box-shadow:none!important}"}</style>
++        <ThemeFontStyle font={fx.font ? skin?.font ?? null : null} />
++        {variant === "ps3" && fx.font && PS3_FONT_STYLES[rawSkin?.look?.font ?? 0] && <style>{`.dht-root{--dht-xmb-font:${PS3_FONT_STYLES[rawSkin!.look!.font!]}}`}</style>}
++        <XmbStatus variant={variant} now={now} h24={s.clock24} k={s.tvMode ? 1.08 : 1} battery={fx.visuals ? rawSkin?.status : null} clock={fx.labels ? rawSkin?.text?.clock : undefined} animate={s.animations} stretch={wide ? PSP_STRETCH : 1} />
++
++        {/* category bar */}
++        <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, opacity: (inFolder && !nest) || musicOpen ? 0 : 1, transition: "opacity 200ms", zIndex: bar ? 2 : undefined, pointerEvents: bar ? "none" : undefined }}>
++          {cats.map((c, i) => {
++            const selected = i === catIdx;
++            if (words) {
++              // words along the bottom edge, one slot each (the container's x + gap × slot), the frame behind the selected word
++              const WORDS: Record<string, string> = { Settings: "Setting", Network: "Net", "PlayStation Network": "PSN®" };
++              const slot = ["settings", "extras", "photo", "music", "video", "game", "network", "psn"].indexOf(c.key);
++              return (
++                <div key={c.key} className="dht-xmb-cat" data-selected={selected} data-name={c.label} onClick={() => { setCatIdx(i); setStack([]); playSound("tab"); }}
++                  style={{ position: "absolute", left: W / 2 + (words.x + words.gap * (slot < 0 ? i : slot)) * wordK, top: H - 10 * wordK, width: words.w * wordK, height: words.h * wordK, transform: "translate(-50%,-50%)", display: "flex", alignItems: "center", justifyContent: "center", transition: "left 220ms ease-out" }}>
++                  {selected && <img src={words.frame} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
++                  <span style={{ position: "relative", fontFamily: "var(--dht-xmb-font, inherit)", color: "var(--dht-xmb-text, #fff)", fontSize: 13 * wordK, whiteSpace: "nowrap", textShadow: "0 1px 2px rgba(0,0,0,0.85)" }}>{WORDS[c.label] ?? c.label}</span>
++                </div>
++              );
++            }
++            // the console grows an icon as it reaches the selected place: one size, scaled with the slide
++            const size = selected || native ? L.catIconSel : L.catIcon;
++            const small = native && !selected ? L.catIcon / L.catIconSel : 1;
++            const barred = !!bar && !!skinIcon(c.p3t);
++            const x = bar ? W / 2 + (bar.dx ?? 0) * barK : (nest ? nest.cat : itemX) + (i - catIdx) * catGap + (lay.stock && i > catIdx ? 5 * nat : 0); // an opened folder pulls the whole row along
++            if (native ? x < -L.catGap * 2 || x > W + L.catGap * 2 : x < -200 || x > W + 200) return null;
++            return (
++              <div
++                key={c.key}
++                className="dht-xmb-cat"
++                data-selected={selected}
++                data-name={c.label}
++                onClick={()=>{setCatIdx(i);setStack([]);playSound("tab");}}
++                style={{
++                  position: "absolute",
++                  left: x,
++                  top: barred ? H - (bar!.h * barK) / 2 + (bar!.dy ?? 0) * barK : catY,
++                  transform: barred && bar!.tilt ? `translate(-50%,-50%) rotate(${bar!.tilt}deg)` : "translate(-50%,-50%)",
++                  transition: native ? move && `left ${move}, opacity ${move}` : "left 220ms ease-out",
++                  display: "flex",
++                  flexDirection: "column",
++                  alignItems: "center",
++                  // a turned bar is drawn over the item rows (the rows run on under its blue band and vanish there, as on the console)
++                  zIndex: barred && bar!.tilt ? 3 : undefined,
++                  opacity: bar ? (selected || bar.row ? 1 : 0) : selected ? 1 : nest ? 0 : fx.catLevel / 100,
++                  pointerEvents: bar ? (!selected && !bar.row ? "none" : "auto") : nest && !selected ? "none" : undefined,
++                }}
++              >
++                <div style={{ position: "relative", ...(native ? { transform: `scale(${small})`, transition: move && `transform ${move}` } : {}), filter: selected && !vis("focus") && !lay.stock ? "drop-shadow(0 0 12px rgba(255,255,255,0.8))" : "drop-shadow(0 2px 4px rgba(0,0,0,0.35))" }}>
++                  {selected && !bar && vis("focus") && fx.glowCat > 0 && <img src={vis("focus")} alt="" className={`dht-xmb-focus dht-xmb-focus--cat${fx.glowPulse ? "" : " dht-xmb-nopulse"}`} style={{ position: "absolute", left: "50%", top: "50%", width: size * 2.4 * glowSize(fx.glowCat), height: size * 2.4 * glowSize(fx.glowCat), ["--dht-glow" as any]: fx.glowCat / 100, transform: "translate(-50%,-50%)", objectFit: "contain", pointerEvents: "none", zIndex: -1 }} />}
++                  {barred ? <div style={{ height: bar!.h * barK, display: "flex", alignItems: "center", position: "relative" }}><img src={skinIcon(c.p3t)!} alt="" data-icon-source="skin" data-dht-from-skin="" className="dht-xmb-cat-bar" style={{ width: "auto", height: "auto", display: "block", maxWidth: "none", imageRendering: "auto", zoom: barK }} />
++                    {/* a row of single icons has no pointer in its pictures: a small ▼ over the selected icon, in the icon's colour (the real consoles show it) */}
++                    {selected && bar!.row && bar!.marks?.[c.p3t] && <div className="dht-xmb-cat-mark" style={{ position: "absolute", left: `calc(50% + ${bar!.marks[c.p3t].x * barK - 5.5 * barK}px)`, top: (bar!.marks[c.p3t].y - 10) * barK, width: 11 * barK, height: 7 * barK, background: bar!.marks[c.p3t].c, clipPath: "polygon(0 0, 100% 0, 50% 100%)", pointerEvents: "none" }} />}
++                  </div> : skinIcon(c.p3t) ? <CatSkinIcon src={skinIcon(c.p3t)!} size={size} wordH={wordH * (selected || native ? 1 : L.catIcon / L.catIconSel)} onReady={wordsLoaded} fallback={<StockXmbIcon category name={c.icon} size={size*1.12} variant={variant} skinFallback={!!skin}/>}/> : <StockXmbIcon category name={c.icon} size={size*1.12} px={stockLook ? nat * size / L.catIconSel : undefined} variant={variant} skinFallback={!!skin}/>}
++                </div>
++                <div style={{ position: "absolute", display: bar || (skinIcon(c.p3t) && wideLabel(skinIcon(c.p3t)!)) ? "none" : undefined, top: lay.stock ? (size * 1.12) / 2 + 21 * nat : (skinIcon(c.p3t) ? size * 1.3 : size * 1.12) + L.labelGap, fontFamily: "var(--dht-xmb-font, inherit)", color: "var(--dht-xmb-text, #fff)", fontSize: accurate ? L.font * 0.76 : L.font - 4, ...(wide ? { transform: `scaleX(${PSP_STRETCH})`, letterSpacing: PSP_SPACING } : {}), ...(move ? { transition: `opacity ${move}` } : {}), opacity: selected && !(nest && thumbs) ? 1 : 0, whiteSpace: "nowrap", textShadow: "var(--dht-xmb-text-shadow, 0 1px 4px rgba(0,0,0,0.5))" }}>{c.label}</div>
++              </div>
++            );
++          })}
++        </div>
++
++        {/* the PSP's music player takes the place of the menus while it is open */}
++        <div style={{ position: "absolute", inset: 0, opacity: musicOpen ? 0 : 1, transition: "opacity 200ms", pointerEvents: musicOpen ? "none" : undefined }}>
++        {/* folder breadcrumb */}
++        {nest && (() => {
++          // the level the folder was opened from: its icons, the opened one lit, and the ◀ that leads back
++          const up = stack.length > 1 ? stack[stack.length - 2] : { items: cat.items, sel: clamp(sels[cat.key] ?? cat.start ?? 0, 0, Math.max(0, cat.items.length - 1)) };
++          const y0 = catY + L.selGapBelow;
++          return (
++            <div className="dht-xmb-parents" style={{ position: "absolute", inset: 0, pointerEvents: "none", ["--dht-dx" as any]: `${itemX - nest.parent}px`, animation: move && `dhtPspIn ${move}` }}>
++              {up.items.map((it, i) => {
++                const d = i - up.sel;
++                if (d < -1 || d > 3) return null;
++                const [iw, ih] = cell(it, false);
++                return (
++                  <div key={it.key} className="dht-xmb-parent" data-name={it.label} data-open={d === 0} onClick={() => { setStack((st) => st.slice(0, -1)); backSound(); }}
++                    style={{ position: "absolute", left: nest.parent - iw / 2, top: (d < 0 ? catY - 60 * nat : y0 + d * L.gap) - ih / 2, opacity: d === 0 ? 1 : 0.35, pointerEvents: "auto" }}>
++                    {renderIcon(it, false)}
++                  </div>
++                );
++              })}
++              <div style={{ position: "absolute", left: nest.arrow - 2.5 * nat, top: y0 - 3.5 * nat, width: 5 * nat, height: 7 * nat, background: "#fff", clipPath: "polygon(100% 0, 100% 100%, 0 50%)" }} />
++            </div>
++          );
++        })()}
++        {inFolder && !nest && (
++          <div style={{ position: "absolute", left: itemX - 150, top: catY - 22, display: "flex", alignItems: "center", gap: 14, color: "#fff", fontSize: L.font - 2, opacity: 0.9 }}>
++            <Icon name="folder" size={L.catIcon - 10} color="#fff" />
++            <span style={{ textShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>{stack.map((f) => f.label).join(" › ")}</span>
++          </div>
++        )}
++
++        {/* item column (a turned bar turns its list with it, about the selected row) */}
++        {native && <style>{"@keyframes dhtPspIn{from{opacity:0;transform:translateX(var(--dht-dx,0))}}@keyframes dhtPspOut{to{opacity:0;transform:translateX(var(--dht-dx,0))}}"}{move && `.dht-xmb-item .dht-xmb-icon{transition:width ${move},height ${move}}`}</style>}
++        <div key={native ? columnKey : undefined} style={{ position: "absolute", inset: 0, ["--dht-dx" as any]: `${entered.current.dx}px`, animation: move && entered.current.dx ? `dhtPspIn ${move}` : undefined, transform: hang && bar?.tilt ? `rotate(${bar.tilt}deg)` : undefined, transformOrigin: hang ? `${hang.x}px ${hang.y}px` : undefined }}>
++        {rows}
+         </div>
++        {leaving.current && <div key={leaving.current.key} className="dht-xmb-leaving" aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", ["--dht-dx" as any]: `${leaving.current.dx}px`, animation: `dhtPspOut ${PSP_MOVE} both` }}>{leaving.current.node}</div>}
+         {items.length === 0 && (
+           <div style={{ position: "absolute", left: itemX - 40, top: catY + L.selGapBelow - 14, color: "#fff", opacity: 0.7, fontSize: L.font }}>{localText("noItems")}</div>
+         )}
+diff --git a/src/themes/pspFallbackIcons.ts b/src/themes/pspFallbackIcons.ts
+index 322402b..94bbbb6 100644
+--- a/src/themes/pspFallbackIcons.ts
++++ b/src/themes/pspFallbackIcons.ts
+@@ -14,6 +14,7 @@ const shapes:Record<string,string>={
+  store:'<path d="M12 22h40l4 34H8zM23 23v-8q9-12 18 0v8"/><path d="M22 36h20M25 43h14"/>',
+  folder:'<path d="M7 17h19l6 7h25v30H7z"/>',
+  library:'<path d="M9 12h11v43H9zM25 12h11v43H25zM40 15l10-3 11 40-10 3z"/>',
++ card:'<g transform="translate(32 32.5) scale(.73) translate(-31.5 -32.5)"><path d="M11 17h41q3 0 3 3v25q0 3-3 3H18L8 39V20q0-3 3-3z"/><path d="M22 27v11l-8-5.500z" fill="#1a2430" fill-opacity=".55" stroke="none"/></g>',
+  disc:'<circle cx="32" cy="32" r="25"/><circle cx="32" cy="32" r="7"/><path d="M15 25q4-11 17-12M32 51q12-1 17-12"/>',
+  download:'<path d="M26 7h12v24h11L32 48 15 31h11zM10 47v10h44V47"/>',
+  update:'<path d="M52 25A21 21 0 0 0 15 17l-4 6M11 10v14h14M12 39a21 21 0 0 0 37 8l4-6M53 54V40H39"/>',
+@@ -43,12 +44,14 @@ const shapes:Record<string,string>={
+  rss:'<circle cx="13" cy="51" r="4"/><path d="M9 30q25 0 25 25M9 10q45 0 45 45"/>'
+ };
+ export const PSP_FALLBACK_ROLES=Object.keys(shapes);
+-export function pspFallbackIcon(name:string,style:PspFallbackStyle='classic'){
++/** besideNative: the console's own icons are installed, so the few roles they lack take their even, light tone. */
++export function pspFallbackIcon(name:string,style:PspFallbackStyle='classic',besideNative=false){
++ const plain=besideNative&&style==='classic';
+  const aliases:Record<string,string>={image:'photo',movie:'video',games:'game',mail:'chat',trophies:'trophy',internet:'browser'};
+  const body=shapes[name]??shapes[aliases[name]]??shapes.apps;
+  const colour=style==='flat'?'#f3f6f8':style==='outline'?'#f4f7fa':'url(#silver)';
+  const fill=style==='outline'?'none':colour;
+  // Filled silhouettes with fine contrasting edges; outline uses the same authored topology.
+- const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><defs><linearGradient id="silver" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".46" stop-color="#e7edf1"/><stop offset="1" stop-color="#a4b1ba"/></linearGradient></defs><g fill="${fill}" stroke="${style==='outline'?'#f4f7fa':style==='flat'?'#627783':'#687884'}" stroke-width="${style==='outline'?2.7:1.6}" stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`;
++ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><defs><linearGradient id="silver" x2="0" y2="1">${plain?'<stop stop-color="#e4e6ee"/><stop offset="1" stop-color="#d6d9e4"/>':'<stop stop-color="#fff"/><stop offset=".46" stop-color="#e7edf1"/><stop offset="1" stop-color="#a4b1ba"/>'}</linearGradient></defs><g fill="${fill}" stroke="${style==='outline'?'#f4f7fa':style==='flat'?'#627783':'#687884'}" stroke-width="${style==='outline'?2.7:1.6}" stroke-opacity="${plain?0.28:style==='classic'?0.5:1}" stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`;
+  return 'data:image/svg+xml;base64,'+btoa(svg);
+ }
+diff --git a/src/themes/pspStock.ts b/src/themes/pspStock.ts
+new file mode 100644
+index 0000000..d88a222
+--- /dev/null
++++ b/src/themes/pspStock.ts
+@@ -0,0 +1,98 @@
++// The PSP's own "Original" background, drawn without firmware files: a gradient per month and the slow,
++// unlined sheet of light in front of it.
++//
++// Colours, light and motion were measured on firmware 6.61's own menu (the 480 x 272 picture, with and without the sheet).
++import { darken, lighten, mix, RGB } from "../color";
++
++export interface PspPalette {
++  /** the gradient behind the sheet: left, middle, right of the top edge, of the middle and of the bottom edge */
++  grid: RGB[];
++  /** what the sheet of light adds to the picture behind it at its brightest, 0…255 per channel */
++  sheet: RGB;
++}
++
++const pal = (grid: string, sheet: RGB): PspPalette => ({ grid: grid.split(" ").map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB), sheet });
++
++/** January → December. */
++export const PSP_STOCK_MONTHS: PspPalette[] = [
++  pal("dcdcdc d1d1d1 c7c7c7 bcbcbc bababa d0d0d0 acadae c1c1c2 b5b6b6", [39, 39, 37]),
++  pal("f2e148 f2de46 f1d845 e9cf2d e9c42c efd74b ece73b eee047 eecd4d", [24, 48, 0]),
++  pal("8be215 aeec1d c8d316 94c61b 8ad60c a2e510 8fbe11 90e205 5fbb04", [81, 42, 5]),
++  pal("f282a0 efa3b1 ecafbb f66893 f18aa5 edb3bc fa4b84 f4658b ed7c8f", [60, 90, 25]),
++  pal("0a900a 0ab60a 0ada0a 0a950a 0ab70a 0ad70a 0a9a0a 0ab80a 0ad30a", [98, 74, 25]),
++  pal("995aa2 ce78e7 dc93f0 855da6 ad72e5 b87cf0 725fad 8a67e2 9067f1", [113, 68, 37]),
++  pal("00a689 00c5ad 02dfd1 00afa2 02ccc2 09e5dc 00b7bb 05d2d6 11eae5", [85, 57, 28]),
++  pal("000039 051772 055abc 0c3699 0c65b3 0195ca 3ea7d8 2bb5dd 0bb8e8", [61, 70, 40]),
++  pal("cc5fde a83dae 8b3899 cd5fe0 b442bf a23bb4 d061e6 c553d7 ad3ec5", [68, 36, 51]),
++  pal("ecbd1c ecb11a f0a40e efbf0f edaf15 f0b317 e8da05 eec00c edc21d", [50, 61, 0]),
++  pal("744715 744715 744715 855c20 855c20 855c20 9c7831 9c7831 9c7831", [83, 53, 8]),
++  pal("ea1b17 fc1b17 fc1915 e71916 fa1915 fd1a16 e31916 f91815 fc1a16", [60, 123, 16]),
++];
++
++/** The same gradient around any colour (Standard options → Colour, `--dht-xmb-color`). */
++export const pspPaletteFrom = (x: RGB): PspPalette => ({
++  grid: [darken(x, 0.4), darken(x, 0.24), darken(x, 0.1), darken(x, 0.3), darken(x, 0.14), x, darken(x, 0.18), darken(x, 0.04), lighten(x, 0.08)],
++  sheet: mix([62, 62, 62], x, 0.12),
++});
++
++const backdrops = new Map<string, string>();
++/** The gradient as a small picture, stretched over the screen by CSS. */
++export function pspBackdrop(p: PspPalette): string {
++  const key = JSON.stringify(p);
++  const known = backdrops.get(key);
++  if (known) return known;
++  const w = 160, h = 100;
++  const cv = document.createElement("canvas");
++  cv.width = w;
++  cv.height = h;
++  const g = cv.getContext("2d");
++  if (!g) return "";
++  const img = g.createImageData(w, h);
++  // one smooth curve through the three colours of each direction (no crease in the middle of the screen)
++  const curve = (k: number) => [2 * (1 - k) * (0.5 - k), 4 * k * (1 - k), 2 * k * (k - 0.5)];
++  for (let y = 0; y < h; y++) {
++    const v = curve(y / (h - 1));
++    for (let x = 0; x < w; x++) {
++      const u = curve(x / (w - 1)), o = (y * w + x) * 4;
++      for (let i = 0; i < 3; i++) img.data[o + i] = p.grid.reduce((sum, c, n) => sum + c[i] * v[(n / 3) | 0] * u[n % 3], 0); // clamped by the array
++      img.data[o + 3] = 255;
++    }
++  }
++  g.putImageData(img, 0, 0);
++  const url = cv.toDataURL();
++  if (backdrops.size >= 24) backdrops.delete(backdrops.keys().next().value!);
++  backdrops.set(key, url);
++  return url;
++}
++
++/**
++ * The sheet of light: one long, low swell with a crisp edge and no outline. At its edge it adds three fifths of its light and
++ * grows to all of it a quarter of the screen further down; a second, much fainter sheet shows only where it rises above the first.
++ * The canvas is added to the backdrop (mix-blend-mode: plus-lighter), as the console does.
++ */
++export const pspSheetWave = (sheet: RGB) => (ctx: CanvasRenderingContext2D, t: number, w: number, h: number) => {
++  const N = 48, edge: number[] = [];
++  // the console's edge, fitted over seven seconds (within 1 % of the height)
++  for (let i = 0; i <= N; i++) {
++    const u = i / N;
++    edge.push(0.545 + 0.086 * Math.sin(u * 4.05 - t * 0.159 + 1.26) + 0.13 * Math.sin(u * 3.56 - t * 0.305 - 0.08));
++  }
++  const fill = (k: number, y: (i: number) => number) => {
++    ctx.beginPath();
++    ctx.moveTo(0, h);
++    for (let i = 0; i <= N; i++) ctx.lineTo((i / N) * w, y(i) * h);
++    ctx.lineTo(w, h);
++    ctx.closePath();
++    ctx.fillStyle = `rgb(${sheet.map((v) => Math.round(v * k)).join(",")})`;
++    ctx.fill();
++  };
++  ctx.save();
++  fill(0.24, (i) => edge[i] - 0.004 - 0.028 * Math.sin((i / N) * 7.2 - t * 0.21 + 0.6));
++  // each step replaces what is under it: the light grows evenly from the edge down
++  const STEPS = 20;
++  for (let n = 0; n <= STEPS; n++) {
++    const k = n / STEPS;
++    fill(0.59 + 0.41 * k * k * (3 - 2 * k), (i) => edge[i] + (n ? 0.05 + 0.21 * k : 0));
++  }
++  ctx.restore();
++};
+diff --git a/tests/verify-psp-stock-look.mjs b/tests/verify-psp-stock-look.mjs
+new file mode 100644
+index 0000000..b604248
+--- /dev/null
++++ b/tests/verify-psp-stock-look.mjs
+@@ -0,0 +1,72 @@
++// The PSP home without a theme file: the console's proportions, folders, row names and background
++// (measured on firmware 6.61). Build the preview first: node preview/build.mjs
++import assert from 'node:assert/strict';
++import { launch } from './browser.mjs';
++import { startPreviewServer } from '../preview/server.mjs';
++const { server, url } = await startPreviewServer(0);
++const browser = await launch();
++const errors = [], u = 1280 / 480, near = (a, b, m, d = 2) => assert.ok(Math.abs(a - b) <= d, `${m}: ${a}, expected ~${b}`);
++try {
++  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
++  p.on('pageerror', (e) => errors.push(String(e)));
++  await p.goto(`${url}?theme=psp&h=800&still=1`);
++  await p.evaluate(() => window.__updateTheme({ animations: false, xmb: { ...window.__getThemeSettings().xmb, pspColor: 7 } }));
++  const row = '.dht-xmb-item[data-selected="true"]';
++  await p.locator(row).waitFor();
++  const place = (sel) => p.locator(sel).first().evaluate((e) => [parseFloat(e.style.left) + e.firstElementChild.offsetWidth / 2, parseFloat(e.style.top) + e.firstElementChild.offsetHeight / 2]);
++  let [x, y] = await place(row);
++  near(x, 109 * u, 'icon column'); near(y, 136 * u, 'selected row');
++  assert.equal(await p.locator('.dht-xmb-wave').evaluate((e) => getComputedStyle(e).mixBlendMode), 'plus-lighter', 'the sheet is added to the gradient');
++  // names around the selected row: shown while scrolling, gone at rest
++  const other = () => p.locator('.dht-xmb-item[data-selected="false"] .dht-xmb-label').first().evaluate((e) => +e.style.opacity);
++  await p.keyboard.press('ArrowUp'); await p.waitForTimeout(150);
++  assert.ok(await other() > 0.2, 'names show while scrolling');
++  await p.waitForTimeout(1500);
++  assert.equal(await other(), 0, 'names fade at rest');
++  // a folder: the list beside its parent, no breadcrumb row, and back again
++  await p.keyboard.press('Enter'); await p.waitForTimeout(500);
++  [x, y] = await place(row);
++  near(x, 92 * u, 'game folder column'); near(y, 136 * u, 'game folder row');
++  assert.equal(await p.locator('.dht-xmb-parent[data-open="true"]').count(), 1, 'the opened folder is kept on the left');
++  await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(300);
++  assert.equal(await p.locator('.dht-xmb-parents').count(), 0, 'left leaves the folder');
++  // the games are in the Memory Stick, the column's last row and its starting place; it opens to the right
++  await p.keyboard.press('ArrowDown'); await p.waitForTimeout(300);
++  assert.match(await p.locator(row).innerText(), /^Memory Stick/, 'the Memory Stick is the start row');
++  await p.keyboard.press('Enter'); await p.waitForTimeout(500);
++  assert.equal(await p.locator('.dht-xmb-item').first().evaluate((e) => !!e.querySelector('.dht-xmb-game-icon')), true, 'the Memory Stick lists the games');
++  near((await place(row))[0], 92 * u, 'games beside the category');
++  // the glow is behind the selected row only, holds still without animations and pulses with them (0.6 s each way)
++  const glow = () => p.locator('.dht-xmb-glow').evaluateAll((g) => g.map((e) => [!!e.closest('[data-selected="true"]'), getComputedStyle(e).animationName, getComputedStyle(e).animationDuration]));
++  assert.deepEqual((await glow()).map((g) => g.slice(0, 2)), [[true, 'none']], 'one still glow');
++  await p.evaluate(() => window.__updateTheme({ animations: true })); await p.waitForTimeout(100);
++  assert.deepEqual(await glow(), [[true, 'dhtPspGlow', '0.604s']], 'the glow pulses');
++  await p.evaluate(() => window.__updateTheme({ animations: false }));
++  await p.keyboard.press('ArrowDown'); await p.waitForTimeout(300);
++  await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(300);
++  assert.equal(await p.locator('.dht-xmb-parents').count(), 0, 'left leaves the Memory Stick');
++  // the clock's battery is three bars in an outline (72% in the preview: all three lit)
++  assert.equal(await p.locator('.dht-xmb-battery').getAttribute('data-bars'), '3', 'battery bars');
++  // triangle: a full-height panel on the right third, which must not push the screen sideways as it slides in
++  await p.evaluate(() => window.__updateTheme({ animations: true }));
++  await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(400);
++  assert.equal(await p.locator('.dht-xmb-leaving').count(), 0, 'the old column is gone after the switch');
++  await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(400);
++  await p.keyboard.press('y'); await p.waitForTimeout(500);
++  const box = await p.locator('.dht-menu').boundingBox(), screen = await p.locator('.dht-root').boundingBox();
++  near(box.x + box.width, screen.x + screen.width, 'panel at the right edge'); near(box.width, screen.width / 3, 'panel is a third wide', 8); near(box.height, screen.height, 'panel is full height');
++  assert.equal(await p.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.scrollLeft).length), 0, 'the menu leaves the screen in place');
++  await p.keyboard.press('Escape'); await p.waitForTimeout(400);
++  await p.evaluate(() => window.__updateTheme({ animations: false }));
++  // CSS themes can still replace the background and switch the wave off
++  await p.addStyleTag({ content: ':root{--dht-xmb-bg:rgb(1, 2, 3);--dht-xmb-wave:off}' });
++  assert.equal(await p.locator('.dht-xmb-bg').evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(1, 2, 3)', '--dht-xmb-bg');
++  // the smaller layout is still there
++  await p.evaluate(() => window.__updateTheme({ xmb: { ...window.__getThemeSettings().xmb, pspSize: 'compact' } })); await p.waitForTimeout(500);
++  near((await place(row))[0], 250, 'compact column');
++  assert.equal(await p.locator('.dht-xmb-item:has-text("Memory Stick")').count(), 0, 'compact keeps the games in the column');
++  assert.deepEqual(errors, []);
++  console.log('PASS PSP stock look: places, focus, names, folders, background hooks, compact layout');
++} finally {
++  await browser.close(); server.closeAllConnections(); server.close();
++}
+diff --git a/tests/verify-ui-refinements.mjs b/tests/verify-ui-refinements.mjs
+index a089d8d..64fd9d2 100644
+--- a/tests/verify-ui-refinements.mjs
++++ b/tests/verify-ui-refinements.mjs
+@@ -1,6 +1,6 @@
+ import {chromium} from 'playwright';import {pathToFileURL} from 'node:url';import {resolve} from 'node:path';import assert from 'node:assert/strict';
+ const b=await chromium.launch();const p=await b.newPage({viewport:{width:1304,height:900}});const url=pathToFileURL(resolve('preview/preview.html')).href;const errors=[];p.on('pageerror',e=>errors.push(e.message));
+-await p.goto(url+'?theme=psp');await p.locator('.dht-xmb-game-icon').first().waitFor();await p.waitForTimeout(1200);assert.equal(await p.locator('.dht-xmb-game-backdrop').count(),0);await p.keyboard.press('ArrowDown');await p.waitForTimeout(1800);assert.equal(await p.locator('.dht-xmb-game-backdrop').count(),0);await p.waitForTimeout(900);assert.equal(await p.locator('.dht-xmb-game-backdrop').count(),1);await p.waitForTimeout(700);assert.ok(await p.locator('.dht-xmb-game-icon[data-preview=true]').count());
++await p.goto(url+'?theme=psp');await p.locator('.dht-xmb-item').first().waitFor();await p.waitForTimeout(400);if(!await p.locator('.dht-xmb-game-icon').count())await p.locator('.dht-xmb-item[data-selected="true"]').click();await p.locator('.dht-xmb-game-icon').first().waitFor();await p.waitForTimeout(1200);assert.equal(await p.locator('.dht-xmb-game-backdrop').count(),0);await p.keyboard.press('ArrowDown');await p.waitForTimeout(1800);assert.equal(await p.locator('.dht-xmb-game-backdrop').count(),0);await p.waitForTimeout(900);assert.equal(await p.locator('.dht-xmb-game-backdrop').count(),1);await p.waitForTimeout(700);assert.ok(await p.locator('.dht-xmb-game-icon[data-preview=true]').count());
+ for(const theme of ['psp','ps3']){await p.goto(url+'?theme='+theme);await p.locator('.dht-xmb-title').first().waitFor();assert.ok(await p.locator('.dht-xmb-title').evaluateAll(es=>es.every(e=>getComputedStyle(e).boxShadow==='none'&&getComputedStyle(e).filter==='none')));}
+ await p.goto(url+'?theme=vita');await p.locator('.dht-bubble-float').first().waitFor();assert.equal(await p.locator('.dht-bubble-float').first().getAttribute('data-sway'),'gentle');await p.locator('[data-dht-root]').screenshot({path:'preview/revision-vita.png'});await p.keyboard.press('y');await p.getByText('Bubble Settings',{exact:true}).click();await p.getByText('Bubble Sway',{exact:true}).click();await p.getByText('Off',{exact:true}).click();assert.equal(await p.locator('.dht-bubble-float').first().getAttribute('data-sway'),'off');
+ await p.goto(url+'?theme=vita&still=1');await p.locator('.dht-bubble-float').first().waitFor();assert.equal(await p.locator('.dht-bubble-float').first().evaluate(e=>getComputedStyle(e).animationName),'none');

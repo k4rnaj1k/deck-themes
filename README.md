@@ -1,0 +1,63 @@
+# deck-themes
+
+Themes for [ThemeHub](https://github.com/Kaal31/benderthemes), the Decky Loader plugin for the Steam Deck.
+
+## Install
+
+1. In ThemeHub open **Hub → Community**.
+2. Add the repository `k4rnaj1k/deck-themes`.
+3. Pick a theme, **Install**, then **Use theme**. Updates show up in the same place.
+
+Needs ThemeHub 1.10.12 or newer.
+
+## PSP XMB (console accurate)
+
+![The home menu](previews/psp-xmb.png)
+![The options panel](previews/psp-xmb-options.png)
+
+ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
+
+- positions, icon sizes and text lines of the 480 × 272 screen, scaled to the Deck
+- the 200 ms slide between categories, with the firmware's easing
+- games inside the **Memory Stick**, which opens to the right
+- the soft white glow behind the selected icon, 0.6 s in and 0.6 s out
+- the options panel (Y) on the right third of the screen
+- the twelve month colours and the moving sheet of light
+- the three-bar battery
+
+The console's own icons are not included. ThemeHub downloads its PSP icon pack when you use its built-in PSP theme; this theme
+uses that pack when it is installed and drawn icons otherwise. Colour, sounds and layout size follow ThemeHub's PSP settings.
+
+Good to know: music started from the theme's Music column stops when you leave the home screen, and ThemeHub's boot and
+game-start animations for the built-in PSP theme do not play with community themes.
+
+## Add another theme
+
+Every theme is one entry in `themehub-catalog.json` and one ZIP in `packages/`, named `<id>-<version>.zip`. Push both to `main` and the
+workflow in `.github/workflows/release.yml` checks the ZIP and publishes it as the release ThemeHub downloads. To update a theme,
+raise its `version`.
+
+A theme without code only needs a `theme.json` and its files (wallpaper, sounds, music, videos, font, icons) in the ZIP; see ThemeHub's
+[theme format](https://github.com/Kaal31/benderthemes/blob/main/docs/THEME-FORMAT.md) and
+[repository guide](https://github.com/Kaal31/benderthemes/blob/main/docs/COMMUNITY-REPOSITORIES.md).
+`build.mjs` below is for themes with their own `themes/<id>/theme.tsx`.
+
+## Build the PSP theme
+
+Needs Node 22.
+
+```sh
+git clone https://github.com/Kaal31/benderthemes && cd benderthemes
+git checkout 47299af
+git apply ../deck-themes/patches/themehub-1.10.12-psp.patch
+npm ci && node preview/build.mjs
+cd ../deck-themes
+node build.mjs ../benderthemes   # writes packages/ and the catalog's size and sha256
+node test.mjs ../benderthemes    # runs the package in ThemeHub's own loader
+```
+
+## Credits
+
+The PSP home is ThemeHub's, by Kaal31 and contributors; see [its credits](https://github.com/Kaal31/benderthemes/blob/main/CREDITS.md).
+No Sony firmware files, pictures or sounds are included. PSP and XMB are trademarks of Sony Interactive Entertainment; this is an
+unofficial fan project.

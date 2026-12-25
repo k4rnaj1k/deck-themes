@@ -1,0 +1,66 @@
+// ThemeHub's PSP home (patched, see ../../patches) as an installable native theme.
+// ThemeHub keeps the controller, settings and library; this file hands them to the PSP home.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { HomeCtx, MenuView, useMenu } from "themehub-src/common";
+import { StageHost } from "themehub-src/input";
+import { ThemeActivity } from "themehub-src/performance";
+import { refreshThemeLists, settingsMenuItems, setThemeSettingsOpener } from "themehub-src/themeSettingsMenu";
+import { setDestinationOpener } from "themehub-src/destinations";
+import { musicPlayer } from "themehub-src/musicPlayer";
+import { refreshThemes } from "themehub-src/engine/registry";
+import { refreshPresets } from "themehub-src/presets";
+import { refreshPacks } from "themehub-src/steam";
+import { XmbHome } from "themehub-src/themes/Xmb";
+import { host, localModal, syncSettings } from "host-bridge";
+
+setDestinationOpener((d: any) => { host.openDestination(d); });
+let started = false;
+/** Lists the PSP home and its menus read from ThemeHub's backend (sounds, theme files, presets). */
+function start() {
+  if (started) return;
+  started = true;
+  for (const load of [refreshThemes, refreshPacks, refreshPresets, refreshThemeLists]) {
+    try { void Promise.resolve(load()).catch(() => {}); } catch { /* the home works without them */ }
+  }
+}
+
+function Home({ home }: { home: any }) {
+  const hostSettings = host.useSettings();
+  const settings = useMemo(() => syncSettings(hostSettings), [hostSettings]);
+  const menu = useMenu();
+  const items = () => settingsMenuItems();
+  const openSettings = () => menu.open(items(), "Settings", { page: true, refresh: items });
+  const api = { ...home, settings, openSettings };
+
+  useEffect(start, []);
+  useEffect(() => { setThemeSettingsOpener(openSettings); return () => setThemeSettingsOpener(null); });
+  useEffect(() => (menu.isOpen ? localModal((p: any) => menu.handle(p)) : undefined), [menu.isOpen]);
+
+  // ThemeHub marks its stage inactive while a page covers the home: stop the wave and the glow then, too
+  const box = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(true);
+  useEffect(() => {
+    const stage = box.current?.closest("[data-dht-stage-active]");
+    if (!stage) return;
+    const read = () => setActive(stage.getAttribute("data-dht-stage-active") !== "false");
+    read();
+    const watch = new MutationObserver(read);
+    watch.observe(stage, { attributes: true, attributeFilter: ["data-dht-stage-active"] });
+    return () => watch.disconnect();
+  }, []);
+
+  return (
+    <div ref={box} data-psp-xmb="" style={{ position: "absolute", inset: 0 }}>
+      <ThemeActivity.Provider value={active}>
+        <HomeCtx.Provider value={api}>
+          <StageHost>
+            <XmbHome variant="psp" />
+            <MenuView menu={menu} variant="psp" />
+          </StageHost>
+        </HomeCtx.Provider>
+      </ThemeActivity.Provider>
+    </div>
+  );
+}
+
+export default { Home, dispose() { try { (musicPlayer as any).stop?.(); } catch { /* nothing was playing */ } } };

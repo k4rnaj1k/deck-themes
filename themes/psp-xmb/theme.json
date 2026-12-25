@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "psp-xmb",
+  "name": "PSP XMB (console accurate)",
+  "author": "k4rnaj1k",
+  "description": "The PSP home menu as it looks and moves on firmware 6.61: measured layout, timing, month colours and wave, games in the Memory Stick, and the pulsing glow behind the selected icon.",
+  "company": "Community",
+  "layout": "native",
+  "native": { "api": 1, "entry": "native.js" }
+}

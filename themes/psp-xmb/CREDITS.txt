@@ -1,0 +1,10 @@
+PSP XMB (console accurate)
+
+Built from ThemeHub's own PSP home screen by Kaal31 and contributors
+(https://github.com/Kaal31/benderthemes, v1.10.12), changed by the patch in
+https://github.com/k4rnaj1k/deck-themes and packed following ThemeHub's
+"Adapting a native fork" guide (docs/NATIVE-THEMES.md).
+See ThemeHub's CREDITS.md for the work it builds on.
+
+Contains no Sony firmware files, pictures or sounds. PSP and XMB are trademarks
+of Sony Interactive Entertainment; this is an unofficial fan project.

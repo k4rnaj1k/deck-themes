@@ -1,0 +1,27 @@
+# Publishes every package named in themehub-catalog.json as a GitHub release (ThemeHub only installs release ZIPs).
+name: Publish themes
+on:
+  push:
+    branches: [main]
+    paths: [themehub-catalog.json, "packages/**", .github/workflows/release.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the missing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jq -r '(.themes + .assets)[] | [.id, .version, .sha256, .url] | @tsv' themehub-catalog.json |
+          while IFS=$'\t' read -r id version sha url; do
+            file="packages/$id-$version.zip" tag="$id-v$version"
+            echo "$sha  $file" | sha256sum --check
+            [ "$url" = "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$id-$version.zip" ] || { echo "The url of $id does not match $tag"; exit 1; }
+            if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already published"; continue; fi
+            gh release create "$tag" "$file" --target "$GITHUB_SHA" --title "$id $version" --notes "Install it in ThemeHub: Hub > Community > add $GITHUB_REPOSITORY."
+          done
