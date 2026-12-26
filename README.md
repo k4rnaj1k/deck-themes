@@ -53,7 +53,7 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
   account's own country, wherever you are; **Settings → System Settings → Store Country** sets another one.
 - **PlayStation Network → Account**: a PlayStation-style profile with your picture, Steam level and your achievements as trophies,
   graded by Steam's rarity: gold under 10% of players, silver under 30%, bronze above; all of a game's achievements earn its platinum
-  In a game's list □ leaves only those not earned yet, and △ picks one achievement set (the base game, each expansion) when it has several.
+  In a game's list the earned ones come first, the most common at the top; □ leaves only those not earned yet, and △ picks one achievement set (the base game, each expansion) when it has several.
 - **Few requests to Steam**: rarity, sets, news and artwork addresses are asked for one after the other with pauses, kept for a while,
   and not at all for some time if Steam says it was too much
 - **Video** with the console's list and player: ✕ pauses, left / right skip ten seconds, △ opens the control panel (screen mode, speed,

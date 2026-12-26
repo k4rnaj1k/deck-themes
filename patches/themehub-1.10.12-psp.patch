@@ -627,7 +627,7 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..d618c8d 100644
+index c51796f..133c591 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
 @@ -1,3 +1,4 @@
@@ -922,11 +922,11 @@ index c51796f..d618c8d 100644
 -function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }: { variant: Variant; now: Date; h24: boolean; k?: number; battery?: P3tSkin["status"]; clock?: ThemeText; animate?: boolean }) {
 +/** The console's battery: the terminal on the left, a thin rounded case and up to three separate bars (which fill up in turn
 + *  while charging). Drawn in PSP pixels, measured on a capture. */
-+function PspBattery({ level, charging, u, animate }: { level: number; charging: boolean; u: number; animate: boolean }) {
++function PspBattery({ level, charging, u, animate, shadow }: { shadow: string; level: number; charging: boolean; u: number; animate: boolean }) {
 +  // read off firmware 6.61 at 90, 60, 52, 40, 30, 25 and 12 %: the bars go out from the tip, and charging fills them from the far end
 +  const bars = charging ? 3 : level > 0.55 ? 3 : level > 0.27 ? 2 : level > 0.05 ? 1 : 0;
 +  return (
-+    <svg className="dht-xmb-battery" data-bars={bars} viewBox="0 0 24.2 13" width={24.2 * u} height={13 * u} style={{ display: "block", filter: "drop-shadow(0 1px 1px rgba(0,0,0,0.35))" }}>
++    <svg className="dht-xmb-battery" data-bars={bars} viewBox="0 0 24.2 13" width={24.2 * u} height={13 * u} style={{ display: "block", overflow: "visible", filter: shadow }}>
 +      {charging && animate && <style>{"@keyframes dhtPspCharge1{0%,24.9%{opacity:0}25%,100%{opacity:1}}@keyframes dhtPspCharge2{0%,49.9%{opacity:0}50%,100%{opacity:1}}@keyframes dhtPspCharge3{0%,74.9%{opacity:0}75%,100%{opacity:1}}"}</style>}
 +      <rect x="0" y="4" width="3.6" height="5" rx="0.6" fill="#fff" />
 +      <rect x="3.85" y="0.75" width="19.6" height="11.5" rx="1.3" fill="none" stroke="#fff" strokeWidth="1.5" />
@@ -935,7 +935,7 @@ index c51796f..d618c8d 100644
 +  );
 +}
 +
-+function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true, size = 1, px = CLOCK_PX }: { size?: number; px?: number; variant: Variant; now: Date; h24: boolean; k?: number; battery?: P3tSkin["status"]; clock?: ThemeText; animate?: boolean }) {
++function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true, size = 1, px = CLOCK_PX, strong }: { /** a dark edge and a soft halo, so that both can be read on a light game background too */ strong?: boolean; size?: number; px?: number; variant: Variant; now: Date; h24: boolean; k?: number; battery?: P3tSkin["status"]; clock?: ThemeText; animate?: boolean }) {
    const bat = useBattery();
    const { W, H } = useStage();
    const date = fmtDate(now);
@@ -980,7 +980,7 @@ index c51796f..d618c8d 100644
        {banner && bat && <BatteryBannerView banner={banner} u={u} W={W} level={level} charging={!!bat.charging} animate={animate} />}
        {/* the text: its right end at the place (stock 443 of 480), its line's middle at the height (stock 13 from the top) */}
 -      <div className="dht-xmb-clock dht-statusbar" style={{ position: "absolute", left: anchorX, top: cy, transform: "translate(-100%, -50%)", whiteSpace: "nowrap", color: "var(--dht-xmb-clock, #fff)", fontFamily: "var(--dht-xmb-font, inherit)", fontSize: `calc(${CLOCK_PX * u * clockK * fit}px * var(--dht-xmb-clock-scale, 1))`, lineHeight: 1, textShadow: "var(--dht-xmb-clock-shadow, 0 1px 3px rgba(0,0,0,0.5))" }}>
-+      <div className="dht-xmb-clock dht-statusbar" style={{ position: "absolute", left: anchorX, top: cy, transform: `translate(-100%, -50%)`, transformOrigin: "100% 50%", whiteSpace: "nowrap", color: "var(--dht-xmb-clock, #fff)", fontFamily: "var(--dht-xmb-font, inherit)", fontSize: `calc(${px * u * clockK * fit}px * var(--dht-xmb-clock-scale, 1))`, lineHeight: 1, textShadow: "var(--dht-xmb-clock-shadow, 0 1px 3px rgba(0,0,0,0.5))" }}>
++      <div className="dht-xmb-clock dht-statusbar" style={{ position: "absolute", left: anchorX, top: cy, transform: `translate(-100%, -50%)`, transformOrigin: "100% 50%", whiteSpace: "nowrap", color: "var(--dht-xmb-clock, #fff)", fontFamily: "var(--dht-xmb-font, inherit)", fontSize: `calc(${px * u * clockK * fit}px * var(--dht-xmb-clock-scale, 1))`, lineHeight: 1, textShadow: `var(--dht-xmb-clock-shadow, ${strong ? `0 ${0.4 * u}px ${0.9 * u}px rgba(0,0,0,0.8), 0 0 ${2.4 * u}px rgba(0,0,0,0.65)` : "0 1px 3px rgba(0,0,0,0.5)"})` }}>
          <span ref={spanRef} style={{ opacity: "var(--dht-xmb-clock-alpha, 1)" as any, letterSpacing: ls ? `${ls}px` : undefined, marginRight: ls ? -ls : undefined }}>
            {clockText}
          </span>
@@ -989,7 +989,7 @@ index c51796f..d618c8d 100644
 -        <div style={{ position: "absolute", left: W / 2 + 210 * u, top: cy, transform: "translateY(-50%)" }}>
 -          {battery ? <BatterySprite src={battery.battery} frames={battery.frames} level={bat.charging ? 1 : bat.level} h={10 * u} /> : <BatteryGlyph level={bat.level} charging={bat.charging} w={21 * u} />}
 +        <div style={{ position: "absolute", left: size !== 1 ? W - 30 * u : W / 2 + 210 * u, top: cy, transform: "translateY(-50%)" }}>
-+          {battery ? <BatterySprite src={battery.battery} frames={battery.frames} level={bat.charging ? 1 : bat.level} h={10 * u} /> : <div style={{ marginTop: -2 * u }}><PspBattery level={bat.level} charging={!!bat.charging} u={u} animate={animate} /></div>}
++          {battery ? <BatterySprite src={battery.battery} frames={battery.frames} level={bat.charging ? 1 : bat.level} h={10 * u} /> : <div style={{ marginTop: -2 * u }}><PspBattery level={bat.level} charging={!!bat.charging} u={u} animate={animate} shadow={strong ? `drop-shadow(0 ${0.4 * u}px ${0.45 * u}px rgba(0,0,0,0.8)) drop-shadow(0 0 ${1.7 * u}px rgba(0,0,0,0.5))` : "drop-shadow(0 1px 1px rgba(0,0,0,0.35))"} /></div>}
          </div>
        )}
        </>
@@ -1958,7 +1958,7 @@ index c51796f..d618c8d 100644
 +        {stockLook && <style>{PSP_FONT_CSS}</style>}
 +        <ThemeFontStyle font={fx.font ? skin?.font ?? null : null} />
 +        {variant === "ps3" && fx.font && PS3_FONT_STYLES[rawSkin?.look?.font ?? 0] && <style>{`.dht-root{--dht-xmb-font:${PS3_FONT_STYLES[rawSkin!.look!.font!]}}`}</style>}
-+        {!(stockLook && (musicOpen || viewer || storeOpen || playing || profile)) && <div className="dht-xmb-statusbox" style={stockLook ? { opacity: panelOpen ? 0 : 1, transition: move && "opacity 130ms linear" } : undefined}><XmbStatus variant={variant} now={now} h24={s.clock24} k={s.tvMode ? 1.08 : 1} battery={fx.visuals ? rawSkin?.status : null} clock={fx.labels ? rawSkin?.text?.clock : undefined} animate={s.animations} size={fit} px={stockLook ? 16.6 : undefined} /></div>}
++        {!(stockLook && (musicOpen || viewer || storeOpen || playing || profile)) && <div className="dht-xmb-statusbox" style={stockLook ? { opacity: panelOpen ? 0 : 1, transition: move && "opacity 130ms linear" } : undefined}><XmbStatus variant={variant} now={now} h24={s.clock24} k={s.tvMode ? 1.08 : 1} battery={fx.visuals ? rawSkin?.status : null} clock={fx.labels ? rawSkin?.text?.clock : undefined} animate={s.animations} size={fit} px={stockLook ? 16.6 : undefined} strong={stockLook} /></div>}
 +        {dimmed && <style>{dimmed}</style>}
 +
 +        {/* category bar */}
@@ -4154,10 +4154,10 @@ index 0000000..591d3a5
 +export function steamGet(url: string, later = false): Promise<any> { return new Promise((done, no) => { (later ? back : front).push({ url, back: later, done, no }); next(); }); }
 diff --git a/src/themes/psp/profile.tsx b/src/themes/psp/profile.tsx
 new file mode 100644
-index 0000000..6b6c3a3
+index 0000000..da1da19
 --- /dev/null
 +++ b/src/themes/psp/profile.tsx
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,214 @@
 +// PlayStation Network → Account: a PlayStation-style profile filled with your Steam account. Trophies are Steam achievements;
 +// their grade comes from Steam's rarity, the share of the game's players who have one (rarity.ts). All of a game's achievements earn its platinum.
 +import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
@@ -4183,6 +4183,8 @@ index 0000000..6b6c3a3
 +/** Under 10% is what Steam itself marks as rare. `rated`: Steam has the shares of this game (without them every one reads 0). */
 +export const gradeOf = (a: Ach, rated = true): Grade => { const p = rated ? a.percent : undefined; return p === undefined || !(p >= 0) ? "bronze" : p < 10 ? "gold" : p < 30 ? "silver" : "bronze"; };
 +export const isRated = (list: Ach[]) => list.some((a) => (a.percent ?? 0) > 0);
++/** Earned ones first, each part from what most players have to what the fewest have; by date where Steam knows no percentages. */
++const inOrder = (list: Ach[]) => { const rated = isRated(list), p = (a: Ach) => (rated ? a.percent ?? -1 : 0); return [...list].sort((a, b) => Number(b.achieved) - Number(a.achieved) || p(b) - p(a) || b.time - a.time); };
 +const share = (a: Ach) => (a.percent !== undefined && a.percent >= 0 ? `${Math.max(a.percent, 0.1).toFixed(1)}%` : "");
 +let ids = 0;
 +export function Cup({ grade, size }: { grade: Shade; size: number }) {
@@ -4301,7 +4303,7 @@ index 0000000..6b6c3a3
 +  // the cups are not shown in one colour first: they wait for the rarity
 +  const rating = !!open && list.loaded && !sets && !setsDone(open.appid) && !isRated(list.items), waiting = !!open && (loadedAchievements(open.appid) === undefined || rating) && !slow;
 +  useEffect(() => { setSlow(false); const t = setTimeout(() => setSlow(true), 10_000); return () => clearTimeout(t); }, [open?.appid]);
-+  const every = useMemo(() => (open && !waiting ? [...withShares(open.appid, list.items)] : []).sort((a, b) => Number(b.achieved) - Number(a.achieved) || b.time - a.time), [list.loaded && list.items, open?.appid, sets, waiting]), groups = useMemo(() => (open ? setsIn(open.appid, every) : []), [every, sets]), inSet = groups.find((x) => x.id === group);
++  const every = useMemo(() => (open && !waiting ? inOrder(withShares(open.appid, list.items)) : []), [list.loaded && list.items, open?.appid, sets, waiting]), groups = useMemo(() => (open ? setsIn(open.appid, every) : []), [every, sets]), inSet = groups.find((x) => x.id === group);
 +  const trophies = useMemo(() => (inSet ? every.filter(inSet.has) : every), [every, inSet]), listed = useMemo(() => (left ? trophies.filter((a) => !a.achieved) : trophies), [trophies, left]);
 +  useEffect(() => { if (!open || !list.loaded || waiting) return; note(open.appid); store(); watching.forEach((f) => f()); }, [list.loaded && list.items, open?.appid, sets, waiting]);
 +  const chooseSet = () => choose?.({ title: "Achievement Sets", colour: "0,38,102", value: Math.max(0, groups.findIndex((x) => x.id === group) + 1), options: [{ label: "All" }, ...groups.map((x) => { const l = every.filter(x.has); return { label: x.name, note: `${l.filter((a) => a.achieved).length}/${l.length}` }; })], pick: (i) => { setGroup(i ? groups[i - 1].id : null); setAch(0); } });
@@ -6519,7 +6521,7 @@ index 0000000..a724ae4
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-notices.mjs b/tests/verify-psp-notices.mjs
 new file mode 100644
-index 0000000..5239812
+index 0000000..5833dca
 --- /dev/null
 +++ b/tests/verify-psp-notices.mjs
 @@ -0,0 +1,55 @@
@@ -6547,10 +6549,10 @@ index 0000000..5239812
 +    await p.key("y", 450); await pick("Trophies"); assert.equal(await p.locator(".dht-psp-profile-trophy").count(), 0, "not all in bronze first"); assert.equal(await p.locator(".dht-psp-spinner").count(), 1); await p.waitForTimeout(900); assert.equal(await p.locator(".dht-psp-profile-name").innerText(), game);
 +    const rows = async () => (await p.locator(".dht-psp-profile-trophy").evaluateAll((l) => l.map((e) => e.innerText.split("\n")[0] + ":" + e.querySelector("[data-grade]").dataset.grade))).join(), cups = () => p.locator(".dht-psp-profile-trophies [data-grade]").allInnerTexts(), text = () => p.locator(".dht-psp-profile").innerText();
 +    // Steam's own list says 0% for all of them: the shares come from its public service
-+    assert.equal(await rows(), "A3:gold,A2:silver,A1:bronze,A4:silver"); assert.deepEqual(await cups(), ["0", "1", "1", "1"]); assert.ok(!/Friends/.test(await text())); await p.shot("trophies");
++    assert.equal(await rows(), "A1:bronze,A2:silver,A3:gold,A4:silver", "earned first, the most common first"); assert.deepEqual(await cups(), ["0", "1", "1", "1"]); assert.ok(!/Friends/.test(await text())); await p.shot("trophies");
 +    await p.key("x"); assert.equal(await rows(), "A4:silver", "only what is not earned"); assert.match(await text(), /1 not earned[\s\S]*Show All/); await p.shot("unearned");
 +    await p.key("y", 400); const panel = p.locator(".dht-psp-choice"); assert.deepEqual((await panel.locator("[role=button]").allInnerTexts()).map((t) => t.replace(/\s+/g, " ")), ["All", "Base Game 2/2", "Sea of Sorrow 1/2"]); await p.shot("sets"); await p.key("ArrowDown"); await p.key("Enter", 400);
-+    assert.match(await text(), /You have earned all trophies of this set/); await p.key("x"); assert.equal(await rows(), "A2:silver,A1:bronze"); assert.match(await text(), /Base Game/);
++    assert.match(await text(), /You have earned all trophies of this set/); await p.key("x"); assert.equal(await rows(), "A1:bronze,A2:silver"); assert.match(await text(), /Base Game/);
 +    await p.key("y", 400); await p.key("ArrowDown"); await p.key("Enter", 400); assert.equal(await rows(), "A3:gold,A4:silver"); assert.match(await text(), /50%\s+1 \/ 2/); await p.shot("set"); assert.equal(await p.evaluate(() => window.__setsAsked), 1, "asked once");
 +    await p.key("ArrowDown"); await p.key("Escape", 500); assert.equal(await p.locator(".dht-psp-profile").count(), 0, "back to the game, not to the profile"); assert.equal(await p.sel(), game);
 +    // a game without any says so at once
