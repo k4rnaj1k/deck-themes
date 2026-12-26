@@ -131,7 +131,7 @@ try {
       window.__audio = []; const AC = window.AudioContext; window.AudioContext = class extends AC { constructor(...a) { super(...a); window.__audio.push(this); } };
       const on = {}, reg = (n) => (cb) => { (on[n] ??= new Set()).add(cb); return { unregister: () => on[n].delete(cb) }; };
       window.__steam = { on, fire: (n, ...a) => [...(on[n] ?? [])].forEach((f) => f(...a)), ended: [] };
-      window.SteamClient = { System: { UI: { RegisterForFocusChangeEvents: reg("focus") } }, GameSessions: { RegisterForAppLifetimeNotifications: reg("life") },
+      window.SteamClient = { System: { UI: { RegisterForFocusChangeEvents: reg("focus") }, RegisterForBatteryStateChanges: (cb) => { const r = reg("power")(cb); cb({ bHasBattery: true, flLevel: 0.42, eACState: 1 }); return r; } }, GameSessions: { RegisterForAppLifetimeNotifications: reg("life") },
         Apps: { RegisterForGameActionStart: reg("start"), RegisterForGameActionShowError: reg("error"), RegisterForGameActionTaskChange: reg("task"), TerminateApp: (id) => window.__steam.ended.push(id) } };
       class Menu { m = 0; OpenSideMenu(e) { this.m = e; } ToggleSideMenu(e) { this.m = this.m === e ? 0 : e; } OpenMainMenu() { this.OpenSideMenu(1); } CloseSideMenus() { this.m = 0; } GetOpenSideMenu() { return this.m; } }
       window.__menu = new Menu();
@@ -171,6 +171,14 @@ try {
     await page.evaluate(() => localStorage.setItem("dht-psp-hero-v1", JSON.stringify({ 4084710: { u: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 31'><rect width='96' height='31' fill='%23a21'/><circle cx='60' cy='14' r='12' fill='%23fc5'/></svg>", at: 1 } })));
     await steam(); assert.equal(await asked(), 1, "a game: the question"); assert.match(await page.evaluate(() => getComputedStyle(document.querySelector(".psp-xmb-quit")).backgroundImage), /^linear-gradient\(rgba\(148, 157, 176, 0\.86\).*url\(/, "a grey veil over the game's picture"); assert.match(await page.evaluate(() => getComputedStyle(document.querySelector('.psp-xmb-choices [data-selected="true"]'), "::before").animationName), /pspXmbGlow/); assert.deepEqual(await menu(), [1, "0"]);
     assert.equal(await page.locator('.psp-xmb-choices [data-selected="true"]').innerText(), "No"); await shot(page, "native-quit");
+    // the clock and the battery stand where the home has them
+    const box = (s) => page.evaluate((s) => { const e = document.querySelector(s), r = e.getBoundingClientRect(), at = (e.closest("[data-psp-xmb]") ?? e.closest(".psp-xmb-quit")).getBoundingClientRect(), k = 1280 / at.width; return [(r.x - at.x) * k, (r.y - at.y) * k, r.width * k, r.height * k]; }, s), near = (a, b, what) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 1.5), `${what}: ${a} / ${b}`);
+    assert.match(await page.locator(".psp-xmb-clock").innerText(), /^\d+\/\d+ \d+:\d\d( [AP]M)?$/); assert.equal(await page.locator(".psp-xmb-clock").innerText(), await page.locator("[data-psp-xmb] .dht-xmb-clock").innerText());
+    near(await box(".psp-xmb-clock"), await box("[data-psp-xmb] .dht-xmb-clock"), "clock"); near(await box(".psp-xmb-battery svg"), await box("[data-psp-xmb] svg.dht-xmb-battery"), "battery");
+    const bars = () => page.evaluate(() => document.querySelector(".psp-xmb-battery svg")?.dataset.bars ?? null); assert.equal(await bars(), "2");
+    await fire("power", { bHasBattery: true, flLevel: 0.1, eACState: 1 }); assert.equal(await bars(), "1", "it follows the battery"); await fire("power", { bHasBattery: true, flLevel: 0.1, eACState: 2 }); assert.equal(await bars(), "3"); assert.match(await page.evaluate(() => getComputedStyle(document.querySelector(".psp-xmb-battery rect:last-of-type")).animationName), /dhtPspCharge3/, "and fills up while charging");
+    await fire("power", { bHasBattery: false }); assert.equal(await bars(), null, "a machine without a battery"); await fire("power", { bHasBattery: true, flLevel: 0.42, eACState: 1 });
+    await page.evaluate(() => { const D = Date; window.__date = D; window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(2026, 11, 26, 21, 7); } }; }); await page.waitForTimeout(400); assert.match(await page.locator(".psp-xmb-clock").innerText(), /^\S+ (9:07 PM|21:07)$/, "the clock runs on"); await page.evaluate(() => { window.Date = window.__date; });
     await page.waitForTimeout(900); assert.equal(await asked(), 1, "it stays while it is visible");
     // closing: Steam's menu needs a moment to slide out and must not show meanwhile
     const gone = async (what) => { assert.deepEqual(await menu(), [0, "0"], what + ": Steam's menu stays invisible while it closes"); await page.waitForTimeout(500); assert.equal(await asked(), 0); assert.deepEqual(await menu(), [0, "0"]); await page.waitForTimeout(600); assert.deepEqual(await menu(), [0, "0"], what + ": and waits for the next time"); };
@@ -181,7 +189,7 @@ try {
     await page.evaluate(() => window.__menu.OpenSideMenu(2)); assert.equal(await asked(), 0, "the quick access menu is left alone"); await page.evaluate(() => window.__menu.CloseSideMenus());
     await page.evaluate(() => window.__pspXmbShell.setButton("steam")); await steam(); assert.equal(await asked(), 0, "the setting turns it off"); assert.deepEqual(await menu(), [1, ""], "Steam's menu is visible again");
     await page.evaluate(() => { window.__menu.CloseSideMenus(); window.__pspXmbShell.setButton("quit"); });
-    await steam(); await press(11); await press(1); assert.deepEqual(await page.evaluate(() => window.__steam.ended), ["4084710"], "Yes ends the game");
+    await steam(); await press(11); await press(1); assert.deepEqual(await page.evaluate(() => window.__steam.ended), ["4084710"], "Yes ends the game"); assert.equal(await page.locator(".psp-xmb-clock").isVisible(), false, "only Please wait... on the black");
     await fire("start", 3, "4084710", "LaunchApp"); await focus(4084710); await page.waitForTimeout(500);
     await page.evaluate(() => { delete window.DFL.Router.MainRunningApp; }); await fire("life", { unAppID: 4084710, bRunning: false });
     const black = () => page.evaluate(() => { const e = document.querySelector(".psp-xmb-back"); return e ? Number(getComputedStyle(e).opacity) : null; });

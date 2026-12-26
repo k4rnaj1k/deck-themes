@@ -11,7 +11,7 @@ const glyph = (k, s) => `<svg viewBox="3 3 18 18" width="${s}" height="${s}" sty
 
 export const psButton = () => (attempt(() => localStorage.getItem(KEY), "") === "steam" ? "steam" : "quit");
 
-export function startShell({ settings, face = "", toasts }) {
+export function startShell({ settings, face = "", toasts, status }) {
   const left = attempt(() => g[NAME]?.handOver()); // a cover that is still up stays for the new home
   attempt(() => g[NAME]?.stop());
   const mine = attempt(() => { const s = settings(); return `${s.theme}/${s.activeTheme}`; }, "");
@@ -191,6 +191,27 @@ export function startShell({ settings, face = "", toasts }) {
     const at = attempt(() => JSON.parse(localStorage.getItem("dht-psp-hero-v1") ?? "{}")?.[app?.appid]?.u, ""), url = typeof at === "string" && /^(https:\/\/|\/|data:image\/)[^"\\\n]+$/.test(at) ? at : "";
     return `linear-gradient(rgba(148,157,176,.86),rgba(148,157,176,.86))${url ? `,url("${url}") center/cover` : ""},#1b1c20`;
   }
+  let power = null; // the battery, once Steam has told
+  listen(client()?.System, "RegisterForBatteryStateChanges", (b) => { power = b && b.bHasBattery !== false && typeof b.flLevel === "number" ? { level: b.flLevel, charging: b.eACState === 2 || b.eACState === 3 } : null; ask?.tell(); });
+  /** Date, time and battery at the top right, in the home's places and sizes; `u`: one PSP pixel. */
+  function statusLine(box, u) {
+    if (!status) return () => {};
+    const line = el(doc, `position:absolute;top:${13 * u}px;right:${37 * u}px;transform:translateY(-50%);white-space:nowrap;line-height:1`), bat = el(doc, `position:absolute;top:${12 * u}px;left:calc(100% - ${30 * u}px);transform:translateY(-50%);filter:drop-shadow(${0.9 * u}px ${0.9 * u}px ${0.6 * u}px rgba(30,40,65,.75))`);
+    line.className = "psp-xmb-clock"; bat.className = "psp-xmb-battery"; box.append(line, bat);
+    let drawn = "";
+    const fit = () => { // no wider than the console's letters
+      line.style.fontSize = `${16.6 * u}px`;
+      const wide = line.offsetWidth, want = 8.9 * u * line.textContent.length;
+      if (wide > want) line.style.fontSize = `${16.6 * u * Math.max(0.4, want / wide)}px`;
+    };
+    const tell = () => attempt(() => {
+      const text = status.clock(), now = power ? `${power.level} ${power.charging}` : "";
+      if (line.textContent !== text) { line.textContent = text; fit(); }
+      if (drawn !== now) { drawn = now; bat.innerHTML = power ? status.battery(power.level, power.charging, u) : ""; }
+    });
+    tell(); attempt(() => doc.fonts.ready.then(() => line.isConnected && fit()));
+    return tell;
+  }
   function question(tries = 90) {
     if (ask || bypass || !menuOpen()) return;
     if (!armable()) return disarm();
@@ -212,7 +233,7 @@ export function startShell({ settings, face = "", toasts }) {
     const mark = (i) => { ask.sel = i; choices.forEach((c, k) => { c.dataset.selected = String(k === i); }); };
     const quit = () => {
       ask.quitting = true; box.style.background = "#000"; // black until the home is there
-      box.querySelector(".psp-xmb-text").textContent = "Please wait..."; box.querySelector(".psp-xmb-choices").style.display = "none"; box.querySelector(".psp-xmb-hints").style.display = "none";
+      box.querySelector(".psp-xmb-text").textContent = "Please wait..."; box.querySelector(".psp-xmb-choices").style.display = "none"; for (const c of box.querySelectorAll(".psp-xmb-hints,.psp-xmb-clock,.psp-xmb-battery")) c.style.display = "none";
       const id = attempt(() => app.GetGameID?.()) ?? attempt(() => app.gameid) ?? app.m_gameid ?? app.appid;
       attempt(() => client().Apps.TerminateApp(String(id), false));
       ask.give = setTimeout(closeMenu, 10_000); // the game does not want to go: back to it
@@ -234,15 +255,15 @@ export function startShell({ settings, face = "", toasts }) {
       ...["vgp_ondirection", "vgp_onok", "vgp_oncancel", "click"].map((n) => [n, block]),
       ["keydown", (e) => { if (KEYS[e.key]) { block(e); press(KEYS[e.key]); } }],
     ];
-    ask = { el: box, menu, handlers, sel: 1, opacity };
+    ask = { el: box, menu, handlers, sel: 1, opacity, tell: () => {} };
     choices.forEach((c, i) => c.addEventListener("click", () => { if (ask && !ask.quitting) { mark(i); press(1); } }));
     box.querySelectorAll("[data-k]").forEach((c) => c.addEventListener("click", () => press({ cross: 1, circle: 2, triangle: 4 }[c.dataset.k])));
     for (const [n, f] of handlers) menu.defaultView.addEventListener(n, f, true);
-    doc.body.appendChild(box); mark(1);
+    doc.body.appendChild(box); mark(1); ask.tell = statusLine(box, u);
     // if Steam is not drawing this window right now, the question could not be seen: then its own menu comes back
     ask.alive = setTimeout(() => endAsk(), 700);
     doc.defaultView.requestAnimationFrame(() => doc.defaultView?.requestAnimationFrame(() => { if (ask) clearTimeout(ask.alive); }));
-    ask.watch = setInterval(() => { if (!menuOpen()) endAsk(true); }, 300);
+    ask.watch = setInterval(() => { if (!menuOpen()) endAsk(true); else ask?.tell(); }, 300);
   }
   function bind() {
     const s = store();

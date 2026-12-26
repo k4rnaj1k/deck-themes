@@ -70,7 +70,7 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - the options panel (△) on the right third of the screen, in the theme's colour, its first line beside the selected game
 - the console's ✕ ○ △ □ in every hint (they are the Deck's A B Y X by position)
 - **starting a game** fades to a black screen until the game's window is there, in place of Steam's pages
-- **the Steam button** while a game runs asks "Do you want to quit the game?"; △ in the question opens Steam's own menu, and
+- **the Steam button** while a game runs asks "Do you want to quit the game?", with the time and the battery at the top right; △ in the question opens Steam's own menu, and
   Settings → System Settings → PS Button brings that menu back for good
 - small trailers in the icons, kept on the Deck (300 MB at most unless you change it) and fetched ahead of time, slowly, while the home is open and nothing
   is downloading; Settings → System Settings → Video Cache sets the size, turns the saving or the

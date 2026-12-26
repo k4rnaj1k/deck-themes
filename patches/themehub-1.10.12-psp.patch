@@ -627,7 +627,7 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..154d01d 100644
+index c51796f..71814f4 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
 @@ -1,3 +1,4 @@
@@ -635,7 +635,7 @@ index c51796f..154d01d 100644
  import { t as localText } from "../i18n";
  import {useGameBackgroundPicker,useGameBackground,GameBackgroundLayer} from "../gameBackgrounds";
  import {pspFallbackIcon} from "./pspFallbackIcons";
-@@ -12,25 +13,59 @@ import { frameLoop, useThemeActive } from "../performance";
+@@ -12,25 +13,60 @@ import { frameLoop, useThemeActive } from "../performance";
  import { openDestination } from "../destinations";
  // XrossMediaBar for the PS3 and PSP themes: a horizontal category bar
  // crossing a vertical item list, over a month-coloured gradient and wave.
@@ -663,6 +663,7 @@ index c51796f..154d01d 100644
  const cssFraction = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? clamp(n > 1 ? n / 100 : n, 0, 1) : 0; };
 -import { fmtDuration, fmtSize, LocalVideo, LocalVideoView, TrailerVideo, useScreenshots, useVideos } from "../media";
 +import { cacheTrailers, fmtDuration, fmtSize, LocalVideo, LocalVideoView, Shot, TrailerVideo, useScreenshots, useVideos } from "../media";
++import { BATTERY, batteryBars, batteryDrawing } from "./psp/battery";
 +import { PspBatteryPage, PspInfoPage, PspQuestionPage, PspTextDialog } from "./psp/dialogs";
 +import { PspDownloadPage } from "./psp/download";
 +import { PspVolume } from "./psp/volume";
@@ -702,7 +703,7 @@ index c51796f..154d01d 100644
  import { fmtClock, MusicAlbum, musicPlaybackItems, musicPlayer, useMusic, usePlayer } from "../musicPlayer";
  import { HudArt, Ps3Notifications, XmbBar, XmbBusy, XmbInfoBar, XmbMusicScreen } from "./XmbHud";
  import {Ps3Pointers} from './Ps3Pointers';
-@@ -80,14 +115,19 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
+@@ -80,14 +116,19 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
  
  type Variant = "ps3" | "psp";
  
@@ -726,7 +727,7 @@ index c51796f..154d01d 100644
    if(variant==="psp" && name==="music") return <svg viewBox="0 0 64 64" style={style} aria-hidden="true"><defs><linearGradient id="pspNote" x2="0" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#bfc0c1"/></linearGradient></defs><path d="M28 5 L52 10 V45 C52 57 32 62 32 51 C32 45 40 41 47 42 V17 L33 13 V48 C33 60 12 65 12 54 C12 47 21 43 28 45 Z" fill="url(#pspNote)" stroke="#efefef" strokeWidth="1"/></svg>;
    if(variant==="psp" && (name==="globe"||name==="network")) return <svg data-icon-source="authored-fallback" viewBox="0 0 64 64" style={style} aria-hidden="true"><g fill="none" stroke="#eee" strokeWidth="3"><circle cx="32" cy="32" r="25"/><ellipse cx="32" cy="32" rx="11" ry="25"/><path d="M7 32h50M12 18h40M12 46h40"/></g></svg>;
    const recreated=PS3_ICONS[name];
-@@ -149,7 +189,7 @@ function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fa
+@@ -149,7 +190,7 @@ function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fa
    return failed===src?<>{fallback}</>:<img src={src} alt="" data-icon-source={source} data-dht-from-skin={source === "skin" ? "" : undefined} style={style} onError={()=>setFailed(src)}/>;
  }
  
@@ -735,7 +736,7 @@ index c51796f..154d01d 100644
    key: string;
    label: string;
    sub?: string;
-@@ -158,14 +198,25 @@ interface XItem {
+@@ -158,14 +199,25 @@ interface XItem {
    visual?: XmbVisual; // theme-supplied state picture (loading…), only when the theme has one
    game?: Game;
    image?: string; // picture icon (screenshots)
@@ -762,7 +763,7 @@ index c51796f..154d01d 100644
    key: string;
    label: string;
    icon: IconName;
-@@ -174,7 +225,7 @@ interface XCat {
+@@ -174,7 +226,7 @@ interface XCat {
    start?: number;
  }
  
@@ -771,7 +772,7 @@ index c51796f..154d01d 100644
  const LAYOUT = {
    ps3: {
      catY: 0.27,
-@@ -232,33 +283,57 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
+@@ -232,33 +284,57 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
  
  /** The PSP's own proportions, measured on console screenshots (480 × 272) and fitted to the
   *  screen. TV mode's safe margins shrink the stage, so they are respected automatically; its
@@ -844,7 +845,7 @@ index c51796f..154d01d 100644
  // ───────────── background ─────────────
  function nightFactor(d: Date) {
    // Darker late at night, brightest mid-day (the PS3 dims through the day).
-@@ -267,7 +342,7 @@ function nightFactor(d: Date) {
+@@ -267,7 +343,7 @@ function nightFactor(d: Date) {
    return 0.18 + 0.82 * day;
  }
  
@@ -853,7 +854,7 @@ index c51796f..154d01d 100644
    const surface = styleOf(useSettings(), "ps3");
    const themeBackground = surface<boolean>("themeBackground");
    const themeEffects = surface<boolean>("themeEffects");
-@@ -292,9 +367,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -292,9 +368,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
    const bg =
      variant === "ps3"
        ? `radial-gradient(ellipse at 30% 35%, ${rgb(lighten(mid, 0.12))} 0%, transparent 60%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(mid)} 55%, ${rgb(bot)} 100%)`
@@ -867,7 +868,7 @@ index c51796f..154d01d 100644
    ) : null;
    return (
      <div style={{ position: "absolute", inset: 0 }}>
-@@ -317,9 +394,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -317,9 +395,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
            {/* your own wallpaper is dimmed for legibility; a theme's background is shown as the console shows it */}
            {userWall && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)" }} />}
          </>
@@ -878,7 +879,7 @@ index c51796f..154d01d 100644
      </div>
    );
  }
-@@ -460,38 +535,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
+@@ -460,38 +536,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
    ctx.globalCompositeOperation = "source-over";
  }
  
@@ -917,31 +918,20 @@ index c51796f..154d01d 100644
  /** A .ctf's own font (its .pgf, converted to TrueType by the backend) for the XMB's text. */
  const loadedFonts = new Map<string, Promise<string | null>>();
  function useThemeFont(font: { name: string; ttf: string } | null) {
-@@ -634,7 +677,22 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
+@@ -634,7 +678,11 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
    );
  }
  
 -function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }: { variant: Variant; now: Date; h24: boolean; k?: number; battery?: P3tSkin["status"]; clock?: ThemeText; animate?: boolean }) {
-+/** The console's battery: the terminal on the left, a thin rounded case and up to three separate bars (which fill up in turn
-+ *  while charging). Drawn in PSP pixels, measured on a capture. */
 +function PspBattery({ level, charging, u, animate, shadow }: { shadow: string; level: number; charging: boolean; u: number; animate: boolean }) {
-+  // read off firmware 6.61 at 90, 60, 52, 40, 30, 25 and 12 %: the bars go out from the tip, and charging fills them from the far end
-+  const bars = charging ? 3 : level > 0.55 ? 3 : level > 0.27 ? 2 : level > 0.05 ? 1 : 0;
-+  return (
-+    <svg className="dht-xmb-battery" data-bars={bars} viewBox="0 0 24.2 13" width={24.2 * u} height={13 * u} style={{ display: "block", overflow: "visible", filter: shadow }}>
-+      {charging && animate && <style>{"@keyframes dhtPspCharge1{0%,24.9%{opacity:0}25%,100%{opacity:1}}@keyframes dhtPspCharge2{0%,49.9%{opacity:0}50%,100%{opacity:1}}@keyframes dhtPspCharge3{0%,74.9%{opacity:0}75%,100%{opacity:1}}"}</style>}
-+      <rect x="0" y="4" width="3.6" height="5" rx="0.6" fill="#fff" />
-+      <rect x="3.85" y="0.75" width="19.6" height="11.5" rx="1.3" fill="none" stroke="#fff" strokeWidth="1.5" />
-+      {[16.8, 11.7, 6.6].slice(0, bars).map((x, i) => <rect key={x} x={x} y="3.3" width="3.3" height="6.4" fill="#fff" style={charging && animate ? { animation: `dhtPspCharge${i + 1} 1.6s linear infinite` } : undefined} />)}
-+    </svg>
-+  );
++  return <svg className="dht-xmb-battery" data-bars={batteryBars(level, charging)} viewBox={`0 0 ${BATTERY.w} ${BATTERY.h}`} width={BATTERY.w * u} height={BATTERY.h * u} style={{ display: "block", overflow: "visible", filter: shadow }} dangerouslySetInnerHTML={{ __html: batteryDrawing(level, charging, animate) }} />;
 +}
 +
 +function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true, size = 1, px = CLOCK_PX, strong }: { /** a dark edge and a soft halo, so that both can be read on a light game background too */ strong?: boolean; size?: number; px?: number; variant: Variant; now: Date; h24: boolean; k?: number; battery?: P3tSkin["status"]; clock?: ThemeText; animate?: boolean }) {
    const bat = useBattery();
    const { W, H } = useStage();
    const date = fmtDate(now);
-@@ -644,7 +702,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -644,7 +692,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
    const clockText = `${date} ${fmtTime(now, h24)}`;
    const spanRef = useRef<HTMLSpanElement>(null);
    const [{ fit, ls }, setFitting] = useState({ fit: 1, ls: 0 });
@@ -950,7 +940,7 @@ index c51796f..154d01d 100644
    useEffect(() => {
      const measure = () => {
        const el = spanRef.current;
-@@ -655,7 +713,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -655,7 +703,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        if (!w) return;
        const n = clockText.length, natural = (w - ls * n) / fit; // the width at fit 1 without spacing
        const want = CLOCK_CHAR * n * clockU * clockK;
@@ -959,7 +949,7 @@ index c51796f..154d01d 100644
        if (Math.abs(next.fit - fit) > 0.015 || Math.abs(next.ls - ls) > 0.25) setFitting(next);
      };
      measure();
-@@ -664,7 +722,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -664,7 +712,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      if (ro && spanRef.current) ro.observe(spanRef.current);
      const timers = [150, 500, 1200, 3000].map((ms) => setTimeout(measure, ms)); // …and a few more looks in case the observer misses it
      return () => { ro?.disconnect(); timers.forEach(clearTimeout); };
@@ -968,7 +958,7 @@ index c51796f..154d01d 100644
    if (variant === "psp") {
      // a theme can move the clock (e.g. to the bottom of the screen)
      const u = clockU;
-@@ -672,7 +730,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -672,7 +720,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      // from the centre, y up), moved by a theme's module patch (console_themes reads them as "right" and "mid"; checked on 276 real
      // shots). The layout's own x/y are not used by the console.
      const place = clock as (ThemeText & { right?: number; mid?: number }) | undefined;
@@ -977,7 +967,7 @@ index c51796f..154d01d 100644
      const cy = (136 - (place?.mid ?? CLOCK_HOME.y)) * u;
      const banner = battery?.banner;
      const level = bat ? (bat.charging ? 1 : bat.level) : 1;
-@@ -681,14 +739,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -681,14 +729,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        {battery && !banner && <BatterySprite src={battery.battery} frames={battery.frames} level={bat ? (bat.charging ? 1 : bat.level) : 1} h={u} band />}
        {banner && bat && <BatteryBannerView banner={banner} u={u} W={W} level={level} charging={!!bat.charging} animate={animate} />}
        {/* the text: its right end at the place (stock 443 of 480), its line's middle at the height (stock 13 from the top) */}
@@ -995,7 +985,7 @@ index c51796f..154d01d 100644
          </div>
        )}
        </>
-@@ -720,14 +778,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -720,14 +768,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
  
  // ───────────── main ─────────────
  export function XmbHome({ variant }: { variant: Variant }) {
@@ -1017,7 +1007,7 @@ index c51796f..154d01d 100644
    const now = useClock(15000);
    const menu = useMenu();
    const p3tSkin = useP3t();
-@@ -764,15 +824,90 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -764,15 +814,90 @@ export function XmbHome({ variant }: { variant: Variant }) {
    const colorIdx = variant === "ps3" ? s.xmb.ps3Color : s.xmb.pspColor;
    // a PS3 theme can set the XMB colour (1–12 = a month's colour; 0 = by month); your own choice wins
    const themeColor = variant === "ps3" && fx.labels ? rawSkin?.look?.color ?? 0 : 0;
@@ -1031,9 +1021,7 @@ index c51796f..154d01d 100644
 +  const ownColor = cssColor || tint;
 +  const palette = useMemo(() => (ownColor ? pspPaletteFrom(hex(ownColor)) : PSP_STOCK_MONTHS[month]), [ownColor, month]);
 +  const glassTint = palette.grid[0].map((v) => Math.round(v * 0.58)).join(","); // the panels' colour
- 
--  const gameItem = (g: Game): XItem => ({ key: `g${g.appid}`, label: g.name, sub: fmtPlaytime(g.playtime, g.lastPlayed, true), game: g });
--  const folderItems = (games: Game[]) => () => games.map(gameItem);
++
 +  const gameItem = (g: Game): XItem => ({ key: `g${g.appid}`, label: g.name, sub: (stockLook && remoteLine(g)) || fmtPlaytime(g.playtime, g.lastPlayed, true), game: g });
 +  const remoteLine = (g: Game) => { const from = remoteOf(g); return from ? `Stream from ${from.name}` : ""; };
 +  // the console's order in place of "recently played"; A–Z and most played stay as chosen in ThemeHub
@@ -1054,6 +1042,8 @@ index c51796f..154d01d 100644
 +  const inCol = (games: Game[]) => (accurate && !remote ? games.filter((g) => !remoteOf(g)) : games);
 +  const folderItems = (games: Game[]) => () => ordered(inCol(games)).map(gameItem);
  
+-  const gameItem = (g: Game): XItem => ({ key: `g${g.appid}`, label: g.name, sub: fmtPlaytime(g.playtime, g.lastPlayed, true), game: g });
+-  const folderItems = (games: Game[]) => () => games.map(gameItem);
 +  const nestGames = accurate && api.lib.games.length > 0;
 +  const [storeOpen, setStoreOpen] = useState(false);
 +  const [profile, setProfile] = useState<boolean | Game>(false); // …or one game's trophies
@@ -1076,7 +1066,7 @@ index c51796f..154d01d 100644
 +  const [wall, setWall] = useState(libraryOrder), wallNow = useRef(wall); wallNow.current = wall;
 +  const sortLibrary = () => { playSound("select"); setChoice(sortPanels(() => wallNow.current, (order, turned) => { saveLibraryOrder(order, turned); setWall({ order, turned }); }, (c) => setChoice(c)).orders("Sort Games")); };
 +  useEffect(() => (library && wall.order === "installed" ? findDates(api.lib.byId.values(), () => setDated((n) => n + 1)) : undefined), [library, wall.order, api.lib]);
-+
+ 
 +  // Steam's downloads: the running one, the queue, then games with an update that is not queued; ✕ opens the console's download page
 +  const [incoming, setIncoming] = useState<Game | null>(null); // the game being installed
 +  const [download, setDownload] = useState<{ appid: number; name: string } | null>(null);
@@ -1111,7 +1101,7 @@ index c51796f..154d01d 100644
    const cats: XCat[] = useMemo(() => {
      const themeItems = (): XItem[] => presetGroups().map(group=>({key:group.name,label:group.name,icon:"folder",children:()=>group.presets.map(p=>({key:p.id,label:p.label,icon:"palette",sub:p.id===currentPresetId()?"Current preset":undefined,action:()=>applyPreset(p)}))}));
      const colorItems = (): XItem[] => [
-@@ -781,12 +916,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -781,12 +906,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
      ];
      const setColor = (i: number) => updateSettings((p) => ({ xmb: { ...p.xmb, [variant === "ps3" ? "ps3Color" : "pspColor"]: i } }));
      const games: XItem[] = [];
@@ -1129,7 +1119,7 @@ index c51796f..154d01d 100644
      const settingsCat: XCat = {
        key: "settings",
        label: "Settings",
-@@ -803,30 +938,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -803,30 +928,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
          { key: "steam", p3t: "icon_system_setting", label: "System Settings", icon: "steam", sub: "Steam settings", action: () => openSteam("settings") },
        ],
      };
@@ -1163,7 +1153,7 @@ index c51796f..154d01d 100644
      const network: XCat = {
        key: "network",
        label: "Network",
-@@ -856,6 +970,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -856,6 +960,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
          });
        }
      }
@@ -1173,7 +1163,7 @@ index c51796f..154d01d 100644
      const photo: XCat = { key: "photo", label: "Photo", icon: "photo", p3t: "icon_photo", items: photoItems };
      // Video: videos stored on the Deck (Steam recordings, files); store trailers optional
      const videoItems: XItem[] = [];
-@@ -887,6 +1004,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -887,6 +994,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
        }
        if (!vids.length) videoItems.push({ key: "vnone", label: "No videos", icon: "video", p3t: "icon_video", visual: "unknown", sub: "Steam game recordings and videos in Videos, Downloads or on an SD card show up here" });
      }
@@ -1183,7 +1173,7 @@ index c51796f..154d01d 100644
      const video: XCat = { key: "video", label: "Video", icon: "video", p3t: "icon_video", items: videoItems };
      // PSP: Extras only exists when the theme has an Extras ("+") icon, like on firmware that shows it
      // …and only when that icon belongs to the theme's category row: a one-bar theme whose bar has no "+" (Large Original Midnight
-@@ -922,11 +1042,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -922,11 +1032,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
        if (!music.length) musicItems.push({ key: "m-none", label: "No music", icon: "music", p3t: "icon_music", visual: "unknown", sub: "Steam soundtracks and music in Music or on an SD card show up here" });
      }
      musicItems.push({ key: "player", label: "Music Player", icon: "music", p3t: "icon_music", sub: "Albums, queue, shuffle and repeat", action: () => openDestination({ place: "music" }) });
@@ -1200,7 +1190,7 @@ index c51796f..154d01d 100644
      if (variant === "psp") {
        // Extras (the "+" category of later PSP firmware): Steam's tools, non-Steam shortcuts and apps
        const shortcuts = api.lib.games.filter((g) => g.shortcut);
-@@ -959,15 +1082,66 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -959,15 +1072,66 @@ export function XmbHome({ variant }: { variant: Variant }) {
      };
      const friends: XCat = { key: "friends", label: "Friends", icon: "friends", p3t: "icon_friend", items: [{ key: "chat", p3t: "icon_chatroom", label: "Friends & Chat", icon: "friends", action: () => openSteam("friends") }] };
      return [users, settingsCat, photo, music_, video, tv, game, network, psn, friends];
@@ -1269,7 +1259,7 @@ index c51796f..154d01d 100644
    const items = inFolder ? stack[stack.length - 1].items : cat.items;
    const selRaw = inFolder ? stack[stack.length - 1].sel : sels[cat.key] ?? cat.start ?? 0;
    const sel = clamp(selRaw, 0, Math.max(0, items.length - 1));
-@@ -984,31 +1158,47 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -984,31 +1148,47 @@ export function XmbHome({ variant }: { variant: Variant }) {
    useEffect(() => {
      setPreviewKey("");
      setBackdrop(null);
@@ -1331,7 +1321,7 @@ index c51796f..154d01d 100644
    }, [downloads]);
    useEffect(() => {
      if (!infoMsg) return;
-@@ -1023,20 +1213,43 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1023,20 +1203,43 @@ export function XmbHome({ variant }: { variant: Variant }) {
  
    // the Game, Music and Photo areas have their own confirm / cancel sounds on a PSP
    const area = cat.key === "game" ? "game" : cat.key === "music" ? "music" : cat.key === "photo" ? "photo" : null;
@@ -1361,9 +1351,9 @@ index c51796f..154d01d 100644
        const kids = it.children();
 -      setStack((st) => [...st, { label: it.label, items: kids, sel: 0 }]);
 +      setStack((st) => [...st, { key: it.key, label: it.label, items: kids, sel: accurate ? rowIn(cat.key, st, it.key, it.label, kids) : 0 }]);
-+      selectSound();
-+    } else if (it.choice) {
        selectSound();
++    } else if (it.choice) {
++      selectSound();
 +      setChoice(it.choice());
      } else if (it.game && it.trailer) {
 -      api.playTrailer(it.game);
@@ -1378,7 +1368,7 @@ index c51796f..154d01d 100644
        });
      } else if (it.action) {
        selectSound();
-@@ -1044,11 +1257,81 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1044,11 +1247,81 @@ export function XmbHome({ variant }: { variant: Variant }) {
      }
    };
  
@@ -1462,7 +1452,7 @@ index c51796f..154d01d 100644
      // music (a track, the album folders, "Now Playing", "Music Player"): the options of the console's music player —
      // Shuffle and Repeat like the PS3's mini control panel, Crossfade like its Music Settings
      if (cur && (cur.track || cat?.key === "music")) {
-@@ -1056,30 +1339,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1056,30 +1329,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
        menu.open([...musicPlaybackItems(), ...(playing ? [{ label: "Stop", action: () => musicPlayer.stop() }] : []), ...extra], "Music");
        return;
      }
@@ -1474,8 +1464,8 @@ index c51796f..154d01d 100644
 +    if (cur?.friend) return menu.open([{ label: "Information", action: () => showFriend(cur.friend!) }, { label: "Send Message", action: openChat }]);
 +    if (cur?.game) return gameOptions(cur.game);
 +    menu.open([...(gameHome ? [{ label: "Items to Show", action: () => chooseItems() }] : []), ...extra]);
-   };
- 
++  };
++
 +  // Holding a direction moves 20 rows a second on the console (measured on 6.61). Steam repeats a held button more slowly, so
 +  // the rows between two repeats are filled in; they stop with the next press or, after the button is let go, within one repeat.
 +  const held = useRef<{ at: number; timers: ReturnType<typeof setTimeout>[] }>({ at: 0, timers: [] });
@@ -1485,10 +1475,10 @@ index c51796f..154d01d 100644
 +    if (next === sel) return;
 +    setSel(next);
 +    playSound("move");
-+  };
+   };
 +  const stopHeld = () => { held.current.timers.forEach(clearTimeout); held.current.timers = []; };
 +  useEffect(() => stopHeld, []);
-+
+ 
 +  const [jumped, setJumped] = useState<{ now: string; n: number } | null>(null); // the letter is shown for a moment
 +  useEffect(() => { if (!jumped) return; const t = setTimeout(() => setJumped(null), 1500); return () => clearTimeout(t); }, [jumped]);
    const onInput = (p: Press): boolean => {
@@ -1524,7 +1514,7 @@ index c51796f..154d01d 100644
          if (next !== sel) {
            setSel(next);
            playSound("move");
-@@ -1098,7 +1401,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1098,7 +1391,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
          const next = clamp(catIdx + (p.btn === "left" ? -1 : 1), 0, cats.length - 1);
          if (next !== catIdx) {
            setCatIdx(next);
@@ -1533,7 +1523,7 @@ index c51796f..154d01d 100644
          }
          return true;
        }
-@@ -1139,7 +1442,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1139,7 +1432,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // …and the item list hangs from the layout's category container, not from the bar: the selected row sits at the container's
    // place (Blackstorm, Midnight Black: the middle of the screen; Persona 3: turned with the bar, just above its left end),
    // the rows above and below it in a column through that place, and the bar is drawn over the rows that run under it
@@ -1542,7 +1532,7 @@ index c51796f..154d01d 100644
    const hang = bar && bar.ix != null && bar.iy != null ? { x: W / 2 + bar.ix * nat, y: bar.tilt ? H - (136 + bar.iy) * nat : H / 2 - bar.iy * nat } : null;
    const itemX = hang ? hang.x : L.catX; // column centre
    // The "large" XMB family (Large Original, Midnight Black, Blue Neon, Large Black/White, Organ; console_themes sets catBar.big): the
-@@ -1160,12 +1463,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1160,12 +1453,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = pngDim(skinIcon(it.p3t));
      return d ? [d[0] * itemK, d[1] * itemK] : null;
    };
@@ -1570,7 +1560,7 @@ index c51796f..154d01d 100644
    const selDrop = () => Math.max(L.selGapBelow, catLabelBottom + L.labelGap + (items[sel] ? cell(items[sel], true)[1] : L.iconSel[1]) / 2);
    const below = (i: number) =>
      (hang ? hang.y : catY + selDrop()) +
-@@ -1173,12 +1489,28 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1173,12 +1479,28 @@ export function XmbHome({ variant }: { variant: Variant }) {
        : lay.pitch // PSP-accurate: even rows, like the console (a selected game icon pushes them a little further)
          ? (items[sel]?.game ? L.iconSel[1] / 2 - L.icon[1] / 2 : 0) + (i - sel) * lay.pitch
          : L.iconSel[1] / 2 - L.icon[1] / 2 + 18 + (i - sel) * L.gap);
@@ -1603,7 +1593,7 @@ index c51796f..154d01d 100644
  
    // live state under a row: a download's progress, the playing track's time
    const dlOf = (it: XItem) => {
-@@ -1190,8 +1522,8 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1190,8 +1512,8 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = dlOf(it);
      if (d) return downloadLine(d);
      if (it.key === "dl") {
@@ -1614,7 +1604,7 @@ index c51796f..154d01d 100644
      }
      if (it.track && player.album?.id === it.track.album && player.index === it.track.index)
        return player.error || `${player.playing ? "▶" : "❚❚"} ${fmtClock(player.time)}${player.duration ? " / " + fmtClock(player.duration) : ""}${player.shuffle ? "  ⤨" : ""}${player.repeat === "all" ? "  ↻" : player.repeat === "one" ? "  ↻1" : ""}${player.crossfade ? `  ⇌${player.crossfade}s` : ""}`;
-@@ -1215,40 +1547,176 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1215,40 +1537,176 @@ export function XmbHome({ variant }: { variant: Variant }) {
        </div>
      );
    };
@@ -1800,7 +1790,7 @@ index c51796f..154d01d 100644
        </div>
      );
    };
-@@ -1262,102 +1730,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1262,102 +1720,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // bigger words push the categories apart instead of running into each other
    const catGap = wordAspect > 1 ? Math.max(L.catGap, wordH * wordAspect * 1.08) : L.catGap;
  
@@ -1907,7 +1897,7 @@ index c51796f..154d01d 100644
            // a turned bar (Persona 3): the rows below the selected one run down the left edge, under the bar's blue band and out past its
            // lower edge, where the console shows nothing (real shot: only the selected row's name, on the orange band)
            if (bar?.tilt && i > sel) return null;
-@@ -1389,7 +1770,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1389,7 +1760,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  style={{ position: "absolute", left: hang.x - iw / 2, top: y - ih / 2, width: iw, height: ih }}>
                  {pic && nm
                    ? <img src={pic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: iw, height: ih, clipPath: cut, WebkitClipPath: cut } as CSSProperties} />
@@ -1916,7 +1906,7 @@ index c51796f..154d01d 100644
                  {nm?.fill && nm.x0 != null && nm.x1 != null && <div style={{ position: "absolute", left: nm.x0 * k, top: nm.top * k, width: (nm.x1 - nm.x0) * k, height: (nm.bottom - nm.top) * k, background: nm.fill }} />}
                  <div className="dht-xmb-label" style={{ position: "absolute", left: nm?.fill && nm.x0 != null && nm.x1 != null ? nm.x0 * k : "50%", width: nm?.fill && nm.x0 != null && nm.x1 != null ? (nm.x1 - nm.x0) * k : undefined, top: band.top, transform: nm?.fill ? undefined : "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
                    <span className="dht-xmb-title" style={{ fontFamily: tile ? "inherit" : "var(--dht-xmb-font, inherit)", color: ink ?? "var(--dht-xmb-text, #fff)", textShadow: ink ? undefined : "0 1px 2px rgba(0,0,0,0.65)", whiteSpace: "nowrap", overflow: tile ? "hidden" : undefined, textOverflow: tile ? "ellipsis" : undefined, maxWidth: tile ? "100%" : W * 0.7, fontSize: `calc(${fs}px * var(--dht-xmb-text-scale, 1))`, lineHeight: `${Math.max(band.bottom - band.top, fs)}px`, textTransform: tile ? "uppercase" : undefined, letterSpacing: tile ? "0.08em" : undefined }}>{it.label}</span>
-@@ -1407,18 +1788,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1407,18 +1778,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
                onClick={()=>{setSel(i);activate(it);}}
                style={{
                  position: "absolute",
@@ -1940,14 +1930,13 @@ index c51796f..154d01d 100644
                {/* the theme's focus line under the selected row */}
                {selected && vis("focusLine") && <img src={vis("focusLine")} alt="" className="dht-xmb-focusline" style={{ position: "absolute", left: 0, top: ih + L.lineGap * 2, width: Math.min(W - (itemX - iw / 2) - 24, iw + L.textGap + 337 * (lay.box ? lay.box / 48 : 1)), height: Math.max(2, 4 * (lay.box ? lay.box / 48 : 1)), pointerEvents: "none" }} />}
                <div className="dht-xmb-label" style={{ opacity: variant === "psp" && !selected ? fx.textLevel / 100 : 1, boxShadow:"none",filter:"none",background:"transparent",display: "flex", flexDirection: "column", gap: L.lineGap, visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
-@@ -1431,20 +1813,170 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1431,20 +1803,170 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  {selected && it.game && <span style={{ ...label, fontSize: L.subFont - 2, opacity: 0.65 }}>Last played: {fmtLastPlayed(it.game.lastPlayed)}</span>}
                  {selected && it.game && <Badges g={it.game} size={L.subFont - 4} style={{ marginTop: 4 }} />}
                </div>
 +              </>}
-             </div>
-           );
--        })}
++            </div>
++          );
 +  });
 +  if (native) lastColumn.current = { key: columnKey, node: rows };
 +
@@ -2062,8 +2051,9 @@ index c51796f..154d01d 100644
 +              })}
 +              <div style={{ position: "absolute", left: nest.arrow - 2.5 * nat, top: y0 - 3.5 * nat, width: 5 * nat, height: 7 * nat, background: "#fff", clipPath: "polygon(100% 0, 100% 100%, 0 50%)" }} />
 +              {deep && stockLook && !thumbs && <div style={{ position: "absolute", left: 5 * nat, top: y0 - 3.5 * nat, width: 5 * nat, height: 7 * nat, background: "#fff", clipPath: "polygon(100% 0, 100% 100%, 0 50%)" }} />}
-+            </div>
-+          );
+             </div>
+           );
+-        })}
 +        })()}
 +        {inFolder && !nest && (
 +          <div style={{ position: "absolute", left: itemX - 150, top: catY - 22, display: "flex", alignItems: "center", gap: 14, color: "#fff", fontSize: L.font - 2, opacity: 0.9 }}>
@@ -2444,6 +2434,23 @@ index 0000000..b22f76b
 +    return () => { alive = false; };
 +  }, [src]);
 +  return src ? artBoxes.get(src) : undefined;
++}
+diff --git a/src/themes/psp/battery.ts b/src/themes/psp/battery.ts
+new file mode 100644
+index 0000000..9ff6c47
+--- /dev/null
++++ b/src/themes/psp/battery.ts
+@@ -0,0 +1,11 @@
++/** The console's battery: the terminal on the left, a thin rounded case and up to three separate bars (which fill up in turn
++ *  while charging). Drawn in PSP pixels, measured on a capture. Plain markup, as the question over a running game is not part of the home. */
++export const BATTERY = { w: 24.2, h: 13 };
++// read off firmware 6.61 at 90, 60, 52, 40, 30, 25 and 12 %: the bars go out from the tip, and charging fills them from the far end
++export const batteryBars = (level: number, charging: boolean) => (charging ? 3 : level > 0.55 ? 3 : level > 0.27 ? 2 : level > 0.05 ? 1 : 0);
++export function batteryDrawing(level: number, charging: boolean, animate: boolean): string {
++  const fills = charging && animate;
++  const bars = [16.8, 11.7, 6.6].slice(0, batteryBars(level, charging)).map((x, i) => `<rect x="${x}" y="3.3" width="3.3" height="6.4" fill="#fff"${fills ? ` style="animation:dhtPspCharge${i + 1} 1.6s linear infinite"` : ""}/>`);
++  return (fills ? `<style>${[25, 50, 75].map((p, i) => `@keyframes dhtPspCharge${i + 1}{0%,${p - 0.1}%{opacity:0}${p}%,100%{opacity:1}}`).join("")}</style>` : "")
++    + `<rect x="0" y="4" width="3.6" height="5" rx="0.6" fill="#fff"/><rect x="3.85" y="0.75" width="19.6" height="11.5" rx="1.3" fill="none" stroke="#fff" stroke-width="1.5"/>${bars.join("")}`;
 +}
 diff --git a/src/themes/psp/controlPanel.tsx b/src/themes/psp/controlPanel.tsx
 new file mode 100644
