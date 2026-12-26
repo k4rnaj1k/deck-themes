@@ -13,7 +13,7 @@ import { closeAudio, fmtDate, fmtTime, refreshPacks } from "themehub-src/steam";
 import { setUiDocument } from "themehub-src/cssvars";
 import { XmbHome } from "themehub-src/themes/Xmb";
 import { host, localModal, syncSettings } from "host-bridge";
-import { BATTERY, batteryBars, batteryDrawing } from "themehub-src/themes/psp/battery";
+import { batteryBars, batteryDrawing, CHARGE_HOLD } from "themehub-src/themes/psp/battery";
 import { PSP_FAMILY, PSP_FONT_FACE } from "themehub-src/themes/psp/font";
 import { pspToasts } from "themehub-src/themes/psp/trophyToast";
 import { startShell } from "./shell.js";
@@ -32,7 +32,8 @@ function start() {
 /** The clock and the battery as the home shows them, for the question over a running game. */
 const status = {
   clock: () => { const now = new Date(); return `${fmtDate(now)} ${fmtTime(now, host.getSettings().clock24)}`.trim(); },
-  battery: (level: number, charging: boolean, u: number) => `<svg data-bars="${batteryBars(level, charging)}" viewBox="0 0 ${BATTERY.w} ${BATTERY.h}" width="${BATTERY.w * u}" height="${BATTERY.h * u}" style="display:block;overflow:visible">${batteryDrawing(level, charging, host.getSettings().animations !== false)}</svg>`,
+  battery: (level: number, charging: boolean, u: number) => `<div data-bars="${batteryBars(level, charging)}" style="position:relative">${batteryDrawing(level, charging, host.getSettings().animations !== false, u)}</div>`,
+  hold: CHARGE_HOLD,
 };
 
 function Home({ home }: { home: any }) {

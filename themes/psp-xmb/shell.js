@@ -1,7 +1,7 @@
 // What the PSP home shows while Steam's own pages are on the screen: a black start screen until the game's window is there, and
 // the PS button's "Do you want to quit the game?" in place of Steam's menu while a game runs.
 // Both must outlive the home (Steam leaves it when a game starts), so they are plain elements in Steam's own document.
-const KEY = "psp-xmb.psbutton", NAME = "__pspXmbShell", HELD = "__pspXmbHeld", PLAYED = "__pspXmbPlayed";
+const KEY = "psp-xmb.psbutton", NAME = "__pspXmbShell", HELD = "__pspXmbHeld", PLAYED = "__pspXmbPlayed", HOMING = "__pspXmbHoming";
 const STEAM = new Set(["0", "769", "413090"]); // Steam's own windows
 const PRESSES = ["vgp_onbuttondown", "keydown", "pointerdown"];
 const g = globalThis;
@@ -39,7 +39,7 @@ export function startShell({ settings, face = "", toasts, status }) {
     if (stopped || !doc?.body || !game || !chosen() || (game.installed === false && !game.shortcut)) return;
     if (!client()?.System?.UI?.RegisterForFocusChangeEvents) return; // nothing would tell when the game is there
     if (start) { if (matches(game.appid)) return; endStart(); }
-    played = g[PLAYED] = game.appid;
+    played = g[PLAYED] = game.appid; g[HOMING] = 0;
     const h = doc.documentElement.clientHeight || 800, u = h / 272;
     const cover = el(doc, `position:fixed;inset:0;z-index:2147483100;background:#000;opacity:0;pointer-events:none;color:#fff;font-family:${font || "inherit"}`);
     cover.className = "psp-xmb-start";
@@ -47,8 +47,8 @@ export function startShell({ settings, face = "", toasts, status }) {
     cover.innerHTML = `<style>${face}.dht-launch{opacity:0!important}@keyframes pspXmbTurn{to{transform:rotate(360deg)}}</style><div style="position:absolute;right:${16 * u}px;bottom:${14 * u}px;display:flex;align-items:center;gap:${7 * u}px;font-size:${11 * u}px"><span class="psp-xmb-note" style="opacity:0;transition:opacity 300ms"></span><span style="width:${15 * u}px;height:${15 * u}px;border-radius:50%;background:conic-gradient(transparent 12%,#fff);-webkit-mask:radial-gradient(closest-side,transparent 68%,#000 72%);mask:radial-gradient(closest-side,transparent 68%,#000 72%);animation:pspXmbTurn 1s linear infinite;opacity:.85"></span></div>`;
     doc.body.appendChild(cover);
     const win = doc.defaultView, note = (t) => { const n = cover.querySelector(".psp-xmb-note"); n.textContent = t; n.style.opacity = t ? "1" : "0"; };
-    // ○ takes you back to the home; ThemeHub gives up waiting at the same press
-    const key = (e) => { if (!start?.seen && (e.type === "keydown" ? e.key === "Escape" : e.detail?.button === 2)) endStart(); };
+    // ○ calls the start off and leads back to the home; ThemeHub gives up waiting at the same press. (Steam's own questions have a ○ of their own)
+    const key = (e) => { if (start && !start.seen && !start.asking && (e.type === "keydown" ? e.key === "Escape" : e.detail?.button === 2)) leave(true); };
     start = { appid: game.appid, gameid: game.gameid, shortcut: !!game.shortcut, el: cover, note, timers: [], seen: false, win, key };
     win?.addEventListener("vgp_onbuttondown", key, true); win?.addEventListener("keydown", key, true);
     start.timers.push(setTimeout(() => note("Please wait..."), 6000), setTimeout(endStart, game.shortcut ? 20_000 : 90_000));
@@ -67,20 +67,23 @@ export function startShell({ settings, face = "", toasts, status }) {
     } else if (start.seen) { clearTimeout(start.hold); start.hold = undefined; show(true); }
   }
   listen(client()?.System?.UI, "RegisterForFocusChangeEvents", windows);
-  listen(client()?.Apps, "RegisterForGameActionStart", (_a, id, action) => {
-    if (start || action !== "LaunchApp") return;
+  listen(client()?.Apps, "RegisterForGameActionStart", (a, id, action) => {
+    if (action !== "LaunchApp") return;
     const n = attempt(() => BigInt(id), 0n);
-    launching({ gameid: String(id), appid: Number(n & 0xffffffffn), shortcut: n > 0xffffffffn });
+    if (!start) launching({ gameid: String(id), appid: Number(n & 0xffffffffn), shortcut: n > 0xffffffffn });
+    if (matches(id)) start.action = a;
   });
-  listen(client()?.Apps, "RegisterForGameActionShowError", (_a, id) => { if (matches(id)) endStart(); });
-  listen(client()?.Apps, "RegisterForGameActionTaskChange", (_a, id, _b, task) => {
+  listen(client()?.Apps, "RegisterForGameActionShowError", (_a, id) => { if (matches(id)) failed(); });
+  listen(client()?.Apps, "RegisterForGameActionTaskChange", (a, id, _b, task) => {
     if (!matches(id) || typeof task !== "string") return;
-    if (task === "Failed" || task === "Cancelled") return endStart();
+    start.action = a;
+    if (task === "Cancelled") return leave(false);
+    if (task === "Failed") return failed();
     const asks = task.startsWith("Show") && task !== "ShowCheckSystem"; // Steam has a question of its own (cloud conflict, launch options…)
     if (asks === !!start.waiting) return;
     start.waiting = asks; clearTimeout(start.asked);
     // most starts only pass through these steps without a question: Steam's page would show for a moment
-    if (asks) start.asked = setTimeout(() => show(false), 700); else show(true);
+    if (asks) start.asked = setTimeout(() => { start.asking = true; show(false); }, 700); else { start.asking = false; show(true); }
   });
   listen(client()?.GameSessions, "RegisterForAppLifetimeNotifications", (e) => {
     if (e?.bRunning) { setTimeout(raise, 0); return; }
@@ -109,8 +112,53 @@ export function startShell({ settings, face = "", toasts, status }) {
     b.el.style.transition = "opacity 250ms"; b.el.style.opacity = "0"; setTimeout(() => b.el.remove(), 300);
     idle();
   }
-  /** The home is drawn: a moment later nothing of Steam's is behind the cover any more. */
-  const homeThere = () => { if (back && !back.soon) back.soon = setTimeout(uncover, 450); };
+  const HOME = "/library/home", route = () => attempt(() => mainWindow().m_history.location.pathname);
+  const away = () => { const r = route(); return typeof r === "string" && r !== HOME; };
+  /** The home is drawn: a moment later nothing of Steam's is behind the cover any more. The home can live on under Steam's page of a game:
+   *  then it is only there once Steam has gone back to it. */
+  const homeThere = () => { if (back && !back.soon) back.soon = setTimeout(function look() { if (!back) return; if (away()) { back.late = true; back.soon = setTimeout(look, 50); } else if (back.late) { back.late = false; back.soon = setTimeout(look, 300); } else uncover(); }, 450); };
+  /** From the start of a game back to the home, whatever page Steam has opened for the game meanwhile (or opens a moment later). */
+  let homing = 0;
+  function leave(cancel) {
+    if (!start) return;
+    const action = start.action;
+    coverBack(); endStart(); played = g[PLAYED] = 0; inFront = false; // (the press came to Steam: no game has the screen)
+    if (cancel && action != null) attempt(() => client().Apps.CancelGameAction(action));
+    g[HOMING] = Date.now() + 2500; homeward(true);
+  }
+  /** (Kept outside: ThemeHub may load the theme anew on the way.) */
+  function homeward(first) {
+    let sent = 0;
+    clearInterval(homing);
+    homing = setInterval(() => {
+      const now = Date.now();
+      if (stopped || inFront || start || !(now < g[HOMING])) return clearInterval(homing);
+      const r = route();
+      if (r === undefined ? first : first ? r !== HOME : /^\/library\/app\//.test(r)) { coverBack(); if (now - sent > 500) { sent = now; goHome(); } }
+      else if (mounted && !away()) homeThere();
+      // what ThemeHub's own start screen still says would be on top of the home
+      const old = first && !!doc?.querySelector(".dht-launch");
+      first = false;
+      if (old) attempt(() => g.dispatchEvent(new Event("themehub-game-return")));
+    }, 50);
+  }
+  const goHome = () => attempt(() => { const n = g.DFL?.Navigation; n.CloseSideMenus?.(); n.Navigate(HOME); });
+  /** Steam could not start it: ThemeHub says so on its own screen, and once that is closed the home follows, not Steam's page of the game. */
+  let notice = null;
+  function failed() {
+    const kept = { action: start?.action };
+    endStart(); notice?.disconnect(); notice = null;
+    setTimeout(() => {
+      if (stopped || start || !doc?.querySelector(".dht-launch")) return; // (Steam's own message, then)
+      const w = notice = new doc.defaultView.MutationObserver(() => {
+        if (doc.querySelector(".dht-launch")) return;
+        w.disconnect(); if (notice === w) notice = null;
+        if (stopped || start || inFront || !away()) return;
+        start = { el: el(doc, ""), timers: [], ...kept }; leave(false);
+      });
+      w.observe(doc.body, { childList: true, subtree: true });
+    }, 300);
+  }
   g.addEventListener?.("themehub-game-return", returned);
   function returned() { if (mounted) homeThere(); }
 
@@ -242,8 +290,14 @@ export function startShell({ settings, face = "", toasts, status }) {
     const at = attempt(() => JSON.parse(localStorage.getItem("dht-psp-hero-v1") ?? "{}")?.[app?.appid]?.u, ""), url = typeof at === "string" && /^(https:\/\/|\/|data:image\/)[^"\\\n]+$/.test(at) ? at : "";
     return `linear-gradient(rgba(148,157,176,.86),rgba(148,157,176,.86))${url ? `,url("${url}") center/cover` : ""},#1b1c20`;
   }
-  let power = null; // the battery, once Steam has told
-  listen(client()?.System, "RegisterForBatteryStateChanges", (b) => { power = b && b.bHasBattery !== false && typeof b.flLevel === "number" ? { level: b.flLevel, charging: b.eACState === 2 || b.eACState === 3 } : null; ask?.tell(); });
+  let power = null, unplugged = 0; // the battery, once Steam has told
+  listen(client()?.System, "RegisterForBatteryStateChanges", (b) => {
+    const now = b && b.bHasBattery !== false && typeof b.flLevel === "number" ? { level: b.flLevel, charging: b.eACState === 2 || b.eACState === 3 } : null;
+    clearTimeout(unplugged);
+    if (now && !now.charging && power?.charging) { power = { ...now, charging: true }; unplugged = setTimeout(() => { power = now; ask?.tell(); }, status?.hold ?? 0); } // (see useSteadyBattery)
+    else power = now;
+    ask?.tell();
+  });
   /** Date, time and battery at the top right, in the home's places and sizes; `u`: one PSP pixel. */
   function statusLine(box, u) {
     if (!status) return () => {};
@@ -352,7 +406,7 @@ export function startShell({ settings, face = "", toasts, status }) {
     // the game is over: its question goes together with Steam's menu, which must not be seen on its way out
     const going = ask?.quitting ? ask : veil;
     if (ask?.quitting && menuOpen()) attempt(() => (bound.original.CloseSideMenus ? native("CloseSideMenus") : g.DFL?.Navigation?.CloseSideMenus?.()));
-    clearTimeout(seek); mounted = false; stopped = true; lower(); if (frames) frames.on = false;
+    clearTimeout(seek); mounted = false; stopped = true; lower(); clearInterval(homing); clearTimeout(unplugged); notice?.disconnect(); if (frames) frames.on = false;
     for (const n of PRESSES) doc?.defaultView?.removeEventListener(n, pressed, true); endAsk(); lift(); disarm(true); start && endStart();
     if (going) keepHidden(going.menu, going.opacity, 1200);
     attempt(() => plainToasts?.()); clearInterval(beat); unbind(); regs.forEach((r) => attempt(() => r.unregister?.()));
@@ -362,7 +416,7 @@ export function startShell({ settings, face = "", toasts, status }) {
     launching, stop,
     mount(d, f) { doc = d; font = f || ""; mounted = true; for (const n of PRESSES) d.defaultView?.addEventListener(n, pressed, true); bind();
       const k = keyboard(), r = attempt(() => k.Subscribe((on) => { if (on) use(); else setTimeout(() => { wanted = false; raise(); }, 400); })); if (r) regs.push({ unregister: () => (r.Unsubscribe ?? r.unregister)?.call(r) });
-      if (left?.isConnected && !back) coverBack(left); homeThere(); },
+      if (left?.isConnected && !back) coverBack(left); homeThere(); if (g[HOMING] > Date.now()) homeward(false); },
     handOver() { if (!back) return null; const b = back; back = null; clearTimeout(b.give); clearTimeout(b.soon); return b.el; },
     unmount() { mounted = false; setTimeout(idle, 1500); }, // a starting game counts as running a moment later
     get button() { return psButton(); },
