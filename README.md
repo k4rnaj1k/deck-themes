@@ -62,8 +62,9 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - **starting a game** fades to a black screen until the game's window is there, in place of Steam's pages
 - **the Steam button** while a game runs asks "Do you want to quit the game?"; △ in the question opens Steam's own menu, and
   Settings → System Settings → PS Button brings that menu back for good
-- small trailers in the icons, kept on the Deck (300 MB at most) and fetched ahead of time, slowly, while the home is open and nothing
-  is downloading; Settings → Video Settings → Trailer Cache turns that off and empties it
+- small trailers in the icons, kept on the Deck (300 MB at most unless you change it) and fetched ahead of time, slowly, while the home is open and nothing
+  is downloading; Settings → System Settings → Video Cache sets the size, turns the saving or the
+  fetching ahead off, and deletes what is saved
 - the twelve month colours and the moving sheet of light
 - the three-bar battery, which empties from its tip
 

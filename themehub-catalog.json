@@ -6,12 +6,12 @@
       "name": "PSP XMB (console accurate)",
       "author": "k4rnaj1k",
       "description": "The PSP home menu as it looks and moves on firmware 6.61: measured layout, timing, month colours and wave, games in the Memory Stick, and the pulsing glow behind the selected icon.",
-      "version": "1.8.2",
+      "version": "1.8.3",
       "minPluginVersion": "1.10.12",
       "layout": "native",
-      "url": "https://github.com/k4rnaj1k/deck-themes/releases/download/psp-xmb-v1.8.2/psp-xmb-1.8.2.zip",
-      "size": 339607,
-      "sha256": "4c8f48fd435b0d9cc8a9473dab873994cad8308f130dcd7105408fe496aa1cd9",
+      "url": "https://github.com/k4rnaj1k/deck-themes/releases/download/psp-xmb-v1.8.3/psp-xmb-1.8.3.zip",
+      "size": 340596,
+      "sha256": "c1b5f1b59164d04b66660283bd1550faaa72de513043aa81f995dc63b5d23422",
       "assets": [],
       "preview": "https://raw.githubusercontent.com/k4rnaj1k/deck-themes/main/previews/psp-xmb.png"
     }
