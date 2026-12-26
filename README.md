@@ -21,6 +21,9 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - the 200 ms slide between categories, with the firmware's easing, and 20 rows a second while you hold a direction
 - games inside the **Memory Stick**, which opens to the right; a game shows its background in place of its name. The pictures
   get smaller the further they are from the selected one; with "Console size" they stand edge to edge like the real ones
+- your Steam **collections** as folders under the Memory Stick; **SELECT** (the Deck's ⧉ View button, or △ → Folders to Show) picks which
+  of them are shown
+- one typeface for every menu, close to the console's in width and size (Latin and Cyrillic)
 - backgrounds for newer games too (Steam keeps them at addresses only its own data knows), and pictures cropped around their title and
   characters instead of in the middle
 - the soft white glow behind the selected icon, 0.6 s in and 0.6 s out
@@ -78,6 +81,6 @@ node test.mjs ../benderthemes    # runs the package in ThemeHub's own loader
 ## Credits
 
 The PSP home is ThemeHub's, by Kaal31 and contributors; see [its credits](https://github.com/Kaal31/benderthemes/blob/main/CREDITS.md).
-The store's lettering is [Archivo](https://github.com/Omnibus-Type/Archivo) (SIL Open Font License 1.1).
+The lettering is [Golos Text](https://github.com/googlefonts/golos-text) (SIL Open Font License 1.1).
 No Sony firmware files, pictures or sounds are included. PSP and XMB are trademarks of Sony Interactive Entertainment; this is an
 unofficial fan project.

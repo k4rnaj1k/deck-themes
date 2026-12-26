@@ -11,7 +11,7 @@ const glyph = (k, s) => `<svg viewBox="3 3 18 18" width="${s}" height="${s}" sty
 
 export const psButton = () => (attempt(() => localStorage.getItem(KEY), "") === "steam" ? "steam" : "quit");
 
-export function startShell({ settings }) {
+export function startShell({ settings, face = "" }) {
   attempt(() => g[NAME]?.stop());
   const mine = attempt(() => { const s = settings(); return `${s.theme}/${s.activeTheme}`; }, "");
   const chosen = () => attempt(() => { const s = settings(); return `${s.theme}/${s.activeTheme}` === mine && s.enabled !== false; }, true);
@@ -39,7 +39,7 @@ export function startShell({ settings }) {
     const h = doc.documentElement.clientHeight || 800, u = h / 272;
     const cover = el(doc, `position:fixed;inset:0;z-index:2147483100;background:#000;opacity:0;pointer-events:none;color:#fff;font-family:${font || "inherit"}`);
     cover.className = "psp-xmb-start";
-    cover.innerHTML = `<style>@keyframes pspXmbTurn{to{transform:rotate(360deg)}}</style><div style="position:absolute;right:${16 * u}px;bottom:${14 * u}px;display:flex;align-items:center;gap:${7 * u}px;font-size:${11 * u}px"><span class="psp-xmb-note" style="opacity:0;transition:opacity 300ms"></span><span style="width:${15 * u}px;height:${15 * u}px;border-radius:50%;background:conic-gradient(transparent 12%,#fff);-webkit-mask:radial-gradient(closest-side,transparent 68%,#000 72%);mask:radial-gradient(closest-side,transparent 68%,#000 72%);animation:pspXmbTurn 1s linear infinite;opacity:.85"></span></div>`;
+    cover.innerHTML = `<style>${face}@keyframes pspXmbTurn{to{transform:rotate(360deg)}}</style><div style="position:absolute;right:${16 * u}px;bottom:${14 * u}px;display:flex;align-items:center;gap:${7 * u}px;font-size:${11 * u}px"><span class="psp-xmb-note" style="opacity:0;transition:opacity 300ms"></span><span style="width:${15 * u}px;height:${15 * u}px;border-radius:50%;background:conic-gradient(transparent 12%,#fff);-webkit-mask:radial-gradient(closest-side,transparent 68%,#000 72%);mask:radial-gradient(closest-side,transparent 68%,#000 72%);animation:pspXmbTurn 1s linear infinite;opacity:.85"></span></div>`;
     doc.body.appendChild(cover);
     const win = doc.defaultView, note = (t) => { const n = cover.querySelector(".psp-xmb-note"); n.textContent = t; n.style.opacity = t ? "1" : "0"; };
     // ○ takes you back to the home; ThemeHub gives up waiting at the same press
@@ -112,7 +112,7 @@ export function startShell({ settings }) {
     box.className = "psp-xmb-quit";
     const at = (y, css = "") => `position:absolute;left:0;right:0;top:calc(50% + ${(y - 136) * u}px);transform:translateY(-50%);${css}`;
     const rule = (y) => `<div style="position:absolute;left:calc(50% - ${156 * u}px);width:${311 * u}px;top:calc(50% + ${(y - 136) * u}px);height:${Math.max(1, 0.8 * u)}px;background:rgba(255,255,255,.9)"></div>`;
-    box.innerHTML = `${rule(102)}${rule(168)}<div class="psp-xmb-text" style="${at(122)}">Do you want to quit the game?</div>
+    box.innerHTML = `<style>${face}</style>${rule(102)}${rule(168)}<div class="psp-xmb-text" style="${at(122)}">Do you want to quit the game?</div>
       <div class="psp-xmb-choices" style="${at(151, `display:flex;justify-content:center;gap:${24 * u}px`)}">${["Yes", "No"].map((l) => `<div role="button" style="width:${50 * u}px;padding:${2 * u}px 0;border-radius:${3 * u}px">${l}</div>`).join("")}</div>
       <div class="psp-xmb-hints" style="${at(242, `display:flex;justify-content:center;gap:${14 * u}px;font-size:${12.5 * u}px`)}">${[["cross", "Enter"], ["circle", "Back"], ["triangle", "Steam Menu"]].map(([k, l]) => `<span role="button" data-k="${k}" style="display:inline-flex;align-items:center;gap:${3 * u}px">${glyph(k, 11 * u)}${l}</span>`).join("")}</div>`;
     const choices = [...box.querySelectorAll(".psp-xmb-choices > div")];

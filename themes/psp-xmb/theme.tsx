@@ -12,6 +12,7 @@ import { refreshPresets } from "themehub-src/presets";
 import { refreshPacks } from "themehub-src/steam";
 import { XmbHome } from "themehub-src/themes/Xmb";
 import { host, localModal, syncSettings } from "host-bridge";
+import { PSP_FAMILY, PSP_FONT_FACE } from "themehub-src/themes/pspFont";
 import { startShell } from "./shell.js";
 
 setDestinationOpener((d: any) => { host.openDestination(d); });
@@ -37,9 +38,9 @@ function Home({ home }: { home: any }) {
 
   useEffect(start, []);
   useEffect(() => { // the start screen and the PS button's question live on after the home is gone
-    const at = box.current!, view = at.ownerDocument.defaultView!;
-    shell.current = startShell({ settings: () => host.getSettings() });
-    shell.current.mount(at.ownerDocument, view.getComputedStyle(at).fontFamily);
+    const at = box.current!;
+    shell.current = startShell({ settings: () => host.getSettings(), face: PSP_FONT_FACE });
+    shell.current.mount(at.ownerDocument, PSP_FAMILY);
     return () => shell.current?.unmount();
   }, []);
   useEffect(() => { setThemeSettingsOpener(openSettings); return () => setThemeSettingsOpener(null); });

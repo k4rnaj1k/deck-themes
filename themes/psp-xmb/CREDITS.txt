@@ -10,13 +10,13 @@ Contains no Sony firmware files, pictures or sounds. PSP and XMB are trademarks
 of Sony Interactive Entertainment; this is an unofficial fan project.
 
 
-The store's lettering is a Latin subset of Archivo, under the licence below.
+The lettering is a Latin and Cyrillic subset of Golos Text, under the licence below.
 
-Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
+Copyright 2019 The Golos Text Project Authors (https://github.com/googlefonts/golos-text)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
-http://scripts.sil.org/OFL
+https://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------

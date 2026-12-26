@@ -64,6 +64,13 @@ try {
     await key(page, "y", 500); await shot(page, "native-options");
     await key(page, "Escape", 400); await key(page, "Escape", 500);
     assert.equal(await page.locator(".dht-xmb-parents").count(), 0, "back closes it");
+    // SELECT on the Memory Stick chooses the folders under it
+    const folders = () => page.locator(".dht-xmb-item").evaluateAll((e) => e.map((x) => x.dataset.name)).then((n) => n.slice(n.indexOf("Memory Stick™") + 1));
+    const all = await folders(); assert.ok(all.length > 1, "folders under the Memory Stick");
+    await page.locator(".dht-xmb-item").first().evaluate((e) => e.dispatchEvent(new CustomEvent("vgp_onbuttondown", { detail: { button: 13 }, bubbles: true, cancelable: true }))); await page.waitForTimeout(400);
+    assert.equal(await page.locator(".dht-psp-choice [aria-checked]").count(), all.length + 1); await key(page, "ArrowDown", 150); await key(page, "Enter"); await shot(page, "native-folders");
+    assert.deepEqual(await folders(), all.slice(1)); await key(page, "Enter"); assert.deepEqual(await folders(), all); await key(page, "Escape", 400);
+    assert.match(await page.locator(".dht-xmb-title").first().evaluate((e) => getComputedStyle(e).fontFamily), /PSP XMB/); assert.ok(await page.evaluate(() => document.fonts.check('16px "PSP XMB"')), "the font is loaded");
     // settings go to ThemeHub itself and come back
     const before = await page.evaluate(() => window.__getThemeSettings().theme);
     assert.equal(before, "native");
@@ -113,7 +120,7 @@ try {
     const focus = (appid) => fire("focus", { focusedApp: { appid: appid || 769, windowid: 1 }, rgFocusable: appid ? [{ appid, windowid: 5 }] : [] });
     assert.ok(await page.evaluate(() => !!window.__pspXmbShell), "the shell runs with the home");
     await fire("start", 1, "4084710", "LaunchApp"); await page.waitForTimeout(500);
-    assert.equal(await cover(), 1, "a starting game gets the black start screen"); await shot(page, "native-start");
+    assert.equal(await cover(), 1, "a starting game gets the black start screen"); assert.match(await page.evaluate(() => getComputedStyle(document.querySelector(".psp-xmb-start")).fontFamily), /PSP XMB/); await shot(page, "native-start");
     await fire("task", 1, "4084710", "LaunchApp", "ShowInterstitials"); assert.equal(await cover(), 0, "Steam's own questions stay visible");
     await fire("task", 1, "4084710", "LaunchApp", "CreatingProcess"); assert.equal(await cover(), 1);
     await focus(4084710); await page.waitForTimeout(500); assert.equal(await cover(), 0, "the game's window ends it");
