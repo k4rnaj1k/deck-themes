@@ -1,8 +1,9 @@
 // What the PSP home shows while Steam's own pages are on the screen: a black start screen until the game's window is there, and
 // the PS button's "Do you want to quit the game?" in place of Steam's menu while a game runs.
 // Both must outlive the home (Steam leaves it when a game starts), so they are plain elements in Steam's own document.
-const KEY = "psp-xmb.psbutton", NAME = "__pspXmbShell", HELD = "__pspXmbHeld";
+const KEY = "psp-xmb.psbutton", NAME = "__pspXmbShell", HELD = "__pspXmbHeld", PLAYED = "__pspXmbPlayed";
 const STEAM = new Set(["0", "769", "413090"]); // Steam's own windows
+const PRESSES = ["vgp_onbuttondown", "keydown", "pointerdown"];
 const g = globalThis;
 const attempt = (f, other) => { try { return f() ?? other; } catch { return other; } };
 const el = (doc, css, text) => { const e = doc.createElement("div"); e.style.cssText = css; if (text) e.textContent = text; return e; };
@@ -29,7 +30,7 @@ export function startShell({ settings, face = "", toasts, status }) {
   function endStart() {
     if (!start) return;
     const s = start; start = null;
-    s.timers.forEach(clearTimeout); clearTimeout(s.hold); clearTimeout(s.hide);
+    s.timers.forEach(clearTimeout); clearTimeout(s.hold); clearTimeout(s.hide); clearTimeout(s.asked);
     s.win?.removeEventListener("vgp_onbuttondown", s.key, true); s.win?.removeEventListener("keydown", s.key, true);
     s.el.style.transition = "opacity 200ms"; s.el.style.opacity = "0"; setTimeout(() => s.el.remove(), 250);
     idle();
@@ -38,7 +39,7 @@ export function startShell({ settings, face = "", toasts, status }) {
     if (stopped || !doc?.body || !game || !chosen() || (game.installed === false && !game.shortcut)) return;
     if (!client()?.System?.UI?.RegisterForFocusChangeEvents) return; // nothing would tell when the game is there
     if (start) { if (matches(game.appid)) return; endStart(); }
-    played = game.appid;
+    played = g[PLAYED] = game.appid;
     const h = doc.documentElement.clientHeight || 800, u = h / 272;
     const cover = el(doc, `position:fixed;inset:0;z-index:2147483100;background:#000;opacity:0;pointer-events:none;color:#fff;font-family:${font || "inherit"}`);
     cover.className = "psp-xmb-start";
@@ -76,10 +77,13 @@ export function startShell({ settings, face = "", toasts, status }) {
     if (!matches(id) || typeof task !== "string") return;
     if (task === "Failed" || task === "Cancelled") return endStart();
     const asks = task.startsWith("Show") && task !== "ShowCheckSystem"; // Steam has a question of its own (cloud conflict, launch options…)
-    if (asks !== !!start.waiting) { start.waiting = asks; show(!asks); }
+    if (asks === !!start.waiting) return;
+    start.waiting = asks; clearTimeout(start.asked);
+    // most starts only pass through these steps without a question: Steam's page would show for a moment
+    if (asks) start.asked = setTimeout(() => show(false), 700); else show(true);
   });
   listen(client()?.GameSessions, "RegisterForAppLifetimeNotifications", (e) => {
-    if (e?.bRunning) return;
+    if (e?.bRunning) { setTimeout(raise, 0); return; }
     if (e && String(e.unAppID) === String(played) && chosen() && returns()) coverBack();
     if (start && matches(e?.unAppID)) endStart();
     if (ask?.quitting) setTimeout(closeMenu, 300);
@@ -89,13 +93,14 @@ export function startShell({ settings, face = "", toasts, status }) {
 
   // ───────────── way back ─────────────
   // When a game started here ends, Steam shows its own page for a moment before the home is drawn again: black covers that.
-  let back = null, played = 0; // the cover, its timers; the last game started from the home
+  let back = null, played = g[PLAYED] ?? 0; // the cover, its timers; the last game started from the home
   const returns = () => attempt(() => settings().returnToThemeAfterGame !== false, true);
   function coverBack(el0) {
     if (back || stopped || !doc?.body) return;
-    const e = el0 ?? el(doc, "position:fixed;inset:0;z-index:2147483150;background:#000;pointer-events:none");
+    const e = el0 ?? shade?.el ?? black();
+    if (shade) { const s = shade; shade = null; clearTimeout(s.give); if (e !== s.el) s.el.remove(); }
     e.className = "psp-xmb-back";
-    if (!el0) doc.body.appendChild(e);
+    if (!e.isConnected) doc.body.appendChild(e);
     back = { el: e, give: setTimeout(uncover, 5000) };
   }
   function uncover() {
@@ -109,9 +114,54 @@ export function startShell({ settings, face = "", toasts, status }) {
   g.addEventListener?.("themehub-game-return", returned);
   function returned() { if (mounted) homeThere(); }
 
+  // ───────────── under the game ─────────────
+  // While a game has the screen, Steam keeps a page of its own under it. When the game's window goes, that page is on the screen before
+  // Steam has told that the game is over. So black lies over it all the time, and goes when Steam itself is wanted.
+  const black = () => el(doc, "position:fixed;inset:0;z-index:2147483150;background:#000;pointer-events:none");
+  let shade = null, inFront = false, wanted = false; // { el, give }; a game's window is in front; Steam is in use over the game
+  let frames = null; // { on, last, since, quiet }: whether Steam's window is being drawn
+  const aGame = (a) => !!a && !STEAM.has(String(a.appid ?? 0));
+  const sideMenu = () => attempt(() => Number(bound.store.GetOpenSideMenu?.() ?? bound.store.m_eOpenSideMenu) || 0, 0);
+  const keyboard = () => attempt(() => mainWindow().VirtualKeyboardManager.IsShowingVirtualKeyboard);
+  function raise() {
+    if (shade || back || stopped || !inFront || wanted || !doc?.body || !chosen() || !returns() || keyboard()?.Value === true) return;
+    if (String(running()?.appid) !== String(played) || (sideMenu() && !ask)) return;
+    shade = { el: black(), give: undefined }; shade.el.className = "psp-xmb-under";
+    doc.body.appendChild(shade.el);
+  }
+  function lower() { if (!shade) return; const s = shade; shade = null; clearTimeout(s.give); s.el.remove(); }
+  const use = () => { wanted = true; lower(); };
+  /** Something of Steam's is drawn over the running game (its keyboard, for one) that nothing else has told of: never black over the game. */
+  function watchFrames() {
+    const w = doc?.defaultView;
+    if (frames?.on || !w) return;
+    const now = Date.now(), f = frames = { on: true, last: now, since: now, quiet: false }, from = now;
+    const tick = () => {
+      if (!f.on || frames !== f) return;
+      const t = Date.now();
+      if (t - f.last > 700) { f.quiet = true; f.since = t; }
+      f.last = t;
+      if (!inFront || stopped || (!f.quiet && t - from > 5000)) { f.on = false; return; } // (a window that is always drawn tells nothing)
+      if (ask || veil || back) f.since = t;
+      else if (f.quiet && shade && t - f.since > 700) use();
+      w.requestAnimationFrame(tick);
+    };
+    w.requestAnimationFrame(tick);
+  }
+  listen(client()?.System?.UI, "RegisterForFocusChangeEvents", (e) => {
+    const was = inFront; inFront = aGame(e?.focusedApp);
+    if (inFront) { if (!was) wanted = false; if (shade) { clearTimeout(shade.give); shade.give = undefined; } watchFrames(); raise(); return; }
+    if (!shade || ask || veil) return;
+    // the game is still there: Steam has been opened. Without any window of a game: it is on its way out
+    if ((e?.rgFocusable ?? []).some((a) => aGame(a) && a.windowid)) lower(); else shade.give ??= setTimeout(lower, 8000);
+  });
+  /** A press that reaches Steam's page: somebody is using it. */
+  const pressed = () => { if (shade && !shade.give && !ask && !veil && (!start || start.seen)) use(); };
+
   // ───────────── PS button ─────────────
   let ask = null, bound = null, bypass = false;
-  const store = () => attempt(() => (g.DFL?.Router ?? g.Router)?.WindowStore?.GamepadUIMainWindowInstance?.MenuStore) ?? attempt(() => g.SteamUIStore?.WindowStore?.GamepadUIMainWindowInstance?.MenuStore);
+  const mainWindow = () => attempt(() => (g.DFL?.Router ?? g.Router)?.WindowStore?.GamepadUIMainWindowInstance) ?? attempt(() => g.SteamUIStore?.WindowStore?.GamepadUIMainWindowInstance);
+  const store = () => attempt(() => mainWindow()?.MenuStore);
   const menuOpen = () => attempt(() => Number(bound.store.GetOpenSideMenu?.() ?? bound.store.m_eOpenSideMenu) === 1, false);
   /** Steam's menu is a window of its own. */
   function menuDocument() {
@@ -149,6 +199,7 @@ export function startShell({ settings, face = "", toasts, status }) {
     for (const [n, f] of a.handlers) a.menu.defaultView?.removeEventListener(n, f, true);
     a.menu.documentElement.style.opacity = a.opacity;
     a.el.remove();
+    if (shade && !inFront) shade.give ??= setTimeout(lower, 3000);
     arm(); idle();
   }
   function endAsk(closing) {
@@ -156,7 +207,7 @@ export function startShell({ settings, face = "", toasts, status }) {
     lift();
     const a = veil = ask; ask = null;
     clearInterval(a.watch); clearTimeout(a.alive); clearTimeout(a.give);
-    if (!closing) return lift();
+    if (!closing) { use(); return lift(); } // Steam's own menu is wanted
     // the words go at once; the plain backdrop covers Steam's page until the game is back
     a.el.style.pointerEvents = "none";
     for (const c of a.el.children) { c.style.transition = "opacity 120ms"; c.style.opacity = "0"; }
@@ -216,7 +267,7 @@ export function startShell({ settings, face = "", toasts, status }) {
     if (ask || bypass || !menuOpen()) return;
     if (!armable()) return disarm();
     const app = running(), menu = menuDocument();
-    if (!menu?.documentElement) return tries > 0 ? look(tries - 1) : disarm(); // Steam's own menu stays
+    if (!menu?.documentElement) return tries > 0 ? look(tries - 1) : (disarm(), use()); // Steam's own menu stays
     if (armed && armed.menu !== menu) disarm();
     const opacity = armed ? armed.opacity : usual(menu); g[HELD]?.end();
     if (armed) { clearInterval(armed.watch); armed = null; }
@@ -265,6 +316,11 @@ export function startShell({ settings, face = "", toasts, status }) {
     doc.defaultView.requestAnimationFrame(() => doc.defaultView?.requestAnimationFrame(() => { if (ask) clearTimeout(ask.alive); }));
     ask.watch = setInterval(() => { if (!menuOpen()) endAsk(true); else ask?.tell(); }, 300);
   }
+  /** Steam's menus over a game: its own ones go without the black, and it is back once they are closed. */
+  function beneath() {
+    if (sideMenu()) { if (!ask && !(menuOpen() && armable())) use(); }
+    else setTimeout(() => { if (sideMenu()) return; wanted = false; raise(); }, 400); // (by then Steam has told if one of its pages was opened)
+  }
   function bind() {
     const s = store();
     if (s === bound?.store) return;
@@ -275,7 +331,7 @@ export function startShell({ settings, face = "", toasts, status }) {
       const f = s[n];
       if (typeof f !== "function") continue;
       bound.original[n] = f; bound.own[n] = Object.prototype.hasOwnProperty.call(s, n);
-      bound.put[n] = function (...a) { const r = f.apply(this, a); attempt(() => { if (menuOpen()) { lift(); question(); if (!ask && !armable()) g[HELD]?.end(); } else endAsk(true); }); return r; };
+      bound.put[n] = function (...a) { const r = f.apply(this, a); attempt(() => { if (menuOpen()) { lift(); question(); if (!ask && !armable()) g[HELD]?.end(); } else endAsk(true); }); attempt(beneath); return r; };
       attempt(() => { s[n] = bound.put[n]; });
     }
   }
@@ -287,8 +343,8 @@ export function startShell({ settings, face = "", toasts, status }) {
 
   // ───────────── life ─────────────
   /** Nothing left to do once the home is gone and no game runs. */
-  function idle() { if (!mounted && !start && !ask && !veil && !back && (!running() || !chosen())) stop(); }
-  const beat = setInterval(() => { if (!chosen()) { endAsk(); lift(); endStart(); unbind(); } else { bind(); arm(); } if (armed && !armable()) disarm(true); idle(); }, 2000);
+  function idle() { if (!mounted && !start && !ask && !veil && !back && !shade && (!running() || !chosen())) stop(); }
+  const beat = setInterval(() => { if (!chosen()) { endAsk(); lift(); endStart(); lower(); unbind(); } else { bind(); arm(); if (wanted && frames?.on && Date.now() - frames.last > 1000 && !sideMenu()) wanted = false; raise(); if (shade && !running()) shade.give ??= setTimeout(lower, 8000); } if (armed && !armable()) disarm(true); idle(); }, 2000);
   function stop() {
     if (stopped) return;
     g.removeEventListener?.("themehub-game-return", returned);
@@ -296,14 +352,17 @@ export function startShell({ settings, face = "", toasts, status }) {
     // the game is over: its question goes together with Steam's menu, which must not be seen on its way out
     const going = ask?.quitting ? ask : veil;
     if (ask?.quitting && menuOpen()) attempt(() => (bound.original.CloseSideMenus ? native("CloseSideMenus") : g.DFL?.Navigation?.CloseSideMenus?.()));
-    clearTimeout(seek); mounted = false; stopped = true; endAsk(); lift(); disarm(true); start && endStart();
+    clearTimeout(seek); mounted = false; stopped = true; lower(); if (frames) frames.on = false;
+    for (const n of PRESSES) doc?.defaultView?.removeEventListener(n, pressed, true); endAsk(); lift(); disarm(true); start && endStart();
     if (going) keepHidden(going.menu, going.opacity, 1200);
     attempt(() => plainToasts?.()); clearInterval(beat); unbind(); regs.forEach((r) => attempt(() => r.unregister?.()));
     if (g[NAME] === shell) delete g[NAME];
   }
   const shell = {
     launching, stop,
-    mount(d, f) { doc = d; font = f || ""; mounted = true; bind(); if (left?.isConnected && !back) coverBack(left); homeThere(); },
+    mount(d, f) { doc = d; font = f || ""; mounted = true; for (const n of PRESSES) d.defaultView?.addEventListener(n, pressed, true); bind();
+      const k = keyboard(), r = attempt(() => k.Subscribe((on) => { if (on) use(); else setTimeout(() => { wanted = false; raise(); }, 400); })); if (r) regs.push({ unregister: () => (r.Unsubscribe ?? r.unregister)?.call(r) });
+      if (left?.isConnected && !back) coverBack(left); homeThere(); },
     handOver() { if (!back) return null; const b = back; back = null; clearTimeout(b.give); clearTimeout(b.soon); return b.el; },
     unmount() { mounted = false; setTimeout(idle, 1500); }, // a starting game counts as running a moment later
     get button() { return psButton(); },

@@ -627,7 +627,7 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..71814f4 100644
+index c51796f..b8a6fdb 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
 @@ -1,3 +1,4 @@
@@ -635,7 +635,7 @@ index c51796f..71814f4 100644
  import { t as localText } from "../i18n";
  import {useGameBackgroundPicker,useGameBackground,GameBackgroundLayer} from "../gameBackgrounds";
  import {pspFallbackIcon} from "./pspFallbackIcons";
-@@ -12,25 +13,60 @@ import { frameLoop, useThemeActive } from "../performance";
+@@ -12,25 +13,61 @@ import { frameLoop, useThemeActive } from "../performance";
  import { openDestination } from "../destinations";
  // XrossMediaBar for the PS3 and PSP themes: a horizontal category bar
  // crossing a vertical item list, over a month-coloured gradient and wave.
@@ -683,10 +683,11 @@ index c51796f..71814f4 100644
 +import { PspStore } from "./psp/store";
 +import { PSP_FONT_CSS } from "./psp/font";
 +import { Level, openAgain, placeNow, rowIn, savePlace } from "./psp/place";
-+import { useInstalledNow, useLife, useSteadyLibrary } from "./psp/life";
++import { taken, useInstalledNow, useLife, useSteadyLibrary } from "./psp/life";
 +import { findDates, gameOrder, groupOf, inOrder, libraryOrder, noteDeleted, noteInstalled, orderTurned, saveLibraryOrder, saveOrder, stepGroup } from "./psp/order";
 +import { gameChoice } from "../gameFilters";
 +import { canDelete, PspDeletePage } from "./psp/delete";
++import { withoutPaths } from "./psp/storage";
 +import { PspInstallPage } from "./psp/install";
 +import { JumpLetter, keepLibraryOpen, libraryOpen, PspLibrary, startLibrary } from "./psp/library";
 +import { canInstall } from "./psp/installWizard";
@@ -703,7 +704,7 @@ index c51796f..71814f4 100644
  import { fmtClock, MusicAlbum, musicPlaybackItems, musicPlayer, useMusic, usePlayer } from "../musicPlayer";
  import { HudArt, Ps3Notifications, XmbBar, XmbBusy, XmbInfoBar, XmbMusicScreen } from "./XmbHud";
  import {Ps3Pointers} from './Ps3Pointers';
-@@ -80,14 +116,19 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
+@@ -80,14 +117,19 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
  
  type Variant = "ps3" | "psp";
  
@@ -727,7 +728,7 @@ index c51796f..71814f4 100644
    if(variant==="psp" && name==="music") return <svg viewBox="0 0 64 64" style={style} aria-hidden="true"><defs><linearGradient id="pspNote" x2="0" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#bfc0c1"/></linearGradient></defs><path d="M28 5 L52 10 V45 C52 57 32 62 32 51 C32 45 40 41 47 42 V17 L33 13 V48 C33 60 12 65 12 54 C12 47 21 43 28 45 Z" fill="url(#pspNote)" stroke="#efefef" strokeWidth="1"/></svg>;
    if(variant==="psp" && (name==="globe"||name==="network")) return <svg data-icon-source="authored-fallback" viewBox="0 0 64 64" style={style} aria-hidden="true"><g fill="none" stroke="#eee" strokeWidth="3"><circle cx="32" cy="32" r="25"/><ellipse cx="32" cy="32" rx="11" ry="25"/><path d="M7 32h50M12 18h40M12 46h40"/></g></svg>;
    const recreated=PS3_ICONS[name];
-@@ -149,7 +190,7 @@ function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fa
+@@ -149,7 +191,7 @@ function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fa
    return failed===src?<>{fallback}</>:<img src={src} alt="" data-icon-source={source} data-dht-from-skin={source === "skin" ? "" : undefined} style={style} onError={()=>setFailed(src)}/>;
  }
  
@@ -736,7 +737,7 @@ index c51796f..71814f4 100644
    key: string;
    label: string;
    sub?: string;
-@@ -158,14 +199,25 @@ interface XItem {
+@@ -158,14 +200,25 @@ interface XItem {
    visual?: XmbVisual; // theme-supplied state picture (loading…), only when the theme has one
    game?: Game;
    image?: string; // picture icon (screenshots)
@@ -763,7 +764,7 @@ index c51796f..71814f4 100644
    key: string;
    label: string;
    icon: IconName;
-@@ -174,7 +226,7 @@ interface XCat {
+@@ -174,7 +227,7 @@ interface XCat {
    start?: number;
  }
  
@@ -772,7 +773,7 @@ index c51796f..71814f4 100644
  const LAYOUT = {
    ps3: {
      catY: 0.27,
-@@ -232,33 +284,57 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
+@@ -232,33 +285,57 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
  
  /** The PSP's own proportions, measured on console screenshots (480 × 272) and fitted to the
   *  screen. TV mode's safe margins shrink the stage, so they are respected automatically; its
@@ -845,7 +846,7 @@ index c51796f..71814f4 100644
  // ───────────── background ─────────────
  function nightFactor(d: Date) {
    // Darker late at night, brightest mid-day (the PS3 dims through the day).
-@@ -267,7 +343,7 @@ function nightFactor(d: Date) {
+@@ -267,7 +344,7 @@ function nightFactor(d: Date) {
    return 0.18 + 0.82 * day;
  }
  
@@ -854,7 +855,7 @@ index c51796f..71814f4 100644
    const surface = styleOf(useSettings(), "ps3");
    const themeBackground = surface<boolean>("themeBackground");
    const themeEffects = surface<boolean>("themeEffects");
-@@ -292,9 +368,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -292,9 +369,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
    const bg =
      variant === "ps3"
        ? `radial-gradient(ellipse at 30% 35%, ${rgb(lighten(mid, 0.12))} 0%, transparent 60%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(mid)} 55%, ${rgb(bot)} 100%)`
@@ -868,7 +869,7 @@ index c51796f..71814f4 100644
    ) : null;
    return (
      <div style={{ position: "absolute", inset: 0 }}>
-@@ -317,9 +395,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -317,9 +396,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
            {/* your own wallpaper is dimmed for legibility; a theme's background is shown as the console shows it */}
            {userWall && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)" }} />}
          </>
@@ -879,7 +880,7 @@ index c51796f..71814f4 100644
      </div>
    );
  }
-@@ -460,38 +536,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
+@@ -460,38 +537,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
    ctx.globalCompositeOperation = "source-over";
  }
  
@@ -918,7 +919,7 @@ index c51796f..71814f4 100644
  /** A .ctf's own font (its .pgf, converted to TrueType by the backend) for the XMB's text. */
  const loadedFonts = new Map<string, Promise<string | null>>();
  function useThemeFont(font: { name: string; ttf: string } | null) {
-@@ -634,7 +678,11 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
+@@ -634,7 +679,11 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
    );
  }
  
@@ -931,7 +932,7 @@ index c51796f..71814f4 100644
    const bat = useBattery();
    const { W, H } = useStage();
    const date = fmtDate(now);
-@@ -644,7 +692,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -644,7 +693,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
    const clockText = `${date} ${fmtTime(now, h24)}`;
    const spanRef = useRef<HTMLSpanElement>(null);
    const [{ fit, ls }, setFitting] = useState({ fit: 1, ls: 0 });
@@ -940,7 +941,7 @@ index c51796f..71814f4 100644
    useEffect(() => {
      const measure = () => {
        const el = spanRef.current;
-@@ -655,7 +703,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -655,7 +704,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        if (!w) return;
        const n = clockText.length, natural = (w - ls * n) / fit; // the width at fit 1 without spacing
        const want = CLOCK_CHAR * n * clockU * clockK;
@@ -949,7 +950,7 @@ index c51796f..71814f4 100644
        if (Math.abs(next.fit - fit) > 0.015 || Math.abs(next.ls - ls) > 0.25) setFitting(next);
      };
      measure();
-@@ -664,7 +712,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -664,7 +713,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      if (ro && spanRef.current) ro.observe(spanRef.current);
      const timers = [150, 500, 1200, 3000].map((ms) => setTimeout(measure, ms)); // …and a few more looks in case the observer misses it
      return () => { ro?.disconnect(); timers.forEach(clearTimeout); };
@@ -958,7 +959,7 @@ index c51796f..71814f4 100644
    if (variant === "psp") {
      // a theme can move the clock (e.g. to the bottom of the screen)
      const u = clockU;
-@@ -672,7 +720,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -672,7 +721,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      // from the centre, y up), moved by a theme's module patch (console_themes reads them as "right" and "mid"; checked on 276 real
      // shots). The layout's own x/y are not used by the console.
      const place = clock as (ThemeText & { right?: number; mid?: number }) | undefined;
@@ -967,7 +968,7 @@ index c51796f..71814f4 100644
      const cy = (136 - (place?.mid ?? CLOCK_HOME.y)) * u;
      const banner = battery?.banner;
      const level = bat ? (bat.charging ? 1 : bat.level) : 1;
-@@ -681,14 +729,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -681,14 +730,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        {battery && !banner && <BatterySprite src={battery.battery} frames={battery.frames} level={bat ? (bat.charging ? 1 : bat.level) : 1} h={u} band />}
        {banner && bat && <BatteryBannerView banner={banner} u={u} W={W} level={level} charging={!!bat.charging} animate={animate} />}
        {/* the text: its right end at the place (stock 443 of 480), its line's middle at the height (stock 13 from the top) */}
@@ -985,7 +986,7 @@ index c51796f..71814f4 100644
          </div>
        )}
        </>
-@@ -720,14 +768,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -720,14 +769,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
  
  // ───────────── main ─────────────
  export function XmbHome({ variant }: { variant: Variant }) {
@@ -1007,7 +1008,7 @@ index c51796f..71814f4 100644
    const now = useClock(15000);
    const menu = useMenu();
    const p3tSkin = useP3t();
-@@ -764,15 +814,90 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -764,15 +815,91 @@ export function XmbHome({ variant }: { variant: Variant }) {
    const colorIdx = variant === "ps3" ? s.xmb.ps3Color : s.xmb.pspColor;
    // a PS3 theme can set the XMB colour (1–12 = a month's colour; 0 = by month); your own choice wins
    const themeColor = variant === "ps3" && fx.labels ? rawSkin?.look?.color ?? 0 : 0;
@@ -1039,6 +1040,7 @@ index c51796f..71814f4 100644
 +  const [writing, setWriting] = useState(false), [gridRev, setGridRev] = useState(0); // the SteamGridDB key
 +  const [remote, setRemote] = useState(showsRemote); // games to stream from another computer
 +  const msGames = useMemo(() => (accurate ? withRemote(api.lib.games, api.lib.all, remote, s) : api.lib.games), [accurate, api.lib, remote, s]);
++  const onStick = useMemo(() => msGames.filter(isHere).length, [msGames]); // (those to stream are listed there, but not on it)
 +  const inCol = (games: Game[]) => (accurate && !remote ? games.filter((g) => !remoteOf(g)) : games);
 +  const folderItems = (games: Game[]) => () => ordered(inCol(games)).map(gameItem);
  
@@ -1101,7 +1103,7 @@ index c51796f..71814f4 100644
    const cats: XCat[] = useMemo(() => {
      const themeItems = (): XItem[] => presetGroups().map(group=>({key:group.name,label:group.name,icon:"folder",children:()=>group.presets.map(p=>({key:p.id,label:p.label,icon:"palette",sub:p.id===currentPresetId()?"Current preset":undefined,action:()=>applyPreset(p)}))}));
      const colorItems = (): XItem[] => [
-@@ -781,12 +906,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -781,12 +908,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
      ];
      const setColor = (i: number) => updateSettings((p) => ({ xmb: { ...p.xmb, [variant === "ps3" ? "ps3Color" : "pspColor"]: i } }));
      const games: XItem[] = [];
@@ -1114,12 +1116,12 @@ index c51796f..71814f4 100644
      const firstGame = games.length;
 -    api.lib.games.forEach((g) => games.push(gameItem(g)));
 +    // like the console, the games are inside the Memory Stick, which opens to the right (the Compact layout lists them in the column)
-+    if (nestGames) games.push({ key: "ms", p3t: "icon_ms", label: "Memory Stick™", icon: "card", sub: `${msGames.length} game${msGames.length === 1 ? "" : "s"}`, children: msItems });
++    if (nestGames) games.push({ key: "ms", p3t: "icon_ms", label: "Memory Stick™", icon: "card", sub: `${onStick} game${onStick === 1 ? "" : "s"}`, children: msItems });
 +    else api.lib.games.forEach((g) => games.push(gameItem(g)));
      const settingsCat: XCat = {
        key: "settings",
        label: "Settings",
-@@ -803,30 +928,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -803,30 +930,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
          { key: "steam", p3t: "icon_system_setting", label: "System Settings", icon: "steam", sub: "Steam settings", action: () => openSteam("settings") },
        ],
      };
@@ -1153,7 +1155,7 @@ index c51796f..71814f4 100644
      const network: XCat = {
        key: "network",
        label: "Network",
-@@ -856,6 +960,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -856,6 +962,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
          });
        }
      }
@@ -1163,7 +1165,16 @@ index c51796f..71814f4 100644
      const photo: XCat = { key: "photo", label: "Photo", icon: "photo", p3t: "icon_photo", items: photoItems };
      // Video: videos stored on the Deck (Steam recordings, files); store trailers optional
      const videoItems: XItem[] = [];
-@@ -887,6 +994,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -872,7 +981,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+     else {
+       for (const v of vids) {
+         const g = v.appid ? api.lib.byId.get(v.appid) : undefined;
+-        const kind = v.kind === "clip" ? "Clip" : v.kind === "recording" ? "Recording" : v.folder;
++        const kind = v.kind === "clip" ? "Clip" : v.kind === "recording" ? "Recording" : withoutPaths(v.folder ?? "");
+         const date = v.created ? new Date(v.created * 1000).toLocaleDateString() : "";
+         videoItems.push({
+           key: `lv${v.id}`,
+@@ -887,6 +996,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
        }
        if (!vids.length) videoItems.push({ key: "vnone", label: "No videos", icon: "video", p3t: "icon_video", visual: "unknown", sub: "Steam game recordings and videos in Videos, Downloads or on an SD card show up here" });
      }
@@ -1173,7 +1184,7 @@ index c51796f..71814f4 100644
      const video: XCat = { key: "video", label: "Video", icon: "video", p3t: "icon_video", items: videoItems };
      // PSP: Extras only exists when the theme has an Extras ("+") icon, like on firmware that shows it
      // …and only when that icon belongs to the theme's category row: a one-bar theme whose bar has no "+" (Large Original Midnight
-@@ -922,11 +1032,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -922,11 +1034,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
        if (!music.length) musicItems.push({ key: "m-none", label: "No music", icon: "music", p3t: "icon_music", visual: "unknown", sub: "Steam soundtracks and music in Music or on an SD card show up here" });
      }
      musicItems.push({ key: "player", label: "Music Player", icon: "music", p3t: "icon_music", sub: "Albums, queue, shuffle and repeat", action: () => openDestination({ place: "music" }) });
@@ -1190,7 +1201,7 @@ index c51796f..71814f4 100644
      if (variant === "psp") {
        // Extras (the "+" category of later PSP firmware): Steam's tools, non-Steam shortcuts and apps
        const shortcuts = api.lib.games.filter((g) => g.shortcut);
-@@ -959,15 +1072,66 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -959,15 +1074,66 @@ export function XmbHome({ variant }: { variant: Variant }) {
      };
      const friends: XCat = { key: "friends", label: "Friends", icon: "friends", p3t: "icon_friend", items: [{ key: "chat", p3t: "icon_chatroom", label: "Friends & Chat", icon: "friends", action: () => openSteam("friends") }] };
      return [users, settingsCat, photo, music_, video, tv, game, network, psn, friends];
@@ -1259,7 +1270,7 @@ index c51796f..71814f4 100644
    const items = inFolder ? stack[stack.length - 1].items : cat.items;
    const selRaw = inFolder ? stack[stack.length - 1].sel : sels[cat.key] ?? cat.start ?? 0;
    const sel = clamp(selRaw, 0, Math.max(0, items.length - 1));
-@@ -984,31 +1148,47 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -984,31 +1150,47 @@ export function XmbHome({ variant }: { variant: Variant }) {
    useEffect(() => {
      setPreviewKey("");
      setBackdrop(null);
@@ -1315,13 +1326,13 @@ index c51796f..71814f4 100644
 -    if (msg) setInfoMsg(msg);
 +    const { done, started, failed } = newsOf(seenDl.current, downloads.items);
 +    seenDl.current = seenNow(downloads.items);
-+    if (failed && stockLook && !incoming && !download) setInfoMsg(`${appName(failed.appid)}: ${failed.failed}`);
++    if (failed && stockLook && !incoming && !download) setInfoMsg(`${appName(failed.appid)}: ${withoutPaths(failed.failed)}`);
 +    else if (done) setInfoMsg(`Download complete: ${appName(done.appid)}`);
 +    else if (started) setInfoMsg(`Downloading: ${appName(started.appid)}`);
    }, [downloads]);
    useEffect(() => {
      if (!infoMsg) return;
-@@ -1023,20 +1203,43 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1023,20 +1205,43 @@ export function XmbHome({ variant }: { variant: Variant }) {
  
    // the Game, Music and Photo areas have their own confirm / cancel sounds on a PSP
    const area = cat.key === "game" ? "game" : cat.key === "music" ? "music" : cat.key === "photo" ? "photo" : null;
@@ -1368,7 +1379,7 @@ index c51796f..71814f4 100644
        });
      } else if (it.action) {
        selectSound();
-@@ -1044,11 +1247,81 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1044,11 +1249,81 @@ export function XmbHome({ variant }: { variant: Variant }) {
      }
    };
  
@@ -1452,7 +1463,7 @@ index c51796f..71814f4 100644
      // music (a track, the album folders, "Now Playing", "Music Player"): the options of the console's music player —
      // Shuffle and Repeat like the PS3's mini control panel, Crossfade like its Music Settings
      if (cur && (cur.track || cat?.key === "music")) {
-@@ -1056,30 +1329,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1056,30 +1331,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
        menu.open([...musicPlaybackItems(), ...(playing ? [{ label: "Stop", action: () => musicPlayer.stop() }] : []), ...extra], "Music");
        return;
      }
@@ -1514,7 +1525,7 @@ index c51796f..71814f4 100644
          if (next !== sel) {
            setSel(next);
            playSound("move");
-@@ -1098,7 +1391,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1098,7 +1393,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
          const next = clamp(catIdx + (p.btn === "left" ? -1 : 1), 0, cats.length - 1);
          if (next !== catIdx) {
            setCatIdx(next);
@@ -1523,7 +1534,7 @@ index c51796f..71814f4 100644
          }
          return true;
        }
-@@ -1139,7 +1432,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1139,7 +1434,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // …and the item list hangs from the layout's category container, not from the bar: the selected row sits at the container's
    // place (Blackstorm, Midnight Black: the middle of the screen; Persona 3: turned with the bar, just above its left end),
    // the rows above and below it in a column through that place, and the bar is drawn over the rows that run under it
@@ -1532,7 +1543,7 @@ index c51796f..71814f4 100644
    const hang = bar && bar.ix != null && bar.iy != null ? { x: W / 2 + bar.ix * nat, y: bar.tilt ? H - (136 + bar.iy) * nat : H / 2 - bar.iy * nat } : null;
    const itemX = hang ? hang.x : L.catX; // column centre
    // The "large" XMB family (Large Original, Midnight Black, Blue Neon, Large Black/White, Organ; console_themes sets catBar.big): the
-@@ -1160,12 +1453,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1160,12 +1455,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = pngDim(skinIcon(it.p3t));
      return d ? [d[0] * itemK, d[1] * itemK] : null;
    };
@@ -1560,7 +1571,7 @@ index c51796f..71814f4 100644
    const selDrop = () => Math.max(L.selGapBelow, catLabelBottom + L.labelGap + (items[sel] ? cell(items[sel], true)[1] : L.iconSel[1]) / 2);
    const below = (i: number) =>
      (hang ? hang.y : catY + selDrop()) +
-@@ -1173,12 +1479,28 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1173,12 +1481,28 @@ export function XmbHome({ variant }: { variant: Variant }) {
        : lay.pitch // PSP-accurate: even rows, like the console (a selected game icon pushes them a little further)
          ? (items[sel]?.game ? L.iconSel[1] / 2 - L.icon[1] / 2 : 0) + (i - sel) * lay.pitch
          : L.iconSel[1] / 2 - L.icon[1] / 2 + 18 + (i - sel) * L.gap);
@@ -1593,7 +1604,7 @@ index c51796f..71814f4 100644
  
    // live state under a row: a download's progress, the playing track's time
    const dlOf = (it: XItem) => {
-@@ -1190,8 +1512,8 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1190,8 +1514,8 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = dlOf(it);
      if (d) return downloadLine(d);
      if (it.key === "dl") {
@@ -1604,7 +1615,7 @@ index c51796f..71814f4 100644
      }
      if (it.track && player.album?.id === it.track.album && player.index === it.track.index)
        return player.error || `${player.playing ? "▶" : "❚❚"} ${fmtClock(player.time)}${player.duration ? " / " + fmtClock(player.duration) : ""}${player.shuffle ? "  ⤨" : ""}${player.repeat === "all" ? "  ↻" : player.repeat === "one" ? "  ↻1" : ""}${player.crossfade ? `  ⇌${player.crossfade}s` : ""}`;
-@@ -1215,40 +1537,176 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1215,40 +1539,176 @@ export function XmbHome({ variant }: { variant: Variant }) {
        </div>
      );
    };
@@ -1790,7 +1801,7 @@ index c51796f..71814f4 100644
        </div>
      );
    };
-@@ -1262,102 +1720,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1262,102 +1722,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // bigger words push the categories apart instead of running into each other
    const catGap = wordAspect > 1 ? Math.max(L.catGap, wordH * wordAspect * 1.08) : L.catGap;
  
@@ -1897,7 +1908,7 @@ index c51796f..71814f4 100644
            // a turned bar (Persona 3): the rows below the selected one run down the left edge, under the bar's blue band and out past its
            // lower edge, where the console shows nothing (real shot: only the selected row's name, on the orange band)
            if (bar?.tilt && i > sel) return null;
-@@ -1389,7 +1760,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1389,7 +1762,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  style={{ position: "absolute", left: hang.x - iw / 2, top: y - ih / 2, width: iw, height: ih }}>
                  {pic && nm
                    ? <img src={pic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: iw, height: ih, clipPath: cut, WebkitClipPath: cut } as CSSProperties} />
@@ -1906,7 +1917,7 @@ index c51796f..71814f4 100644
                  {nm?.fill && nm.x0 != null && nm.x1 != null && <div style={{ position: "absolute", left: nm.x0 * k, top: nm.top * k, width: (nm.x1 - nm.x0) * k, height: (nm.bottom - nm.top) * k, background: nm.fill }} />}
                  <div className="dht-xmb-label" style={{ position: "absolute", left: nm?.fill && nm.x0 != null && nm.x1 != null ? nm.x0 * k : "50%", width: nm?.fill && nm.x0 != null && nm.x1 != null ? (nm.x1 - nm.x0) * k : undefined, top: band.top, transform: nm?.fill ? undefined : "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
                    <span className="dht-xmb-title" style={{ fontFamily: tile ? "inherit" : "var(--dht-xmb-font, inherit)", color: ink ?? "var(--dht-xmb-text, #fff)", textShadow: ink ? undefined : "0 1px 2px rgba(0,0,0,0.65)", whiteSpace: "nowrap", overflow: tile ? "hidden" : undefined, textOverflow: tile ? "ellipsis" : undefined, maxWidth: tile ? "100%" : W * 0.7, fontSize: `calc(${fs}px * var(--dht-xmb-text-scale, 1))`, lineHeight: `${Math.max(band.bottom - band.top, fs)}px`, textTransform: tile ? "uppercase" : undefined, letterSpacing: tile ? "0.08em" : undefined }}>{it.label}</span>
-@@ -1407,18 +1778,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1407,18 +1780,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
                onClick={()=>{setSel(i);activate(it);}}
                style={{
                  position: "absolute",
@@ -1930,7 +1941,7 @@ index c51796f..71814f4 100644
                {/* the theme's focus line under the selected row */}
                {selected && vis("focusLine") && <img src={vis("focusLine")} alt="" className="dht-xmb-focusline" style={{ position: "absolute", left: 0, top: ih + L.lineGap * 2, width: Math.min(W - (itemX - iw / 2) - 24, iw + L.textGap + 337 * (lay.box ? lay.box / 48 : 1)), height: Math.max(2, 4 * (lay.box ? lay.box / 48 : 1)), pointerEvents: "none" }} />}
                <div className="dht-xmb-label" style={{ opacity: variant === "psp" && !selected ? fx.textLevel / 100 : 1, boxShadow:"none",filter:"none",background:"transparent",display: "flex", flexDirection: "column", gap: L.lineGap, visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
-@@ -1431,20 +1803,170 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1431,20 +1805,170 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  {selected && it.game && <span style={{ ...label, fontSize: L.subFont - 2, opacity: 0.65 }}>Last played: {fmtLastPlayed(it.game.lastPlayed)}</span>}
                  {selected && it.game && <Badges g={it.game} size={L.subFont - 4} style={{ marginTop: 4 }} />}
                </div>
@@ -2094,7 +2105,7 @@ index c51796f..71814f4 100644
 +        }} />}
 +        {download && <PspDownloadPage {...download} first={api.lib.byId.has(download.appid) && !isComplete(ready(api.lib.byId.get(download.appid)!))} u={nat} H={H} onClose={() => setDownload(null)} />}
 +        {choice && <PspChoicePanel key={choice.title ?? ""} {...choice} tint={glassTint} u={nat} W={W} H={H} mid={catY + L.selGapBelow} ghosts={ghosts} still={hadPanel.current} onClose={() => setChoice(null)} />}
-+        {doomed && <PspDeletePage g={doomed} icon={<PspGameIcon g={doomed} plain />} when={arrived?.[doomed.appid]} u={nat} W={W} H={H} onDone={() => { noteDeleted(doomed.appid); lookAgain(); }} onClose={() => setDoomed(null)} />}
++        {doomed && <PspDeletePage g={doomed} icon={<PspGameIcon g={doomed} plain />} when={arrived?.[doomed.appid]} u={nat} W={W} H={H} onDone={() => { noteDeleted(doomed.appid); if (doomed.shortcut) taken.add(doomed.appid); lookAgain(); }} onClose={() => setDoomed(null)} />}
 +        {incoming && <PspInstallPage key={`install${incoming.appid}`} g={incoming} icon={<PspGameIcon g={incoming} plain />} backdrop={<XmbBackground variant={variant} color={color} animate={s.animations} now={now} skin={skin} fx={fx} palette={palette} month={month} />} u={nat} W={W} H={H} onClose={() => setIncoming(null)} onSteam={() => { const g = incoming; setIncoming(null); api.launch({ ...g, installed: false }); }} />}
 +        {infoPage && (infoPage.question ? <PspQuestionPage {...infoPage.question} u={nat} W={W} H={H} onClose={() => setInfoPage(null)} /> : infoPage.battery ? <PspBatteryPage u={nat} W={W} H={H} onClose={() => setInfoPage(null)} /> : <PspInfoPage image={infoPage.image} square={infoPage.square} rows={infoPage.rows} u={nat} W={W} H={H} onClose={() => setInfoPage(null)} />)}
 +        {playing && <PspVideoPlayer {...playing} nameOf={(v) => (v.kind === "file" || "trailer" in v ? v.name : (v.appid && api.lib.byId.get(v.appid)?.name) || "Steam")} W={W} H={H} u={nat} onClose={(i) => { setSel(clamp(sel + i - playing.index, 0, items.length - 1)); setPlaying(null); }} />}
@@ -2516,10 +2527,10 @@ index 0000000..7173bdf
 +}
 diff --git a/src/themes/psp/delete.tsx b/src/themes/psp/delete.tsx
 new file mode 100644
-index 0000000..05e3272
+index 0000000..a4233f1
 --- /dev/null
 +++ b/src/themes/psp/delete.tsx
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,66 @@
 +// Deleting a game as on the PSP (firmware 6.61, in its 480 × 272 units): the icon with name, date and size on the left, the question on the
 +// right with "No" chosen, then the icon shrinks away and "Delete completed." stands there until ○. Steam does the uninstalling.
 +import { ReactNode, useEffect, useRef, useState } from "react";
@@ -2531,11 +2542,12 @@ index 0000000..05e3272
 +import { dateTime } from "./time";
 +import { FADE_IN, FadeIn, pspText, Spinner } from "./ui";
 +
-+const steam = () => (globalThis as any).SteamClient?.Installs;
-+/** Steam games on this device; a non-Steam shortcut has no files that Steam could remove. */
-+export const canDelete = (g: Game) => !g.shortcut && typeof steam()?.OpenUninstallWizard === "function";
++const steam = () => (globalThis as any).SteamClient;
++/** Games on this device. Of a non-Steam game Steam only has the entry: that is what goes, its files stay. */
++export const canDelete = (g: Game) => typeof (g.shortcut ? steam()?.Apps?.RemoveShortcut : steam()?.Installs?.OpenUninstallWizard) === "function";
 +function stillHere(g: Game): boolean {
 +  let o: any; try { o = (globalThis as any).appStore?.GetAppOverviewByAppID?.(g.appid); } catch { /* asked again in a moment */ }
++  if (g.shortcut) return !!o;
 +  o ??= g.overview;
 +  try { const here = Array.from<any>(o?.per_client_data ?? []).find((c) => String(c?.clientid) === "0"); if (here) return !!here.installed; } catch { /* the plain flag */ }
 +  return !!o?.installed;
@@ -2546,13 +2558,13 @@ index 0000000..05e3272
 +  const [yes, setYes] = useState(false), [step, setStep] = useState<"ask" | "busy" | "done" | "failed">("ask");
 +  const remove = () => {
 +    playSound("select");
-+    // the same call as Steam's own dialog makes after its "Uninstall" button
-+    try { steam().OpenUninstallWizard([g.appid], "0", true); setStep("busy"); } catch { setStep("failed"); }
++    // the same calls as Steam's own dialogs make after their buttons
++    try { if (g.shortcut) steam().Apps.RemoveShortcut(g.appid); else steam().Installs.OpenUninstallWizard([g.appid], "0", true); setStep("busy"); } catch { setStep("failed"); }
 +  };
 +  const told = useRef(onDone); told.current = onDone;
 +  useEffect(() => {
 +    if (step !== "busy") return;
-+    const from = performance.now(), t = setInterval(() => { const at = performance.now() - from; if (at > 500 && !stillHere(g)) { setStep("done"); told.current(); } else if (at > LIMIT) setStep("failed"); }, 250);
++    const from = performance.now(), t = setInterval(() => { const at = performance.now() - from; if (at > 500 && !stillHere(g)) { setStep("done"); told.current(); } else if (at > (g.shortcut ? 15_000 : LIMIT)) setStep("failed"); }, 250);
 +    return () => clearInterval(t);
 +  }, [step]);
 +  const input = useRef<(b: string) => boolean>(() => true);
@@ -2575,6 +2587,7 @@ index 0000000..05e3272
 +      {ask ? <>
 +        {rule(87)}{rule(184)}
 +        <div style={text(333, 120.5, { lineHeight: `${19 * u}px` })}>Are you sure you want to<br />delete this game?</div>
++        {g.shortcut && <div className="dht-psp-delete-files" style={text(333, 201, { fontSize: 11 * u, lineHeight: `${15 * u}px` })}>This removes it from the list only.<br />Its files are not deleted.</div>}
 +        {answer("Yes", yes, 298, 162, remove)}{answer("No", !yes, 364, 162, () => { playSound("back"); onClose(); })}
 +      </> : <>
 +        {rule(step === "busy" ? 104 : 114)}{rule(step === "busy" ? 168 : 158)}
@@ -2694,7 +2707,7 @@ index 0000000..f4eedcf
 +}
 diff --git a/src/themes/psp/download.tsx b/src/themes/psp/download.tsx
 new file mode 100644
-index 0000000..1484337
+index 0000000..42fa74e
 --- /dev/null
 +++ b/src/themes/psp/download.tsx
 @@ -0,0 +1,54 @@
@@ -2703,7 +2716,7 @@ index 0000000..1484337
 +import { pushModalInput } from "../../input";
 +import { fmtBytes, fmtLeft, pauseDownload, removeDownload, resumeDownload, useDownloads } from "../../downloads";
 +import { playSound } from "../../steam";
-+import { storages } from "./storage";
++import { storages, withoutPaths } from "./storage";
 +import { cut, FADE_IN, FadeIn, KeyHint, PspBar, pspText } from "./ui";
 +
 +/** What is left on the storage a game is on, as Steam knows it. */
@@ -2736,7 +2749,7 @@ index 0000000..1484337
 +    else if (b === "y" && d && !over && !d.update) { playSound("back"); removeDownload(appid); onClose(); }
 +  };
 +  useEffect(() => pushModalInput((e) => { if (!e.repeat) input.current(e.btn); return true; }), []);
-+  const text = over ? "Download completed." : asked && !active ? "Please wait..." : d?.failed ? `The download has stopped.\n${d.failed}` : active ? "Downloading...\nPlease wait..." : going ? "Waiting for another download to finish." : d?.paused || (d && d.progress > 0) ? "The download is paused." : first ? "The game is not downloaded completely.\nDo you want to download it?" : "There is an update for this game.\nDo you want to download it?";
++  const text = over ? "Download completed." : asked && !active ? "Please wait..." : d?.failed ? `The download has stopped.\n${withoutPaths(d.failed)}` : active ? "Downloading...\nPlease wait..." : going ? "Waiting for another download to finish." : d?.paused || (d && d.progress > 0) ? "The download is paused." : first ? "The game is not downloaded completely.\nDo you want to download it?" : "There is an update for this game.\nDo you want to download it?";
 +  const at = (y: number, w: number, css: CSSProperties = {}): CSSProperties => ({ ...pspText, position: "absolute", left: "50%", width: w * u, top: H / 2 - y * u, transform: "translate(-50%,-50%)", textAlign: "center", ...css });
 +  const pct = over ? 1 : d?.progress ?? 0;
 +  return (
@@ -3462,10 +3475,10 @@ index 0000000..a5cf27f
 +}
 diff --git a/src/themes/psp/life.ts b/src/themes/psp/life.ts
 new file mode 100644
-index 0000000..00037de
+index 0000000..4606722
 --- /dev/null
 +++ b/src/themes/psp/life.ts
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,60 @@
 +// Keeps the PSP home light over a long time: its background jobs end with it, and a library in which nothing changed stays the same one.
 +import { useEffect, useMemo, useRef, useState } from "react";
 +import type { Game, Library } from "../../library";
@@ -3499,21 +3512,30 @@ index 0000000..00037de
 +  const v = o?.installed ?? o?.local_per_client_data?.installed;
 +  return v == null ? g.installed : !!v;
 +}
++/** Non-Steam games that were deleted here: Steam forgets them altogether, but ThemeHub's list still has them for a while. */
++export const taken: Set<number> = ((globalThis as any).__pspXmbTaken ??= new Set<number>());
++function withoutTaken(l: Library): Library {
++  if (!taken.size || !l.all.some((g) => taken.has(g.appid))) return l;
++  const of = (x: Game[]) => x.filter((g) => !taken.has(g.appid));
++  return { ...l, games: of(l.games), apps: of(l.apps), all: of(l.all), byId: new Map([...l.byId].filter(([id]) => !taken.has(id))), collections: l.collections.map((c) => ({ ...c, games: of(c.games) })).filter((c) => c.games.length) };
++}
 +const others = (l: Library) => l.all.filter((g) => installedNow(g) !== g.installed);
++const state = (l: Library) => `${others(l).map((g) => g.appid).join()}/${[...taken].join()}`;
 +/** Installing and deleting show within seconds, not when ThemeHub reads the library the next time. The games themselves are never changed:
 + *  other lists hold on to them. `installedOnly`: the list of the home has just the installed ones. */
-+export function useInstalledNow(lib: Library, installedOnly: boolean): [Library, () => void] {
++export function useInstalledNow(lib0: Library, installedOnly: boolean): [Library, () => void] {
 +  const [n, tick] = useState(0), seen = useRef("");
 +  const out = useMemo(() => {
-+    const off = others(lib); seen.current = off.map((g) => g.appid).join();
++    seen.current = state(lib0);
++    const lib = withoutTaken(lib0), off = others(lib);
 +    if (!off.length) return lib;
 +    const now = new Map(off.map((g) => [g.appid, { ...g, installed: !g.installed }])), of = (l: Game[]) => l.map((g) => now.get(g.appid) ?? g);
 +    const games = of(lib.games), have = new Set(games.map((g) => g.appid));
 +    return { ...lib, all: of(lib.all), byId: new Map([...lib.byId].map(([id, g]) => [id, now.get(id) ?? g])), collections: lib.collections.map((c) => ({ ...c, games: of(c.games) })),
 +      games: installedOnly ? [...games.filter((g) => g.installed), ...[...now.values()].filter((g) => g.installed && !have.has(g.appid))] : games };
-+  }, [lib, n, installedOnly]);
-+  const latest = useRef(lib); latest.current = lib;
-+  const look = () => { if (others(latest.current).map((g) => g.appid).join() !== seen.current) tick((x) => x + 1); };
++  }, [lib0, n, installedOnly]);
++  const latest = useRef(lib0); latest.current = lib0;
++  const look = () => { if (state(latest.current) !== seen.current) tick((x) => x + 1); };
 +  useEffect(() => { const t = setInterval(look, 3000); return () => clearInterval(t); }, []);
 +  return [out, look];
 +}
@@ -4088,7 +4110,7 @@ index 0000000..63d369c
 +}
 diff --git a/src/themes/psp/order.ts b/src/themes/psp/order.ts
 new file mode 100644
-index 0000000..ee036d1
+index 0000000..c94e739
 --- /dev/null
 +++ b/src/themes/psp/order.ts
 @@ -0,0 +1,159 @@
@@ -4114,7 +4136,7 @@ index 0000000..ee036d1
 +const keep = () => save(FOUND, found);
 +
 +/** The user has deleted it: installed again, it is a new game. */
-+export function noteDeleted(appid: number) { gone[appid] = 2; save(GONE, gone); }
++export function noteDeleted(appid: number) { gone[appid] = 2; save(GONE, gone); if (appid in own) { delete own[appid]; save(OWN, own); } }
 +
 +/** Notes when each game on this device arrived. `games`: the whole library, whatever the lists show. `fetched`: Steam has downloaded it just now (not an update of it). */
 +export function noteInstalled(games: Iterable<Game>, now = Math.floor(Date.now() / 1000), fetched: (appid: number) => boolean = () => false): Times {
@@ -5067,24 +5089,34 @@ index 0000000..6e6c774
 +};
 diff --git a/src/themes/psp/storage.ts b/src/themes/psp/storage.ts
 new file mode 100644
-index 0000000..0a1c228
+index 0000000..3f92b19
 --- /dev/null
 +++ b/src/themes/psp/storage.ts
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,25 @@
 +// The storages games can be installed on, named as the menus name them.
 +export interface Storage { index: number; name: string; free: number }
 +const glob = () => globalThis as any, attempt = <T,>(f: () => T): T | undefined => { try { return f(); } catch { return undefined; } };
++/** A place on the disk as a person calls it: where SteamOS mounts cards is the Memory Card, everything else the System Storage. */
++export const placeOf = (path: string) => (/mmcblk|^(\/run)?\/media\/|^\/mnt\//.test(path) ? "Memory Card" : "System Storage");
++/** Any text that is shown: a path in it becomes the name of its place and, inside that place, of the last folder or file. */
++export const withoutPaths = (text: string) => (/^\/[^\n:]*$/.test(text) ? named(text) : text.replace(/(?:\/dev\/mmcblk|\/(?:run\/media|media|mnt|home)(?=\/|$))[^\s"'<>:;,]*/g, named));
++function named(p: string): string {
++  const rest = p.replace(/^\/dev\/[^/]*|^\/run\/media\/(?:deck\/)?[^/]*|^\/(?:media|mnt)\/[^/]*|^\/home(?:\/[^/]*)?/, "").split("/").filter(Boolean);
++  return rest.length ? `${placeOf(p)}/${rest[rest.length - 1]}` : placeOf(p);
++}
++const isPath = (s: string) => /^(\/|[A-Z]:\\?$)|mmcblk/i.test(s);
 +const nameOf = (f: any): string => {
-+  const drive = String(f.strDriveName ?? ""), path = String(f.strFolderPath ?? "");
-+  if (f.strUserLabel) return String(f.strUserLabel);
-+  if (/mmcblk/.test(drive + path)) return "microSD Card";
-+  if (Number(f.nFolderIndex) === 0) return "System Storage";
-+  return drive || path || `Storage ${f.nFolderIndex}`;
++  const label = String(f.strUserLabel ?? "").trim(), drive = String(f.strDriveName ?? "").trim(), path = String(f.strFolderPath ?? "");
++  if (label && !isPath(label)) return label;
++  const card = [path, drive, label].some((p) => placeOf(p) === "Memory Card");
++  return !card && Number(f.nFolderIndex) === 0 ? "System Storage" : drive && !isPath(drive) ? drive : card ? "Memory Card" : isPath(drive) || path ? "System Storage" : `Storage ${f.nFolderIndex}`;
 +};
 +export async function storages(): Promise<Storage[]> {
 +  let list: any = attempt(() => glob().installFolderStore?.MountedInstallFolders);
 +  if (!list?.length) list = await Promise.resolve(attempt(() => glob().SteamClient.InstallFolder.GetInstallFolders())).catch(() => []);
-+  return Array.from<any>(list ?? []).filter((f) => f && f.bIsMounted !== false).map((f) => ({ index: Number(f.nFolderIndex), name: nameOf(f), free: Number(f.nFreeSpace ?? f.strFreeSpace) || 0 }));
++  const all = Array.from<any>(list ?? []).filter((f) => f && f.bIsMounted !== false).map((f) => ({ index: Number(f.nFolderIndex), name: nameOf(f), free: Number(f.nFreeSpace ?? f.strFreeSpace) || 0 })), count = new Map<string, number>();
++  // two of the same kind are told apart by a number
++  return all.map((f) => { const n = (count.get(f.name) ?? 0) + 1; count.set(f.name, n); return n > 1 ? { ...f, name: `${f.name} ${n}` } : f; });
 +}
 diff --git a/src/themes/psp/store.tsx b/src/themes/psp/store.tsx
 new file mode 100644
@@ -6434,7 +6466,7 @@ index 0000000..6cdb81a
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-install.mjs b/tests/verify-psp-install.mjs
 new file mode 100644
-index 0000000..e97154e
+index 0000000..7dc73b8
 --- /dev/null
 +++ b/tests/verify-psp-install.mjs
 @@ -0,0 +1,83 @@
@@ -6491,7 +6523,7 @@ index 0000000..e97154e
 +  await Promise.all([(async () => { // storage, question, two agreements, start
 +    const p = await open({ folders: two, eulas: [{ id: "a", url: "http://store.steampowered.com/eula/1", version: 3 }, { id: "b", url: "https://store.steampowered.com/eula/2", version: 1 }] });
 +    await p.start(); await p.until("where"); assert.ok(await p.top(), "Steam's dialog stays below"); assert.match(await p.on(), /System Storage\s*12/); await p.shot("where");
-+    await p.pad(10); assert.match(await p.on(), /microSD Card\s*214/); await p.pad(10); assert.match(await p.on(), /Old disk\s*Not enough/); await p.pad(1); assert.equal(await p.step(), "where", "too small to choose"); await p.pad(9); await p.pad(1); await p.until("ask");
++    await p.pad(10); assert.match(await p.on(), /Memory Card\s*214/); await p.pad(10); assert.match(await p.on(), /Old disk\s*Not enough/); await p.pad(1); assert.equal(await p.step(), "where", "too small to choose"); await p.pad(9); await p.pad(1); await p.until("ask");
 +    assert.equal(await p.on(), "Yes"); await p.shot("ask"); await p.pad(2); assert.equal(await p.step(), "where", "back to the storage"); await p.pad(1); await p.until("ask"); await p.pad(1); await p.until("terms");
 +    await p.locator(".dht-psp-install-terms").waitFor(); const t = await p.locator(".dht-psp-install-terms").innerText(); assert.ok(t.startsWith("Terms & Conditions\nLink\n• one\n• two") && !/\[/.test(t.slice(0, 80)), t.slice(0, 80)); assert.equal(await p.evaluate(() => window.__bad), undefined);
 +    assert.match(p.asked[0], /^https:.*eulaLang=\w+&json=1/); assert.equal(await p.on(), "Do Not Accept"); assert.ok(await p.top()); await p.shot("terms");
@@ -6912,6 +6944,50 @@ index 0000000..5833dca
 +    const [a, b] = [await t.nth(0).boundingBox(), await t.nth(0).locator(".dht-psp-trophy-name").boundingBox()]; assert.ok(b.x + b.width <= a.x + a.width, "a long name stays inside"); if (shots) await p.screenshot({ path: `${shots}-toast.png` }); assert.deepEqual(errors, []); await p.close();
 +  })()]);
 +  console.log("PASS PSP menu, trophies and volume");
++} finally { await browser.close(); server.closeAllConnections(); server.close(); }
+diff --git a/tests/verify-psp-own.mjs b/tests/verify-psp-own.mjs
+new file mode 100644
+index 0000000..27a561f
+--- /dev/null
++++ b/tests/verify-psp-own.mjs
+@@ -0,0 +1,38 @@
++// PSP look: the Memory Stick counts what is installed, non-Steam games can be deleted, and storages have names instead of paths.
++import assert from "node:assert/strict";
++import { chromium } from "playwright";
++import { build } from "esbuild";
++import { startPreviewServer } from "../preview/server.mjs";
++{
++  const js = (await build({ entryPoints: ["src/themes/psp/storage.ts"], bundle: true, write: false, format: "esm" })).outputFiles[0].text, { storages, withoutPaths } = await import("data:text/javascript," + encodeURIComponent(js));
++  const names = async (...l) => { globalThis.installFolderStore = { MountedInstallFolders: l.map((f, i) => ({ nFolderIndex: i, bIsMounted: true, ...f })) }; return (await storages()).map((s) => s.name); };
++  const home = { strDriveName: "/home", strFolderPath: "/home/deck/.local/share/Steam" };
++  assert.deepEqual(await names(home, { strDriveName: "/run/media/deck/3f0c-11aa", strFolderPath: "/run/media/deck/3f0c-11aa" }), ["System Storage", "Memory Card"], "a card under its own number");
++  assert.deepEqual(await names(home, { strDriveName: "/run/media/mmcblk0p1/SteamLibrary" }), ["System Storage", "Memory Card"]);
++  assert.deepEqual(await names(home, { strUserLabel: "/run/media/deck/SD", strDriveName: "SD" }, { strUserLabel: "Big One", strDriveName: "/run/media/deck/x" }, { strFolderPath: "/run/media/deck/y" }, { strFolderPath: "/run/media/deck/z" }), ["System Storage", "SD", "Big One", "Memory Card", "Memory Card 2"], "the user's own name stays");
++  assert.equal(withoutPaths("Could not write to /run/media/deck/3f0c/steamapps/x.acf: full"), "Could not write to Memory Card/x.acf: full"); assert.equal(withoutPaths("/run/media/deck/My Card"), "Memory Card"); assert.equal(withoutPaths("/home/deck/Videos"), "System Storage/Videos"); assert.equal(withoutPaths("Not enough free disk space."), "Not enough free disk space.");
++}
++const { server, url } = await startPreviewServer(0), browser = await chromium.launch();
++try {
++  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } }), errors = []; p.on("pageerror", (e) => errors.push(e.message));
++  await p.goto(url + "?theme=psp&h=800&embed=1&consoleArt=1&bugs=1"); await p.locator(".dht-xmb-item").first().waitFor();
++  await p.evaluate(() => { window.__updateTheme({ source: "installed" }); window.__gone = []; window.__there = new Set(window.__getThemeLibrary().games.map((g) => g.appid)); window.appStore.GetAppOverviewByAppID = (id) => (window.__there.has(id) ? window.__libraryGame(id).overview : null); ((window.SteamClient ??= {}).Apps ??= {}).RemoveShortcut = (...a) => { window.__gone.push(a); setTimeout(() => window.__there.delete(a[0]), 700); }; });
++  await p.waitForTimeout(600);
++  const key = async (k, ms = 120) => { await p.keyboard.press(k); await p.waitForTimeout(ms); }, selected = () => p.locator('.dht-xmb-item[data-selected="true"]').getAttribute("data-name");
++  const sub = () => p.evaluate(() => [...document.querySelectorAll(".dht-xmb-item")].map((e) => e.innerText).find((t) => /Memory Stick/.test(t)) ?? ""), count = async () => Number(/(\d+) games?/.exec(await sub())?.[1]);
++  await key("ArrowUp"); // (the preview only wakes up at the first press)
++  for (let i = 0; i < 12 && !/Memory Stick/.test(await selected()); i++) await key("ArrowDown"); assert.match(await selected(), /Memory Stick/);
++  // only what is on this device counts, not what another computer could stream
++  const all = await p.evaluate(() => window.__getThemeLibrary().games.length), before = await count(); assert.equal(before, all);
++  const away = await p.evaluate(() => { const l = window.__getThemeLibrary().games.filter((g) => !g.shortcut).slice(0, 3); for (const g of l) g.overview.per_client_data = [{ clientid: "0", installed: false }, { clientid: "9", client_name: "PC", installed: true }]; window.__updateTheme({ sort: "alpha" }); return l.map((g) => g.name); });
++  await p.waitForTimeout(600); assert.equal(await count(), before - 3, "three are only on another computer");
++  // a non-Steam game: asked first, then Steam is told to forget it, and it leaves the list at once
++  const page = p.locator(".dht-psp-delete"), rows = p.locator(".dht-psp-options .dht-menu-item"), names = () => p.locator(".dht-xmb-item").allInnerTexts().then((l) => l.map((t) => t.split("\n")[0].trim())), victim = "Dolphin Emulator";
++  await key("Enter", 600); const seen = new Set(); for (let i = 0; i < 60; i++) { seen.add(await selected()); if ((await selected()) === victim) break; await key("ArrowDown", 60); } assert.equal(await selected(), victim); await p.waitForTimeout(300);
++  const ask = async () => { await key("y", 400); const i = (await rows.allInnerTexts()).findIndex((x) => /^Delete/.test(x.trim())); assert.ok(i > 0, "Delete is in the menu"); for (let k = 0; k < i; k++) await key("ArrowDown", 90); await key("Enter", 500); };
++  await ask(); assert.match(await page.innerText(), /delete this game\?/); assert.match(await page.innerText(), /Its files are not deleted\./); assert.equal(await page.locator('[data-selected="true"]').innerText(), "No"); if (process.argv[2]) await p.screenshot({ path: process.argv[2] });
++  await key("Enter", 400); assert.deepEqual(await p.evaluate(() => window.__gone), [], "No keeps it"); assert.equal(await selected(), victim);
++  await ask(); await key("ArrowLeft", 200); await key("Enter", 400); assert.equal(await page.getAttribute("data-step"), "busy"); await p.waitForTimeout(900); assert.match(await page.innerText(), /Delete completed\./); assert.deepEqual(await p.evaluate(() => window.__gone), [[5001]]);
++  await key("Escape", 500); assert.notEqual(await selected(), victim); assert.ok(!(await names()).includes(victim), "it left the list"); await key("ArrowLeft", 600); assert.equal(await count(), before - 4); assert.deepEqual(errors, []);
++  console.log("PASS psp-own");
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-polite.mjs b/tests/verify-psp-polite.mjs
 new file mode 100644

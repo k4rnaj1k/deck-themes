@@ -26,11 +26,11 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - games that are only on **another computer** of yours: ✕ streams them from there. **SELECT** → Show Streamable turns them on and off
 - games in the console's order: the newest installed first, and playing one does not move it. Programs that are not from Steam have no such date: that of their own files counts, and those without any come last. **SELECT** → **Sort Games** (or Settings → Theme
   Settings) offers Last Played, Name and Play Time too, each in both directions
-- **Install** on a game that is not on the Deck stays in the theme: where to (internal storage, microSD card…), the size, the license
+- **Install** on a game that is not on the Deck stays in the theme: where to (System Storage, Memory Card…), the size, the license
   agreements (nothing is accepted without your press on "Accept"), then Steam downloads it. Steam's own window only appears for what
   the theme has no page for, such as a product key
 - games are listed by the date their folder was created, read through Decky; Steam itself keeps no installation date
-- △ → **Delete** on an installed Steam game asks like the console ("No" is chosen) and lets Steam uninstall it
+- △ → **Delete** on an installed Steam game asks like the console ("No" is chosen) and lets Steam uninstall it; a non-Steam game is taken out of Steam's library, its files stay
 - **Library** opens a page of covers. First the filters (all, installed, not installed, never played, finished, streamable, non-Steam and
   your collections), then the games: **L1 / R1** or the letters at the right edge jump through them, **□** searches inside the chosen
   filter while you type, **△** opens the game's menu and **SELECT** sorts the page on its own (by date the jumps go by month). Only the
@@ -69,7 +69,7 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - ThemeHub's PSP icons, about 50 pixels wide, are redrawn four times as large with soft edges instead of being stretched
 - the options panel (△) on the right third of the screen, in the theme's colour, its first line beside the selected game
 - the console's ✕ ○ △ □ in every hint (they are the Deck's A B Y X by position)
-- **starting a game** fades to a black screen until the game's window is there, in place of Steam's pages
+- **starting a game** fades to a black screen until the game's window is there, in place of Steam's pages; the black stays under the game, so that none of them shows when it ends
 - **the Steam button** while a game runs asks "Do you want to quit the game?", with the time and the battery at the top right; △ in the question opens Steam's own menu, and
   Settings → System Settings → PS Button brings that menu back for good
 - small trailers in the icons, kept on the Deck (300 MB at most unless you change it) and fetched ahead of time, slowly, while the home is open and nothing
