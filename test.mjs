@@ -70,9 +70,10 @@ try {
     await key(page, "ArrowLeft", 500); await key(page, "ArrowDown", 300);
     // SELECT on the Memory Stick chooses the folders in it
     await page.locator(".dht-xmb-item").first().evaluate((e) => e.dispatchEvent(new CustomEvent("vgp_onbuttondown", { detail: { button: 13 }, bubbles: true, cancelable: true }))); await page.waitForTimeout(400);
-    const n = await page.locator(".dht-psp-choice [aria-checked]").count(); assert.ok(n > 2, "SELECT lists the folders"); await key(page, "ArrowDown", 150); await key(page, "ArrowDown", 150); await key(page, "Enter"); await shot(page, "native-folders"); await key(page, "Escape", 400);
+    assert.equal(await page.locator(".dht-psp-choice [aria-checked]").count(), 1, "SELECT: the switch and the submenu"); await key(page, "ArrowDown", 150); await key(page, "Enter");
+    const n = await page.locator(".dht-psp-choice [aria-checked]").count(); assert.ok(n > 1, "the submenu lists the folders"); await key(page, "ArrowDown", 150); await key(page, "Enter"); await shot(page, "native-folders"); await key(page, "Escape", 400); await key(page, "Escape", 400);
     const inside = async () => { await key(page, "Enter", 600); const c = await page.locator(".dht-xmb-item .dht-xmb-photofolder").count(); await key(page, "ArrowLeft", 500); return c; };
-    assert.equal(await inside(), n - 3); await page.evaluate(() => localStorage.removeItem("dht-psp-hidden-folders"));
+    assert.equal(await inside(), n - 2); await page.evaluate(() => localStorage.removeItem("dht-psp-hidden-folders"));
     assert.match(await page.locator(".dht-xmb-title").first().evaluate((e) => getComputedStyle(e).fontFamily), /PSP XMB/); assert.ok(await page.evaluate(() => document.fonts.check('16px "PSP XMB"')), "the font is loaded");
     // L2 and R2 never reach ThemeHub, L1 does
     assert.deepEqual(await page.evaluate(() => [7, 8, 5].map((button) => { let n = 0; const f = () => n++; document.body.addEventListener("vgp_onbuttondown", f); document.querySelector("[data-psp-xmb]").firstElementChild.dispatchEvent(new CustomEvent("vgp_onbuttondown", { detail: { button }, bubbles: true, cancelable: true })); document.body.removeEventListener("vgp_onbuttondown", f); return n; })), [0, 0, 1]);
@@ -124,31 +125,37 @@ try {
     const fire = (...a) => page.evaluate((a) => window.__steam.fire(...a), a);
     const focus = (appid) => fire("focus", { focusedApp: { appid: appid || 769, windowid: 1 }, rgFocusable: appid ? [{ appid, windowid: 5 }] : [] });
     assert.ok(await page.evaluate(() => !!window.__pspXmbShell), "the shell runs with the home");
-    await fire("start", 1, "4084710", "LaunchApp"); await page.waitForTimeout(500);
+    const hubs = () => page.evaluate(() => getComputedStyle(document.querySelector("#hub-launch")).opacity); await page.evaluate(() => { const e = document.createElement("div"); e.id = "hub-launch"; e.className = "dht-launch"; document.body.append(e); });
+    await fire("start", 1, "4084710", "LaunchApp"); assert.equal(await hubs(), "0", "ThemeHub's launch screen never shows through"); await page.waitForTimeout(500);
     assert.equal(await cover(), 1, "a starting game gets the black start screen"); assert.match(await page.evaluate(() => getComputedStyle(document.querySelector(".psp-xmb-start")).fontFamily), /PSP XMB/); await shot(page, "native-start");
     await fire("task", 1, "4084710", "LaunchApp", "ShowInterstitials"); assert.equal(await cover(), 0, "Steam's own questions stay visible");
     await fire("task", 1, "4084710", "LaunchApp", "CreatingProcess"); assert.equal(await cover(), 1);
+    await fire("focus", { focusedApp: { appid: 769, windowid: 1 }, rgFocusable: [{ appid: 4084710, windowid: 5 }] }); await page.waitForTimeout(500); assert.equal(await cover(), 1, "a window that is not in front yet does not end it");
     await focus(4084710); await page.waitForTimeout(500); assert.equal(await cover(), 0, "the game's window ends it");
     await focus(0); assert.equal(await cover(), 1, "back while a launcher hands over to the game");
     await focus(4084710); await page.waitForTimeout(400); assert.equal(await cover(), 0);
     await fire("life", { unAppID: 4084710, bRunning: false }); await page.waitForTimeout(400); assert.equal(await cover(), null, "gone when the game stops");
-    await fire("start", 2, "10", "LaunchApp"); await fire("error", 2, "10", "LaunchApp", "no"); await page.waitForTimeout(400); assert.equal(await cover(), null, "gone when Steam reports an error");
+    await fire("start", 2, "10", "LaunchApp"); await fire("error", 2, "10", "LaunchApp", "no"); await page.waitForTimeout(400); assert.equal(await cover(), null, "gone when Steam reports an error"); assert.equal(await hubs(), "1", "with ThemeHub's message");
 
     const asked = () => page.locator(".psp-xmb-quit").count(), menu = () => page.evaluate(() => [window.__menu.m, document.querySelector("#steam-menu").contentDocument.documentElement.style.opacity]);
     const steam = async () => { await page.evaluate(() => window.__menu.OpenMainMenu()); await page.waitForTimeout(150); }, press = async (b) => { await page.evaluate((b) => window.__press(b), b); await page.waitForTimeout(120); };
     await steam(); assert.equal(await asked(), 0, "no game: Steam's own menu"); await page.evaluate(() => window.__menu.CloseSideMenus());
     await page.evaluate(() => { window.DFL.Router.MainRunningApp = { appid: 4084710, gameid: "4084710" }; });
+    // the very first time Steam's menu may only just be coming into being
+    await page.evaluate(() => { window.__trees = window.FocusNavController; window.FocusNavController = undefined; window.__menu.OpenMainMenu(); }); await page.waitForTimeout(120); assert.equal(await asked(), 0);
+    await page.evaluate(() => { window.FocusNavController = window.__trees; }); await page.waitForTimeout(90); assert.equal(await asked(), 1, "found as soon as it is there"); assert.deepEqual(await menu(), [1, "0"]); await page.evaluate(() => window.__menu.CloseSideMenus()); await page.waitForTimeout(1200);
+    assert.deepEqual(await menu(), [0, "0"], "made invisible ahead of time");
     await steam(); assert.equal(await asked(), 1, "a game: the question"); assert.deepEqual(await menu(), [1, "0"]);
     assert.equal(await page.locator('.psp-xmb-choices [data-selected="true"]').innerText(), "No"); await shot(page, "native-quit");
     await page.waitForTimeout(900); assert.equal(await asked(), 1, "it stays while it is visible");
     // closing: Steam's menu needs a moment to slide out and must not show meanwhile
-    const gone = async (what) => { assert.deepEqual(await menu(), [0, "0"], what + ": Steam's menu stays invisible while it closes"); await page.waitForTimeout(500); assert.equal(await asked(), 0); assert.deepEqual(await menu(), [0, "0"]); await page.waitForTimeout(600); assert.deepEqual(await menu(), [0, ""], what + ": and is as it was afterwards"); };
+    const gone = async (what) => { assert.deepEqual(await menu(), [0, "0"], what + ": Steam's menu stays invisible while it closes"); await page.waitForTimeout(500); assert.equal(await asked(), 0); assert.deepEqual(await menu(), [0, "0"]); await page.waitForTimeout(600); assert.deepEqual(await menu(), [0, "0"], what + ": and waits for the next time"); };
     await press(2); await gone("back");
     await steam(); await press(1); await gone("No");
     await steam(); await press(1); await focus(4084710); assert.equal(await asked(), 0, "nothing covers the game once it is back"); await steam(); assert.equal(await asked(), 1, "asks again right after No"); assert.deepEqual(await menu(), [1, "0"]); await page.waitForTimeout(1100); assert.deepEqual([await asked(), ...(await menu())], [1, 1, "0"]); await press(1); await gone("No again"); assert.deepEqual(await page.evaluate(() => window.__steam.ended), []);
     await steam(); await press(4); assert.equal(await asked(), 0); assert.deepEqual(await menu(), [1, ""], "triangle shows Steam's menu"); await page.evaluate(() => window.__menu.CloseSideMenus());
     await page.evaluate(() => window.__menu.OpenSideMenu(2)); assert.equal(await asked(), 0, "the quick access menu is left alone"); await page.evaluate(() => window.__menu.CloseSideMenus());
-    await page.evaluate(() => window.__pspXmbShell.setButton("steam")); await steam(); assert.equal(await asked(), 0, "the setting turns it off");
+    await page.evaluate(() => window.__pspXmbShell.setButton("steam")); await steam(); assert.equal(await asked(), 0, "the setting turns it off"); assert.deepEqual(await menu(), [1, ""], "Steam's menu is visible again");
     await page.evaluate(() => { window.__menu.CloseSideMenus(); window.__pspXmbShell.setButton("quit"); });
     await steam(); await press(11); await press(1); assert.deepEqual(await page.evaluate(() => window.__steam.ended), ["4084710"], "Yes ends the game");
     await fire("start", 3, "4084710", "LaunchApp"); await focus(4084710); await page.waitForTimeout(500);

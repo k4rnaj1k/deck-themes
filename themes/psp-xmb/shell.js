@@ -41,7 +41,8 @@ export function startShell({ settings, face = "" }) {
     const h = doc.documentElement.clientHeight || 800, u = h / 272;
     const cover = el(doc, `position:fixed;inset:0;z-index:2147483100;background:#000;opacity:0;pointer-events:none;color:#fff;font-family:${font || "inherit"}`);
     cover.className = "psp-xmb-start";
-    cover.innerHTML = `<style>${face}@keyframes pspXmbTurn{to{transform:rotate(360deg)}}</style><div style="position:absolute;right:${16 * u}px;bottom:${14 * u}px;display:flex;align-items:center;gap:${7 * u}px;font-size:${11 * u}px"><span class="psp-xmb-note" style="opacity:0;transition:opacity 300ms"></span><span style="width:${15 * u}px;height:${15 * u}px;border-radius:50%;background:conic-gradient(transparent 12%,#fff);-webkit-mask:radial-gradient(closest-side,transparent 68%,#000 72%);mask:radial-gradient(closest-side,transparent 68%,#000 72%);animation:pspXmbTurn 1s linear infinite;opacity:.85"></span></div>`;
+    // (ThemeHub's own launch screen would show through while the black fades in; it stays usable for ○ and comes back with an error message)
+    cover.innerHTML = `<style>${face}.dht-launch{opacity:0!important}@keyframes pspXmbTurn{to{transform:rotate(360deg)}}</style><div style="position:absolute;right:${16 * u}px;bottom:${14 * u}px;display:flex;align-items:center;gap:${7 * u}px;font-size:${11 * u}px"><span class="psp-xmb-note" style="opacity:0;transition:opacity 300ms"></span><span style="width:${15 * u}px;height:${15 * u}px;border-radius:50%;background:conic-gradient(transparent 12%,#fff);-webkit-mask:radial-gradient(closest-side,transparent 68%,#000 72%);mask:radial-gradient(closest-side,transparent 68%,#000 72%);animation:pspXmbTurn 1s linear infinite;opacity:.85"></span></div>`;
     doc.body.appendChild(cover);
     const win = doc.defaultView, note = (t) => { const n = cover.querySelector(".psp-xmb-note"); n.textContent = t; n.style.opacity = t ? "1" : "0"; };
     // ○ takes you back to the home; ThemeHub gives up waiting at the same press
@@ -55,11 +56,11 @@ export function startShell({ settings, face = "" }) {
   function windows(e) {
     if (!start) return;
     const theirs = (a) => (start.shortcut ? !STEAM.has(String(a?.appid ?? 0)) : matches(a?.appid)) && a.windowid !== 0;
-    const there = (e?.focusedApp && theirs(e.focusedApp)) || (e?.rgFocusable ?? []).some((a) => theirs(a) && a.windowid);
+    const front = !!e?.focusedApp && theirs(e.focusedApp), there = front || (e?.rgFocusable ?? []).some((a) => theirs(a) && a.windowid);
     clearTimeout(start.hide);
     if (there) {
       start.seen = true; start.note("");
-      start.hide = setTimeout(() => show(false), 350); // the picture has changed to the game by then
+      start.hide = setTimeout(() => show(false), front ? 350 : 2500); // the picture has changed to the game by then; a window that only exists is not in front yet
       start.hold ??= setTimeout(endStart, 8000); // a launcher's window often closes before the game's opens
     } else if (start.seen) { clearTimeout(start.hold); start.hold = undefined; show(true); }
   }
@@ -81,6 +82,7 @@ export function startShell({ settings, face = "" }) {
     if (e && String(e.unAppID) === String(played) && chosen() && returns()) coverBack();
     if (start && matches(e?.unAppID)) endStart();
     if (ask?.quitting) setTimeout(closeMenu, 300);
+    setTimeout(() => { if (!armable()) disarm(); }, 0);
     setTimeout(idle, 1500);
   });
 
@@ -129,7 +131,7 @@ export function startShell({ settings, face = "" }) {
     for (const [n, f] of a.handlers) a.menu.defaultView?.removeEventListener(n, f, true);
     a.menu.documentElement.style.opacity = a.opacity;
     a.el.remove();
-    idle();
+    arm(); idle();
   }
   function endAsk(closing) {
     if (!ask) return;
@@ -144,10 +146,34 @@ export function startShell({ settings, face = "" }) {
     a.over = setTimeout(lift, 1000);
   }
   listen(client()?.System?.UI, "RegisterForFocusChangeEvents", (e) => { const id = running()?.appid; if (veil && id && String(e?.focusedApp?.appid) === String(id)) veil.el.remove(); });
-  function question() {
-    if (ask || stopped || bypass || !doc?.body || psButton() !== "quit" || !chosen() || !menuOpen()) return;
-    const app = running(), menu = app && menuDocument();
-    if (!menu?.documentElement) return; // Steam's own menu stays
+  /** While a game runs, Steam's closed menu is made invisible ahead of time: it must not show for a moment when it opens. */
+  let armed = null, seek = 0;
+  const armable = () => !stopped && !!doc?.body && !!bound && psButton() === "quit" && chosen() && !!running();
+  function arm() {
+    if (armed || ask || veil || !armable() || menuOpen()) return;
+    const menu = menuDocument();
+    if (!menu?.documentElement) return;
+    armed = { menu, opacity: menu.documentElement.style.opacity };
+    menu.documentElement.style.opacity = "0";
+    // never an invisible menu without the question in front of it
+    armed.watch = setInterval(() => { if (menuOpen()) question(); if (armed && (menuOpen() || !armable())) disarm(); }, 300);
+  }
+  function disarm() {
+    if (!armed) return;
+    const a = armed; armed = null; clearInterval(a.watch);
+    a.menu.documentElement.style.opacity = a.opacity;
+  }
+  /** Steam may set up its menu only while it opens for the first time: it is looked for until it is there. */
+  function look(tries) { clearTimeout(seek); seek = setTimeout(() => { if (ask || !menuOpen()) return; question(tries); }, 16); }
+  function question(tries = 90) {
+    if (ask || bypass || !menuOpen()) return;
+    if (!armable()) return disarm();
+    const app = running(), menu = menuDocument();
+    if (!menu?.documentElement) return tries > 0 ? look(tries - 1) : disarm(); // Steam's own menu stays
+    if (armed && armed.menu !== menu) disarm();
+    const opacity = armed ? armed.opacity : menu.documentElement.style.opacity;
+    if (armed) { clearInterval(armed.watch); armed = null; }
+    menu.documentElement.style.opacity = "0";
     const h = doc.documentElement.clientHeight || 800, w = doc.documentElement.clientWidth || 1280, u = Math.min(w / 480, h / 272) * 0.85;
     const box = el(doc, `position:fixed;inset:0;z-index:2147483200;background:linear-gradient(#8596b0,#7f91ad 55%,#8699b6);color:#fff;font-family:${font || "inherit"};font-size:${13.5 * u}px;text-shadow:${0.9 * u}px ${0.9 * u}px ${1.2 * u}px rgba(30,40,65,.75);text-align:center;transition:background-color 150ms`);
     box.className = "psp-xmb-quit";
@@ -182,11 +208,10 @@ export function startShell({ settings, face = "" }) {
       ...["vgp_ondirection", "vgp_onok", "vgp_oncancel", "click"].map((n) => [n, block]),
       ["keydown", (e) => { if (KEYS[e.key]) { block(e); press(KEYS[e.key]); } }],
     ];
-    ask = { el: box, menu, handlers, sel: 1, opacity: menu.documentElement.style.opacity };
+    ask = { el: box, menu, handlers, sel: 1, opacity };
     choices.forEach((c, i) => c.addEventListener("click", () => { if (ask && !ask.quitting) { mark(i); press(1); } }));
     box.querySelectorAll("[data-k]").forEach((c) => c.addEventListener("click", () => press({ cross: 1, circle: 2, triangle: 4 }[c.dataset.k])));
     for (const [n, f] of handlers) menu.defaultView.addEventListener(n, f, true);
-    menu.documentElement.style.opacity = "0";
     doc.body.appendChild(box); mark(1);
     // if Steam is not drawing this window right now, the question could not be seen: then its own menu comes back
     ask.alive = setTimeout(() => endAsk(), 700);
@@ -216,13 +241,12 @@ export function startShell({ settings, face = "" }) {
   // ───────────── life ─────────────
   /** Nothing left to do once the home is gone and no game runs. */
   function idle() { if (!mounted && !start && !ask && !veil && !back && (!running() || !chosen())) stop(); }
-  const beat = setInterval(() => { if (!chosen()) { endAsk(); lift(); endStart(); unbind(); } else bind(); idle(); }, 2000);
+  const beat = setInterval(() => { if (!chosen()) { endAsk(); lift(); endStart(); unbind(); } else { bind(); arm(); } if (armed && !armable()) disarm(); idle(); }, 2000);
   function stop() {
     if (stopped) return;
     g.removeEventListener?.("themehub-game-return", returned);
     if (back) { clearTimeout(back.give); clearTimeout(back.soon); back.el.remove(); back = null; }
-    mounted = false; endAsk(); lift(); start && endStart();
-    stopped = true;
+    clearTimeout(seek); mounted = false; stopped = true; endAsk(); lift(); disarm(); start && endStart();
     clearInterval(beat); unbind(); regs.forEach((r) => attempt(() => r.unregister?.()));
     if (g[NAME] === shell) delete g[NAME];
   }
@@ -232,7 +256,7 @@ export function startShell({ settings, face = "" }) {
     handOver() { if (!back) return null; const b = back; back = null; clearTimeout(b.give); clearTimeout(b.soon); return b.el; },
     unmount() { mounted = false; setTimeout(idle, 1500); }, // a starting game counts as running a moment later
     get button() { return psButton(); },
-    setButton(v) { attempt(() => (v === "steam" ? localStorage.setItem(KEY, "steam") : localStorage.removeItem(KEY))); },
+    setButton(v) { attempt(() => (v === "steam" ? localStorage.setItem(KEY, "steam") : localStorage.removeItem(KEY))); if (armable()) arm(); else disarm(); },
   };
   g[NAME] = shell;
   return shell;

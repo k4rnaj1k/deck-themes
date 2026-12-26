@@ -22,10 +22,11 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - games inside the **Memory Stick**, which opens to the right; a game shows its background in place of its name. The pictures
   get smaller the further they are from the selected one; with "Console size" they stand edge to edge like the real ones
 - your Steam **collections** as folders inside the Memory Stick, before the games; **SELECT** (the Deck's ⧉ View button, or △ → Items to
-  Show) picks which of them are shown
-- games that are only on **another computer** of yours: ✕ streams them from there. **SELECT** → Streamable leaves them out
+  Show) → Show Folders picks which of them are shown
+- games that are only on **another computer** of yours: ✕ streams them from there. **SELECT** → Show Streamable turns them on and off
 - games in the console's order: the newest installed first, and playing one does not move it. △ → **Sort Games** (or Settings → Theme
-  Settings) offers Last Played, Name and Play Time too
+  Settings) offers Last Played, Name and Play Time too, each in both directions
+- △ → **Delete** on an installed Steam game asks like the console ("No" is chosen) and lets Steam uninstall it
 - **Library** opens as lists of the menu, not as a separate page: all, installed, not installed and non-Steam games, a search and your
   collections. Only the rows on the screen are drawn, so 600 games scroll like 40
 - **Network → Downloads**: the running download, the queue and every game with an update (not the finished ones), each with the console's white bar. ✕ opens the
