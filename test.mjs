@@ -107,6 +107,7 @@ try {
   })(), (async () => {
     // the start screen and the PS button, with a stand-in for Steam's windows, menu and game events
     const { page, errors } = await open(false, () => {
+      window.__audio = []; const AC = window.AudioContext; window.AudioContext = class extends AC { constructor(...a) { super(...a); window.__audio.push(this); } };
       const on = {}, reg = (n) => (cb) => { (on[n] ??= new Set()).add(cb); return { unregister: () => on[n].delete(cb) }; };
       window.__steam = { on, fire: (n, ...a) => [...(on[n] ?? [])].forEach((f) => f(...a)), ended: [] };
       window.SteamClient = { System: { UI: { RegisterForFocusChangeEvents: reg("focus") } }, GameSessions: { RegisterForAppLifetimeNotifications: reg("life") },
@@ -177,6 +178,12 @@ try {
     // the game was left by its own menu; then the Steam button is pressed at once
     await page.evaluate(() => { window.DFL.Router.MainRunningApp = { appid: 4084710, gameid: "4084710" }; }); await page.waitForTimeout(2200); assert.deepEqual(await menu(), [0, "0"]);
     await page.evaluate(() => { delete window.DFL.Router.MainRunningApp; window.__steam.fire("life", { unAppID: 4084710, bRunning: false }); }); await page.waitForTimeout(300); assert.deepEqual(await menu(), [0, "0"]); await steam(); assert.deepEqual(await menu(), [1, ""], "visible as soon as it is wanted"); await page.evaluate(() => window.__menu.CloseSideMenus());
+    // every load of the theme starts its own sound engine, and ends it when it goes
+    for (let i = 0; i < 2; i++) {
+      await page.locator("[data-psp-xmb]").click({ position: { x: 900, y: 700 } }); await key(page, "ArrowLeft", 250); await key(page, "ArrowRight", 250);
+      await page.evaluate(() => window.__updateTheme({ theme: "switch" })); await page.waitForTimeout(100); await page.evaluate((a) => window.__updateTheme({ theme: "native", activeTheme: a }), native); await page.locator("[data-psp-xmb] .dht-xmb-item").first().waitFor(); await page.waitForTimeout(500);
+    }
+    await page.waitForTimeout(4000); const engines = await page.evaluate(() => window.__audio.map((a) => a.state)); assert.ok(engines.filter((x) => x === "closed").length >= 2 && engines.filter((x) => x !== "closed").length <= 2, `old sound engines are closed: ${engines}`);
     // leaving the theme takes everything away again
     await page.evaluate(() => window.__updateTheme({ theme: "ps3" })); await page.waitForTimeout(2300);
     assert.deepEqual(await page.evaluate(() => [!!window.__pspXmbShell, Object.keys(window.__menu).join(), Object.values(window.__steam.on).reduce((n, s) => n + s.size, 0)]), [false, "m", 0]);

@@ -9,10 +9,11 @@ import { setDestinationOpener } from "themehub-src/destinations";
 import { musicPlayer } from "themehub-src/musicPlayer";
 import { refreshThemes } from "themehub-src/engine/registry";
 import { refreshPresets } from "themehub-src/presets";
-import { refreshPacks } from "themehub-src/steam";
+import { closeAudio, refreshPacks } from "themehub-src/steam";
+import { setUiDocument } from "themehub-src/cssvars";
 import { XmbHome } from "themehub-src/themes/Xmb";
 import { host, localModal, syncSettings } from "host-bridge";
-import { PSP_FAMILY, PSP_FONT_FACE } from "themehub-src/themes/pspFont";
+import { PSP_FAMILY, PSP_FONT_FACE } from "themehub-src/themes/psp/font";
 import { startShell } from "./shell.js";
 
 setDestinationOpener((d: any) => { host.openDestination(d); });
@@ -39,6 +40,7 @@ function Home({ home }: { home: any }) {
   useEffect(start, []);
   useEffect(() => { // the start screen and the PS button's question live on after the home is gone
     const at = box.current!;
+    setUiDocument(at.ownerDocument); // --dht- variables, sounds and timers belong to the window the home is drawn in
     shell.current = startShell({ settings: () => host.getSettings(), face: PSP_FONT_FACE });
     shell.current.mount(at.ownerDocument, PSP_FAMILY);
     return () => shell.current?.unmount();
@@ -73,4 +75,5 @@ function Home({ home }: { home: any }) {
   );
 }
 
-export default { Home, dispose() { try { (musicPlayer as any).stop?.(); } catch { /* nothing was playing */ } } };
+// ThemeHub loads this file anew on every return to the home: what the old copy holds has to go
+export default { Home, dispose() { try { musicPlayer.stop(); } catch { /* nothing was playing */ } setTimeout(closeAudio, 4000); } }; // (the sound of a starting game may still be playing)
