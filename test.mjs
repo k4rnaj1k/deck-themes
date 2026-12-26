@@ -65,6 +65,9 @@ try {
     await key(page, "y", 500); await shot(page, "native-options");
     await key(page, "Escape", 400); await key(page, "Escape", 500);
     assert.equal(await page.locator(".dht-xmb-parents").count(), 0, "back closes it");
+    // the library is a list of the menu, not a page of ThemeHub
+    await key(page, "ArrowUp", 300); await key(page, "Enter", 600); assert.match(await page.locator('.dht-xmb-item[data-selected="true"]').innerText(), /All Games/); assert.equal(await page.locator(".dht-destination").count(), 0);
+    await key(page, "ArrowLeft", 500); await key(page, "ArrowDown", 300);
     // SELECT on the Memory Stick chooses the folders in it
     await page.locator(".dht-xmb-item").first().evaluate((e) => e.dispatchEvent(new CustomEvent("vgp_onbuttondown", { detail: { button: 13 }, bubbles: true, cancelable: true }))); await page.waitForTimeout(400);
     const n = await page.locator(".dht-psp-choice [aria-checked]").count(); assert.ok(n > 2, "SELECT lists the folders"); await key(page, "ArrowDown", 150); await key(page, "Enter"); await shot(page, "native-folders"); await key(page, "Escape", 400);

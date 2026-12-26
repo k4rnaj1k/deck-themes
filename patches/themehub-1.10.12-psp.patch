@@ -110,6 +110,177 @@ index 4c89c9b..144cced 100644
              {renderItem && !settingsMenu?renderItem(it,i===top.sel,i===touchIndex):<><span style={{...appearance?.text,minWidth:0,overflowWrap:"anywhere"}}>{localizeLabel(it.value!==undefined?it.label.split(":")[0]:it.label)}{it.scope&&<small style={{display:"block",fontSize:13,opacity:.75}}>{localizeLabel(it.scope)}</small>}{it.description&&<small style={{display:"block",fontSize:13,opacity:.75}}>{localizeLabel(it.description)}</small>}</span>{it.value!==undefined&&it.control?.kind!=="text"&&<span style={{marginLeft:"auto",textAlign:"right",fontSize:16,maxWidth:"48%"}}>{localizeLabel(String(it.value))}</span>}
              {settingsMenu&&it.control?.kind==="text"&&<input aria-label={it.label} key={it.label} defaultValue={it.control.get()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onBlur={e=>{if(it.control?.kind==="text")it.control.set(e.currentTarget.value);}} style={{width:"45%",minWidth:0,padding:8,font:"inherit",fontSize:17}}/>}
              <span style={{ opacity: 0.8 }}>{it.checked !== undefined ? it.checked ? "✓" : "○" : it.sub ? "›" : ""}</span></>}
+diff --git a/src/downloadUi.tsx b/src/downloadUi.tsx
+index 8162333..33a91d0 100644
+--- a/src/downloadUi.tsx
++++ b/src/downloadUi.tsx
+@@ -63,7 +63,7 @@ export const DOWNLOAD_CSS = [
+   `.dht-dl-bar[data-waiting=true] i{opacity:.55}`,
+   `[data-dht-theme=ps4] .dht-dl-bar{left:0;right:0;bottom:0;border-radius:0;height:5px}[data-dht-theme=ps4] .dht-dl-bar i{background:#fff}`,
+   `[data-dht-theme=ps5] .dht-dl-bar{height:4px}[data-dht-theme=ps5] .dht-dl-bar i{background:#fff}`,
+-  `:is([data-dht-theme=ps3],[data-dht-theme=psp]) .dht-dl-bar i{background:linear-gradient(#fff,#bfd4ff)}`,
++  `:is([data-dht-theme=ps3],[data-dht-theme=psp]) .dht-dl-bar i{background:linear-gradient(#fff,#bfd4ff)}[data-dht-theme=psp] .dht-dl-bar i{background:#fff}`,
+   `[data-dht-theme=vita] .dht-dl-bar{left:18%;right:18%;bottom:12%;height:7px;border-radius:4px}[data-dht-theme=vita] .dht-dl-bar i{background:#fff}`,
+   `:is([data-dht-theme=wii],[data-dht-theme=wiiu]) .dht-dl-bar{height:9px;border-radius:5px;background:#fffc;box-shadow:inset 0 1px 2px #0003}:is([data-dht-theme=wii],[data-dht-theme=wiiu]) .dht-dl-bar i{background:linear-gradient(#5fd0ff,#1f93ba)}`,
+   `:is([data-dht-theme=x360],[data-dht-theme=xbox]) .dht-dl-bar i{background:linear-gradient(#b6f25a,#5dc21e)}`,
+diff --git a/src/downloads.ts b/src/downloads.ts
+index b408dff..d91066a 100644
+--- a/src/downloads.ts
++++ b/src/downloads.ts
+@@ -14,6 +14,8 @@ export interface DownloadState {
+   total: number;
+   rate: number; // bytes per second (active item)
+   secondsLeft: number; // active item, 0 when unknown
++  update: boolean; // has an update that is not in the queue
++  scheduled: number; // …which Steam starts by itself at this time (seconds)
+ }
+ export interface Downloads {
+   items: DownloadState[];
+@@ -28,31 +30,53 @@ let overview: any = null;
+ const listeners = new Set<(d: Downloads) => void>();
+ let unreg: (() => void)[] = [];
+ 
++const LOCAL = "0"; // Steam lists the downloads of every computer you are signed in on; this is the one it runs on
++const DOWNLOADING = 2; // EAppUpdateProgress: the step that downloads (others prepare, check and copy files)
++let grouped = false; // the client that groups them by computer also wants to be told which one a command is for
++/** Steam's list for this device, from either shape: [{ remote_client_id, item_data }] (2026 clients) or the items themselves. */
++export function localItems(list: any): any[] | undefined {
++  if (list instanceof Map || (typeof list?.get === "function" && typeof list?.forEach === "function" && !Array.isArray(list))) { grouped = true; return localItems(list.get(LOCAL) ?? []); }
++  if (!Array.isArray(list)) return undefined;
++  if (!list.some((x) => Array.isArray(x?.item_data))) return Array.from(list);
++  grouped = true;
++  const mine = list.find((x) => String(x?.remote_client_id) === LOCAL);
++  return mine ? Array.from(mine.item_data ?? []) : undefined; // (only another computer changed)
++}
++const localOverview = (ov: any) => (typeof ov?.get === "function" ? ov.get(LOCAL) : ov);
++const sum = (i: any, old: string, now: string) => (i.update_type_info ?? []).reduce((n: number, t: any) => n + (Number(t?.progress?.[DOWNLOADING]?.[now] ?? t?.[old]) || 0), 0);
++
+ function rebuild() {
+   const ov = overview ?? {};
+   const items: DownloadState[] = rawItems
+     .filter((i) => i && typeof i.appid === "number")
+     .map((i) => {
+-      const active = !!i.active || (ov.update_appid === i.appid && ov.update_state === "Updating");
+-      let bytes = Number(i.downloaded_bytes) || 0, total = Number(i.total_bytes) || 0;
+-      if (active && Number(ov.update_bytes_to_download) > 0) {
++      const current = ov.update_appid === i.appid, active = !i.completed && (!!i.active || (current && !["None", "Stopping", ""].includes(String(ov.update_state ?? "None"))));
++      let bytes = Number(i.downloaded_bytes) || sum(i, "downloaded_bytes", "bytes_in_progress"), total = Number(i.total_bytes) || sum(i, "total_bytes", "bytes_total");
++      const step = current ? ov.progress?.[DOWNLOADING] : undefined;
++      if (Number(step?.bytes_total) > 0) { bytes = Number(step.bytes_in_progress) || 0; total = Number(step.bytes_total); }
++      else if (active && Number(ov.update_bytes_to_download) > 0) {
+         bytes = Number(ov.update_bytes_downloaded) || bytes;
+         total = Number(ov.update_bytes_to_download) || total;
+       }
++      const done = current && ov.overall_percent_complete != null ? Number(ov.overall_percent_complete) / 100 : i.overall_percent_complete != null ? Number(i.overall_percent_complete) / 100 : total > 0 ? bytes / total : -1;
++      const waits = !i.completed && !active && Number(i.queue_index) === -1;
+       return {
+         appid: i.appid,
+-        progress: i.completed ? 1 : total > 0 ? Math.max(0, Math.min(1, bytes / total)) : -1,
+-        paused: !!i.paused || (active && !!ov.paused),
++        progress: i.completed ? 1 : done >= 0 ? Math.min(1, done) : -1,
++        paused: !i.completed && (!!i.paused || (active && !!ov.paused)),
+         completed: !!i.completed,
+         active,
+         queue: Number(i.queue_index) || 0,
+         bytes,
+         total,
+         rate: active ? Number(ov.update_network_bytes_per_second) || 0 : 0,
+-        secondsLeft: active ? Number(ov.update_seconds_remaining) || 0 : 0,
++        secondsLeft: active ? Math.max(0, Number(ov.overall_estimated_time_remaining_sec ?? ov.update_seconds_remaining) || 0) : 0,
++        update: waits && !Number(i.deferred_time),
++        scheduled: waits ? Number(i.deferred_time) || 0 : 0,
+       };
+-    })
+-    .sort((a, b) => Number(a.completed) - Number(b.completed) || Number(b.active) - Number(a.active) || a.queue - b.queue);
++    });
++  const rank = (d: DownloadState) => (d.completed ? 4 : d.active ? 0 : d.scheduled ? 3 : d.update ? 2 : 1);
++  items.sort((a, b) => rank(a) - rank(b) || a.queue - b.queue || a.scheduled - b.scheduled);
+   state = { items, byApp: new Map(items.map((d) => [d.appid, d])), running: items.some((d) => d.active && !d.paused && !d.completed) };
+   listeners.forEach((l) => l(state));
+ }
+@@ -60,12 +84,21 @@ function rebuild() {
+ function subscribe() {
+   const dl = (globalThis as any).SteamClient?.Downloads;
+   if (!dl || unreg.length) return;
++  // a store that already has the list (the callbacks only fire on changes)
++  const ds = (globalThis as any).downloadsStore;
++  try {
++    const items = localItems(ds?.m_DownloadItems ?? ds?.downloadItems);
++    if (items) { rawItems = items; overview = localOverview(ds?.m_DownloadOverview ?? ds?.downloadOverview) ?? overview; rebuild(); }
++  } catch { /* the callbacks bring it */ }
+   try {
+     const a = dl.RegisterForDownloadItems?.((_busy: boolean, items: any[]) => {
+-      rawItems = Array.isArray(items) ? items : [];
++      const mine = localItems(items);
++      if (!mine) return;
++      rawItems = mine;
+       rebuild();
+     });
+     const b = dl.RegisterForDownloadOverview?.((ov: any) => {
++      if (ov?.remote_client_id != null && String(ov.remote_client_id) !== LOCAL) return;
+       overview = ov;
+       rebuild();
+     });
+@@ -73,14 +106,18 @@ function subscribe() {
+   } catch {
+     unreg = [];
+   }
+-  // a store that already has the list (the callbacks only fire on changes)
+-  const ds = (globalThis as any).downloadsStore;
+-  const items = ds?.m_DownloadItems ?? ds?.downloadItems;
+-  if (Array.isArray(items) && !rawItems.length) {
+-    rawItems = items;
+-    overview = ds?.m_DownloadOverview ?? ds?.downloadOverview ?? overview;
+-    rebuild();
++}
++
++// Steam's EDisplayStatus: update paused, queued, required, failed; the same for a first download
++const WANTS = new Set([18, 19, 20, 39, 22, 23, 24, 38]);
++/** Installed games Steam marks as not up to date and that are not in its list (some clients only list what is queued). */
++export function gamesToUpdate(games: Iterable<any>, listed: Downloads): number[] {
++  const out: number[] = [];
++  for (const g of games) {
++    const a = g?.overview, st = Number(a?.local_per_client_data?.display_status ?? a?.per_client_data?.[0]?.display_status ?? a?.display_status);
++    if (g?.installed && WANTS.has(st) && !listed.byApp.has(g.appid)) out.push(g.appid);
+   }
++  return out;
+ }
+ 
+ export function useDownloads(): Downloads {
+@@ -100,16 +137,14 @@ export function useDownloads(): Downloads {
+   return d;
+ }
+ 
+-/** Steam's own controls for one queued app. */
+-export function pauseDownload(appid: number) {
+-  try { (globalThis as any).SteamClient?.Downloads?.PauseAppUpdate?.(appid); } catch { /* not available */ }
+-}
+-export function resumeDownload(appid: number) {
+-  try { (globalThis as any).SteamClient?.Downloads?.ResumeAppUpdate?.(appid); } catch { /* not available */ }
+-}
+-export function removeDownload(appid: number) {
+-  try { (globalThis as any).SteamClient?.Downloads?.RemoveFromDownloadList?.(appid); } catch { /* not available */ }
++/** Steam's own controls for one app. */
++function command(name: string, appid: number) {
++  try { const d = (globalThis as any).SteamClient?.Downloads; if (grouped) d?.[name]?.(appid, LOCAL); else d?.[name]?.(appid); } catch { /* not available */ }
+ }
++export const pauseDownload = (appid: number) => command("PauseAppUpdate", appid);
++export const resumeDownload = (appid: number) => command("ResumeAppUpdate", appid);
++export const queueDownload = (appid: number) => command("QueueAppUpdate", appid);
++export const removeDownload = (appid: number) => command("RemoveFromDownloadList", appid);
+ 
+ const units = ["B", "KB", "MB", "GB", "TB"];
+ export function fmtBytes(n: number): string {
+@@ -127,6 +162,9 @@ export function fmtLeft(sec: number): string {
+ export function downloadLine(d: DownloadState): string {
+   if (d.completed) return t("downloadComplete");
+   const pct = d.progress >= 0 ? `${Math.floor(d.progress * 100)}%` : "";
++  if (d.scheduled) return `Update scheduled for ${new Date(d.scheduled * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`;
++  if (d.update && !(d.progress > 0)) return ["Update available", d.total > 0 ? fmtBytes(d.total) : ""].filter(Boolean).join(" · ");
++  if (d.update) return `${t("paused")} · ${pct}`;
+   if (d.paused) return [t("paused"), pct].filter(Boolean).join(" · ");
+   if (!d.active) return [t("waitingToDownload"), pct].filter(Boolean).join(" · ");
+   return [`${t("downloading")}… ${pct}`.trim(), d.rate ? `${fmtBytes(d.rate)}/s` : "", fmtLeft(d.secondsLeft)].filter(Boolean).join(" · ");
 diff --git a/src/media.tsx b/src/media.tsx
 index 5c241a8..8e88743 100644
 --- a/src/media.tsx
@@ -185,6 +356,29 @@ index 5c241a8..8e88743 100644
  }
  
  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+diff --git a/src/steam.ts b/src/steam.ts
+index 55b8aee..505581b 100644
+--- a/src/steam.ts
++++ b/src/steam.ts
+@@ -12,6 +12,7 @@ import { onResourcesChanged } from "./marketplaceState";
+ // bar, battery and user info. None of this is public API, so all of it is
+ // defensive and every DOM change is undone on teardown.
+ import { findClassModule, Navigation, showContextMenu } from "@decky/ui";
++import { localItems } from "./downloads";
+ import { callable } from "@decky/api";
+ import { createElement, useEffect, useRef, useState } from "react";
+ import { getUiDocument } from "./cssvars";
+@@ -1121,8 +1122,8 @@ function readStatus(): SteamStatus {
+   }
+   try {
+     const ds = g.downloadsStore;
+-    const items: any[] = ds?.m_DownloadItems ?? ds?.downloadItems ?? [];
+-    if (Array.isArray(items)) st.downloads = items.filter((i) => !i?.completed).length;
++    const items = localItems(ds?.m_DownloadItems ?? ds?.downloadItems);
++    if (items) st.downloads = items.filter((i) => !i?.completed).length;
+   } catch {
+     /* ignore */
+   }
 diff --git a/src/themeSettingsMenu.ts b/src/themeSettingsMenu.ts
 index 401e333..4cd8aee 100644
 --- a/src/themeSettingsMenu.ts
@@ -199,7 +393,7 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..61df939 100644
+index c51796f..3337957 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
 @@ -1,3 +1,4 @@
@@ -207,7 +401,7 @@ index c51796f..61df939 100644
  import { t as localText } from "../i18n";
  import {useGameBackgroundPicker,useGameBackground,GameBackgroundLayer} from "../gameBackgrounds";
  import {pspFallbackIcon} from "./pspFallbackIcons";
-@@ -12,23 +13,36 @@ import { frameLoop, useThemeActive } from "../performance";
+@@ -12,25 +13,38 @@ import { frameLoop, useThemeActive } from "../performance";
  import { openDestination } from "../destinations";
  // XrossMediaBar for the PS3 and PSP themes: a horizontal category bar
  // crossing a vertical item list, over a month-coloured gradient and wave.
@@ -236,7 +430,7 @@ index c51796f..61df939 100644
 -import { fmtDuration, fmtSize, LocalVideo, LocalVideoView, TrailerVideo, useScreenshots, useVideos } from "../media";
 +import { setTrailerCache, trailerCacheOn, trailerCacheSize } from "../trailerCache";
 +import { cacheTrailers, fmtDuration, fmtSize, LocalVideo, LocalVideoView, Shot, TrailerVideo, useScreenshots, useVideos } from "../media";
-+import { FormatBadge, PspChoice, PspChoicePanel, PspInfoPage, PspMusicScreen, PspOptionsHint, PspOptionsMenu, PspPhotoViewer, PspTextDialog, PspVideoPlayer, TrackNumber, videoTime, Wrench } from "./pspScreens";
++import { FormatBadge, PspChoice, PspChoicePanel, PspInfoPage, PspMusicScreen, PspOptionsHint, PspOptionsMenu, PspPhotoViewer, PspBar, PspDownloadPage, PspTextDialog, PspVideoPlayer, TrackNumber, videoTime, Wrench } from "./pspScreens";
 +import { PspStore } from "./pspStore";
 +import { PSP_FONT_CSS } from "./pspFont";
 +import { gameOrder, inOrder, noteInstalled, ORDERS, saveOrder } from "./pspOrder";
@@ -248,8 +442,11 @@ index c51796f..61df939 100644
 +import { artworkMode, artworkThemeKey, useSquareArtwork } from "../squareArtwork";
 +import { DownloadBar } from "../downloadUi";
  import { applyPreset, currentPresetId, presetGroups } from "../presets";
- import { downloadLine, pauseDownload, removeDownload, resumeDownload, useDownloads } from "../downloads";
+-import { downloadLine, pauseDownload, removeDownload, resumeDownload, useDownloads } from "../downloads";
++import { downloadLine, gamesToUpdate, queueDownload, pauseDownload, removeDownload, resumeDownload, useDownloads } from "../downloads";
  import { fmtClock, MusicAlbum, musicPlaybackItems, musicPlayer, useMusic, usePlayer } from "../musicPlayer";
+ import { HudArt, Ps3Notifications, XmbBar, XmbBusy, XmbInfoBar, XmbMusicScreen } from "./XmbHud";
+ import {Ps3Pointers} from './Ps3Pointers';
 @@ -80,14 +94,47 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
  
  type Variant = "ps3" | "psp";
@@ -301,7 +498,7 @@ index c51796f..61df939 100644
    if(variant==="psp" && name==="music") return <svg viewBox="0 0 64 64" style={style} aria-hidden="true"><defs><linearGradient id="pspNote" x2="0" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#bfc0c1"/></linearGradient></defs><path d="M28 5 L52 10 V45 C52 57 32 62 32 51 C32 45 40 41 47 42 V17 L33 13 V48 C33 60 12 65 12 54 C12 47 21 43 28 45 Z" fill="url(#pspNote)" stroke="#efefef" strokeWidth="1"/></svg>;
    if(variant==="psp" && (name==="globe"||name==="network")) return <svg data-icon-source="authored-fallback" viewBox="0 0 64 64" style={style} aria-hidden="true"><g fill="none" stroke="#eee" strokeWidth="3"><circle cx="32" cy="32" r="25"/><ellipse cx="32" cy="32" rx="11" ry="25"/><path d="M7 32h50M12 18h40M12 46h40"/></g></svg>;
    const recreated=PS3_ICONS[name];
-@@ -158,6 +205,15 @@ interface XItem {
+@@ -158,10 +205,20 @@ interface XItem {
    visual?: XmbVisual; // theme-supplied state picture (loading…), only when the theme has one
    game?: Game;
    image?: string; // picture icon (screenshots)
@@ -317,7 +514,12 @@ index c51796f..61df939 100644
    trailer?: boolean; // Video category: plays the game's trailer
    video?: LocalVideo; // Video category: a video stored on the Deck
    children?: () => XItem[];
-@@ -174,7 +230,7 @@ interface XCat {
+   action?: () => void;
++  pic?: Game; // PSP look: a game's picture on a row that is not the game itself (a download)
+   dl?: number; // an app in Steam's download queue: its live progress is shown under the name
+   track?: { album: string; index: number }; // a music track (shows its play state live)
+ }
+@@ -174,7 +231,7 @@ interface XCat {
    start?: number;
  }
  
@@ -326,7 +528,7 @@ index c51796f..61df939 100644
  const LAYOUT = {
    ps3: {
      catY: 0.27,
-@@ -232,33 +288,70 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
+@@ -232,33 +289,72 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
  
  /** The PSP's own proportions, measured on console screenshots (480 × 272) and fitted to the
   *  screen. TV mode's safe margins shrink the stage, so they are respected automatically; its
@@ -382,10 +584,10 @@ index c51796f..61df939 100644
 +const PSP_MOVE = "200ms cubic-bezier(.21,1,.54,.95)";
 +
 +/** A game's picture in the PSP's icon shape; the theme's per-game artwork settings keep working. */
-+const PspGameIcon = memo(function PspGameIcon({ g }: { g: Game }) { // drawn once: a step of the list only moves it
++const PspGameIcon = memo(function PspGameIcon({ g, plain }: { g: Game; plain?: boolean }) { // drawn once: a step of the list only moves it
 +  const mode = artworkMode(useHome().settings), custom = useSquareArtwork(artworkThemeKey(useHome().settings), g.appid), art = usePspArt(g, true, false);
 +  if (mode !== "auto" || custom) return <GameArt g={g} kind="landscape" style={{ width: "100%", height: "100%", position: "relative" }} />;
-+  return <><SmartArt srcs={art.icon} ratio={1.8} fallback={<GameArt g={{ ...g, art: { ...g.art, landscape: [], portrait: [] } }} kind="landscape" style={{ width: "100%", height: "100%", position: "relative" }} />} /><DownloadBar appid={g.appid} /></>;
++  return <><SmartArt srcs={art.icon} ratio={1.8} fallback={<GameArt g={{ ...g, art: { ...g.art, landscape: [], portrait: [] } }} kind="landscape" style={{ width: "100%", height: "100%", position: "relative" }} />} />{!plain && <DownloadBar appid={g.appid} />}</>;
 +});
 +/** The game's background, moved sideways so that its characters are on the screen, with what lies on it; nothing before the picture is there. */
 +function PspHero({ g, ratio, children }: { g: Game; ratio: number; children: (game: Game) => ReactNode }) {
@@ -396,6 +598,8 @@ index c51796f..61df939 100644
 +    <div style={{ position: "absolute", inset: 0, ["--dht-hero-position" as any]: at }}><GameHero g={{ ...game, art: { ...game.art, hero: uniqueFirst(first.current, game.art.hero) } }} theme="psp" /></div>{children(game)}
 +  </div>;
 +}
++/** Steam's own page: openSteam() shows ThemeHub's page of that name in its place. */
++const steamPage = (route: string) => { try { Navigation.Navigate(route); } catch (e) { console.error("[DeckHomeThemes] Steam page", e); } };
 +const openArtwork = (appid: number) => { try { Navigation.Navigate(`/steamgriddb/${appid}`); } catch (e) { console.error("[DeckHomeThemes] SteamGridDB", e); } };
 +const uniqueFirst = (u: string, l: string[]) => [u, ...l.filter((x) => x !== u)];
 +
@@ -412,7 +616,7 @@ index c51796f..61df939 100644
  // ───────────── background ─────────────
  function nightFactor(d: Date) {
    // Darker late at night, brightest mid-day (the PS3 dims through the day).
-@@ -267,7 +360,7 @@ function nightFactor(d: Date) {
+@@ -267,7 +363,7 @@ function nightFactor(d: Date) {
    return 0.18 + 0.82 * day;
  }
  
@@ -421,7 +625,7 @@ index c51796f..61df939 100644
    const surface = styleOf(useSettings(), "ps3");
    const themeBackground = surface<boolean>("themeBackground");
    const themeEffects = surface<boolean>("themeEffects");
-@@ -292,9 +385,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -292,9 +388,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
    const bg =
      variant === "ps3"
        ? `radial-gradient(ellipse at 30% 35%, ${rgb(lighten(mid, 0.12))} 0%, transparent 60%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(mid)} 55%, ${rgb(bot)} 100%)`
@@ -435,7 +639,7 @@ index c51796f..61df939 100644
    ) : null;
    return (
      <div style={{ position: "absolute", inset: 0 }}>
-@@ -317,9 +412,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -317,9 +415,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
            {/* your own wallpaper is dimmed for legibility; a theme's background is shown as the console shows it */}
            {userWall && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)" }} />}
          </>
@@ -446,7 +650,7 @@ index c51796f..61df939 100644
      </div>
    );
  }
-@@ -460,38 +553,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
+@@ -460,38 +556,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
    ctx.globalCompositeOperation = "source-over";
  }
  
@@ -485,7 +689,7 @@ index c51796f..61df939 100644
  /** A .ctf's own font (its .pgf, converted to TrueType by the backend) for the XMB's text. */
  const loadedFonts = new Map<string, Promise<string | null>>();
  function useThemeFont(font: { name: string; ttf: string } | null) {
-@@ -634,7 +695,22 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
+@@ -634,7 +698,22 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
    );
  }
  
@@ -509,7 +713,7 @@ index c51796f..61df939 100644
    const bat = useBattery();
    const { W, H } = useStage();
    const date = fmtDate(now);
-@@ -644,7 +720,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -644,7 +723,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
    const clockText = `${date} ${fmtTime(now, h24)}`;
    const spanRef = useRef<HTMLSpanElement>(null);
    const [{ fit, ls }, setFitting] = useState({ fit: 1, ls: 0 });
@@ -518,7 +722,7 @@ index c51796f..61df939 100644
    useEffect(() => {
      const measure = () => {
        const el = spanRef.current;
-@@ -655,7 +731,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -655,7 +734,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        if (!w) return;
        const n = clockText.length, natural = (w - ls * n) / fit; // the width at fit 1 without spacing
        const want = CLOCK_CHAR * n * clockU * clockK;
@@ -527,7 +731,7 @@ index c51796f..61df939 100644
        if (Math.abs(next.fit - fit) > 0.015 || Math.abs(next.ls - ls) > 0.25) setFitting(next);
      };
      measure();
-@@ -664,7 +740,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -664,7 +743,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      if (ro && spanRef.current) ro.observe(spanRef.current);
      const timers = [150, 500, 1200, 3000].map((ms) => setTimeout(measure, ms)); // …and a few more looks in case the observer misses it
      return () => { ro?.disconnect(); timers.forEach(clearTimeout); };
@@ -536,7 +740,7 @@ index c51796f..61df939 100644
    if (variant === "psp") {
      // a theme can move the clock (e.g. to the bottom of the screen)
      const u = clockU;
-@@ -672,7 +748,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -672,7 +751,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      // from the centre, y up), moved by a theme's module patch (console_themes reads them as "right" and "mid"; checked on 276 real
      // shots). The layout's own x/y are not used by the console.
      const place = clock as (ThemeText & { right?: number; mid?: number }) | undefined;
@@ -545,7 +749,7 @@ index c51796f..61df939 100644
      const cy = (136 - (place?.mid ?? CLOCK_HOME.y)) * u;
      const banner = battery?.banner;
      const level = bat ? (bat.charging ? 1 : bat.level) : 1;
-@@ -681,14 +757,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -681,14 +760,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        {battery && !banner && <BatterySprite src={battery.battery} frames={battery.frames} level={bat ? (bat.charging ? 1 : bat.level) : 1} h={u} band />}
        {banner && bat && <BatteryBannerView banner={banner} u={u} W={W} level={level} charging={!!bat.charging} animate={animate} />}
        {/* the text: its right end at the place (stock 443 of 480), its line's middle at the height (stock 13 from the top) */}
@@ -563,7 +767,7 @@ index c51796f..61df939 100644
          </div>
        )}
        </>
-@@ -724,10 +800,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -724,10 +803,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
    const s = api.settings;
    const { W, H } = useStage();
    const pspSkin = usePsp();
@@ -579,7 +783,7 @@ index c51796f..61df939 100644
    const now = useClock(15000);
    const menu = useMenu();
    const p3tSkin = useP3t();
-@@ -764,15 +841,37 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -764,15 +844,79 @@ export function XmbHome({ variant }: { variant: Variant }) {
    const colorIdx = variant === "ps3" ? s.xmb.ps3Color : s.xmb.pspColor;
    // a PS3 theme can set the XMB colour (1–12 = a month's colour; 0 = by month); your own choice wins
    const themeColor = variant === "ps3" && fx.labels ? rawSkin?.look?.color ?? 0 : 0;
@@ -604,7 +808,7 @@ index c51796f..61df939 100644
 +  const orderChoice = (): PspChoice => ({ title: "Sort Games", options: ORDERS.map(([, label]) => ({ label })), value: ORDERS.findIndex(([id]) => id === order), pick: (i) => { saveOrder(ORDERS[i][0]); setOrder(ORDERS[i][0]); } });
 +  const [writing, setWriting] = useState(false), [gridRev, setGridRev] = useState(0); // the SteamGridDB key
 +  const folderItems = (games: Game[]) => () => ordered(games).map(gameItem);
- 
++
 +  const nestGames = accurate && api.lib.games.length > 0;
 +  const [storeOpen, setStoreOpen] = useState(false);
 +  const [profile, setProfile] = useState(false);
@@ -616,16 +820,60 @@ index c51796f..61df939 100644
 +  // like the console, the games are inside the Memory Stick, and so are the folders (Steam's collections), before them
 +  const colItems = (): XItem[] => !s.xmb.collectionFolders ? [] : api.lib.collections.filter((c) => !nestGames || !hidden.includes(c.id)).map((c) => ({ key: `col-${c.id}`, label: c.name, icon: "folder", p3t: "icon_savedata", ...(nestGames ? { slot: true, inFolder: c.games[0]?.art.landscape[0] ?? "", sub: `${c.games.length} game${c.games.length === 1 ? "" : "s"}` } : { sub: `${c.games.length} items` }), children: folderItems(c.games) }));
 +  const msItems = () => [...colItems(), ...ordered(api.lib.games).map(gameItem)];
++  // Every game of the library, a folder for each way to look at it and for each collection. (Only the rows on the screen are drawn.)
++  const [finding, setFinding] = useState(false);
++  const libraryItems = (): XItem[] => {
++    const all = api.lib.all, of = (key: string, label: string, games: Game[]): XItem => ({ key: `lib-${key}`, label, icon: "folder", p3t: "icon_savedata", inFolder: games[0]?.art.landscape[0] ?? "", sub: `${games.length} game${games.length === 1 ? "" : "s"}`, children: () => inFolderOrder(`lib-${key}`, games).map(gameItem) });
++    const some = (key: string, label: string, games: Game[]) => (games.length ? [of(key, label, games)] : []);
++    return [of("all", "All Games", all), ...some("in", "Installed", all.filter((g) => g.installed)), ...some("un", "Not Installed", all.filter((g) => !g.installed)), ...some("own", "Non-Steam Games", all.filter((g) => g.shortcut)),
++      { key: "lib-find", label: "Search", icon: "search", p3t: "icon_inet_search", sub: "Finds a game by its name", action: () => setFinding(true) },
++      ...api.lib.collections.map((c) => of(`col-${c.id}`, c.name, c.games))];
++  };
++  // no installation date to go by: those are listed by name
++  const inFolderOrder = (key: string | undefined, games: Game[]) => (key === "lib-un" && order === "installed" ? inOrder(games, "name", null) : ordered(games));
+ 
++  // Steam's downloads: the running one, the queue, then games with an update that is not queued; ✕ opens the console's download page
++  const [download, setDownload] = useState<{ appid: number; name: string } | null>(null);
++  const appName = (id: number): string => api.lib.byId.get(id)?.name ?? (() => { try { return (globalThis as any).appStore?.GetAppOverviewByAppID?.(id)?.display_name; } catch { return ""; } })() ?? `App ${id}`;
++  const behind = useMemo(() => (variant === "psp" ? gamesToUpdate(api.lib.byId.values(), downloads) : []), [variant, api.lib, downloads]);
++  const behindRef = useRef(behind);
++  behindRef.current = behind;
++  const toUpdate = () => [...downloadsRef.current.items.filter((d) => d.update).map((d) => d.appid), ...behindRef.current];
++  const updateAll = () => toUpdate().forEach((id, i) => (i || downloadsRef.current.running ? queueDownload(id) : resumeDownload(id)));
++  const downloadMenu = (id: number) => {
++    const now = downloadsRef.current.byApp.get(id), queued = now && !now.update && !now.completed;
++    menu.open([
++      ...(now?.completed ? [] : [now?.active && !now.paused ? { label: "Pause", action: () => pauseDownload(id) } : { label: "Download now", action: () => resumeDownload(id) }]),
++      ...(queued ? [{ label: "Remove from queue", action: () => removeDownload(id) }] : []),
++      ...(toUpdate().length > 1 ? [{ label: "Update All", action: updateAll }] : []),
++      { label: "Steam Downloads", action: () => steamPage("/downloads") },
++    ], appName(id));
++  };
++  const downloadItems = (): XItem[] => {
++    const ids = [...downloadsRef.current.items.map((d) => d.appid), ...behindRef.current];
++    return [
++      ...ids.map((id): XItem => {
++        const g = api.lib.byId.get(id);
++        return { key: `dl${id}`, label: appName(id), icon: "download", p3t: "icon_download", ...(stockLook ? { pic: g } : { image: g?.art.landscape[0] }), sub: "Update available", dl: id, action: () => (stockLook ? setDownload({ appid: id, name: appName(id) }) : downloadMenu(id)) };
++      }),
++      ...(ids.length ? [] : [{ key: "dl-none", label: "No downloads", icon: "download" as IconName, p3t: "icon_download", sub: "Every game is up to date" }]),
++      ...(toUpdate().length > 1 ? [{ key: "dl-all", label: "Update All", icon: "download" as IconName, p3t: "icon_download", sub: `${toUpdate().length} updates`, action: () => { updateAll(); setInfoMsg("The updates were added to the queue"); } }] : []),
++      { key: "dl-steam", label: "Steam Downloads", icon: "steam", p3t: "icon_download", sub: "Steam's own download page", action: () => steamPage("/downloads") },
++    ];
++  };
++  const [infoMsg, setInfoMsg] = useState("");
    const cats: XCat[] = useMemo(() => {
      const themeItems = (): XItem[] => presetGroups().map(group=>({key:group.name,label:group.name,icon:"folder",children:()=>group.presets.map(p=>({key:p.id,label:p.label,icon:"palette",sub:p.id===currentPresetId()?"Current preset":undefined,action:()=>applyPreset(p)}))}));
      const colorItems = (): XItem[] => [
-@@ -782,11 +881,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -781,12 +925,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
+     ];
      const setColor = (i: number) => updateSettings((p) => ({ xmb: { ...p.xmb, [variant === "ps3" ? "ps3Color" : "pspColor"]: i } }));
      const games: XItem[] = [];
-     games.push({ key: "lib", p3t: "icon_gamedata", label: "Library", icon: "library", sub: "All games and collections", action: () => openSteam("library") });
+-    games.push({ key: "lib", p3t: "icon_gamedata", label: "Library", icon: "library", sub: "All games and collections", action: () => openSteam("library") });
 -    if (s.xmb.collectionFolders) {
 -      for (const c of api.lib.collections) games.push({ key: `col-${c.id}`, label: c.name, icon: "folder", p3t: "icon_savedata", sub: `${c.games.length} items`, children: folderItems(c.games) });
 -    }
++    games.push({ key: "lib", p3t: "icon_gamedata", label: "Library", icon: "library", sub: "All games and collections", ...(stockLook ? { children: libraryItems } : { action: () => openSteam("library") }) });
 +    if (!nestGames) games.push(...colItems());
      const firstGame = games.length;
 -    api.lib.games.forEach((g) => games.push(gameItem(g)));
@@ -635,10 +883,34 @@ index c51796f..61df939 100644
      const settingsCat: XCat = {
        key: "settings",
        label: "Settings",
-@@ -803,6 +902,41 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -803,30 +947,41 @@ export function XmbHome({ variant }: { variant: Variant }) {
          { key: "steam", p3t: "icon_system_setting", label: "System Settings", icon: "steam", sub: "Steam settings", action: () => openSteam("settings") },
        ],
      };
+-    // Steam's download queue as a list, each with its progress bar (the Steam page stays one entry away)
+-    const downloadItems = (): XItem[] => [
+-      ...downloadsRef.current.items.map((d): XItem => {
+-        const g = api.lib.byId.get(d.appid);
+-        return {
+-          key: `dl${d.appid}`,
+-          label: g?.name ?? `App ${d.appid}`,
+-          icon: "download",
+-          p3t: "icon_download",
+-          image: g?.art.landscape[0],
+-          dl: d.appid,
+-          action: () => {
+-            const now = downloadsRef.current.byApp.get(d.appid);
+-            menu.open([
+-              now?.paused || !now?.active ? { label: "Download now", action: () => resumeDownload(d.appid) } : { label: "Pause", action: () => pauseDownload(d.appid) },
+-              { label: "Remove from queue", action: () => removeDownload(d.appid) },
+-              { label: "Steam Downloads", action: () => openSteam("downloads") },
+-            ], g?.name);
+-          },
+-        };
+-      }),
+-      ...(downloadsRef.current.items.length ? [] : [{ key: "dl-none", label: "No downloads", icon: "download" as IconName, p3t: "icon_download", sub: "Games and updates Steam is downloading show up here" }]),
+-      { key: "dl-steam", label: "Steam Downloads", icon: "steam", p3t: "icon_download", sub: "Steam's own download page", action: () => openSteam("downloads") },
+-    ];
 +    if (stockLook) {
 +      const onOff = (get: () => boolean, set: (v: boolean) => void) => ({ value: () => (get() ? "On" : "Off"), choice: (): PspChoice => ({ options: [{ label: "Off" }, { label: "On" }], value: get() ? 1 : 0, pick: (i) => set(i === 1) }) });
 +      const swatch = (p: PspPalette) => `linear-gradient(135deg, ${rgb(p.grid[0])}, ${rgb(p.grid[4])} 50%, ${rgb(p.grid[8])})`;
@@ -667,17 +939,17 @@ index c51796f..61df939 100644
 +          { key: "tsound", label: "Trailer Sound", icon, set: true, help: "Plays the sound of the trailers in game icons.", ...onOff(() => S().trailers.sound, (v) => updateSettings((p) => ({ trailers: { ...p.trailers, sound: v } }))) },
 +        ] },
 +        { key: "set-system", p3t: "icon_system_setting", label: "System Settings", icon: "steam", children: () => [
-+          { key: "steam", label: "Steam Settings", icon, set: true, help: "Opens the settings of SteamOS and Steam.", action: () => openSteam("settings") },
++          { key: "steam", label: "Steam Settings", icon, set: true, help: "Opens the settings of SteamOS and Steam.", action: () => steamPage("/settings") },
 +          // only where the theme can take the button (installed as a ThemeHub native theme)
 +          ...((globalThis as any).__pspXmbShell ? [{ key: "psbutton", label: "PS Button", icon, set: true, help: "Sets what the Steam button shows while a game runs.", value: () => ((globalThis as any).__pspXmbShell?.button === "steam" ? "Steam Menu" : "Quit Game"), choice: (): PspChoice => ({ options: [{ label: "Quit Game" }, { label: "Steam Menu" }], value: (globalThis as any).__pspXmbShell?.button === "steam" ? 1 : 0, pick: (i) => (globalThis as any).__pspXmbShell?.setButton(i ? "steam" : "quit") }) }] : []),
 +          { key: "sysinfo", label: "System Information", icon, set: true, action: () => setInfoPage({ rows: [["Nickname", api.user], ["Games", String(api.lib.games.length)], ["Installed", String(api.lib.games.filter((g) => g.installed).length)], ["Images", shots ? String(shots.length) : "-"], ["Videos", vids ? String(vids.length) : "-"], ["Albums", music ? String(music.length) : "-"], ["Date", new Date().toLocaleDateString()]] }) },
 +        ] },
 +      ];
 +    }
-     // Steam's download queue as a list, each with its progress bar (the Steam page stays one entry away)
-     const downloadItems = (): XItem[] => [
-       ...downloadsRef.current.items.map((d): XItem => {
-@@ -856,6 +990,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+     const network: XCat = {
+       key: "network",
+       label: "Network",
+@@ -856,6 +1011,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
          });
        }
      }
@@ -697,7 +969,7 @@ index c51796f..61df939 100644
      const photo: XCat = { key: "photo", label: "Photo", icon: "photo", p3t: "icon_photo", items: photoItems };
      // Video: videos stored on the Deck (Steam recordings, files); store trailers optional
      const videoItems: XItem[] = [];
-@@ -887,6 +1034,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -887,6 +1055,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
        }
        if (!vids.length) videoItems.push({ key: "vnone", label: "No videos", icon: "video", p3t: "icon_video", visual: "unknown", sub: "Steam game recordings and videos in Videos, Downloads or on an SD card show up here" });
      }
@@ -709,7 +981,7 @@ index c51796f..61df939 100644
      const video: XCat = { key: "video", label: "Video", icon: "video", p3t: "icon_video", items: videoItems };
      // PSP: Extras only exists when the theme has an Extras ("+") icon, like on firmware that shows it
      // …and only when that icon belongs to the theme's category row: a one-bar theme whose bar has no "+" (Large Original Midnight
-@@ -922,11 +1074,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -922,11 +1095,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
        if (!music.length) musicItems.push({ key: "m-none", label: "No music", icon: "music", p3t: "icon_music", visual: "unknown", sub: "Steam soundtracks and music in Music or on an SD card show up here" });
      }
      musicItems.push({ key: "player", label: "Music Player", icon: "music", p3t: "icon_music", sub: "Albums, queue, shuffle and repeat", action: () => openDestination({ place: "music" }) });
@@ -731,7 +1003,7 @@ index c51796f..61df939 100644
      if (variant === "psp") {
        // Extras (the "+" category of later PSP firmware): Steam's tools, non-Steam shortcuts and apps
        const shortcuts = api.lib.games.filter((g) => g.shortcut);
-@@ -959,15 +1119,40 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -959,15 +1140,42 @@ export function XmbHome({ variant }: { variant: Variant }) {
      };
      const friends: XCat = { key: "friends", label: "Friends", icon: "friends", p3t: "icon_friend", items: [{ key: "chat", p3t: "icon_chatroom", label: "Friends & Chat", icon: "friends", action: () => openSteam("friends") }] };
      return [users, settingsCat, photo, music_, video, tv, game, network, psn, friends];
@@ -754,19 +1026,21 @@ index c51796f..61df939 100644
 +    if (drawnFolders.current === shownFolders) return;
 +    drawnFolders.current = shownFolders;
 +    setStack((st) => {
-+      if (st[0]?.key !== "ms") return st;
-+      const next = msItems(), at = next.findIndex((x) => x.key === st[0].items[st[0].sel]?.key);
-+      const sorted = st.slice(1).map((l) => { // an open folder follows the chosen order
-+        if (!l.items.length || !l.items.every((x) => x.game)) return l;
-+        const list = ordered(l.items.map((x) => x.game!)).map(gameItem);
-+        return { ...l, items: list, sel: Math.max(0, list.findIndex((x) => x.key === l.items[l.sel]?.key)) };
-+      });
-+      return [{ ...st[0], items: next, sel: at < 0 ? clamp(st[0].sel, 0, Math.max(0, next.length - 1)) : at }, ...sorted];
++      const same = (l: (typeof st)[number], list: XItem[]) => { const at = list.findIndex((x) => x.key === l.items[l.sel]?.key); return { ...l, items: list, sel: at < 0 ? clamp(l.sel, 0, Math.max(0, list.length - 1)) : at }; };
++      return st.map((l, i) => (!i && l.key === "ms" ? same(l, msItems()) : l.items.length && l.items.every((x) => x.game) ? same(l, inFolderOrder(l.key, l.items.map((x) => x.game!)).map(gameItem)) : l));
 +    });
 +  }, [shownFolders]);
 +
++  // downloads come, move up and go while their list is open; the same one stays selected
++  const queueNow = [...downloads.items.map((d) => `${d.appid}${d.update ? "u" : ""}`), "+", ...behind].join(), drawnQueue = useRef(queueNow);
++  useLayoutEffect(() => {
++    if (drawnQueue.current === queueNow) return;
++    drawnQueue.current = queueNow;
++    setStack((st) => st.map((l) => { if (l.key !== "dl") return l; const list = downloadItems(), at = list.findIndex((x) => x.key === l.items[l.sel]?.key); return { ...l, items: list, sel: at < 0 ? clamp(l.sel, 0, list.length - 1) : at }; }));
++  }, [queueNow]);
++
 +  const openList = stockLook ? stack[stack.length - 1]?.key : undefined;
-+  useEffect(() => { if (openList) wantAll(stack[stack.length - 1].items.flatMap((x) => x.game ?? [])); }, [openList]);
++  useEffect(() => { if (openList) { const games = stack[stack.length - 1].items.flatMap((x) => x.game ?? []); wantAll(openList === "ms" ? games : games.slice(0, 120)); } }, [openList]); // (a whole library: the rest when one gets there)
  
    const cat = cats[clamp(catIdx, 0, cats.length - 1)];
    const inFolder = stack.length > 0;
@@ -774,7 +1048,7 @@ index c51796f..61df939 100644
    const items = inFolder ? stack[stack.length - 1].items : cat.items;
    const selRaw = inFolder ? stack[stack.length - 1].sel : sels[cat.key] ?? cat.start ?? 0;
    const sel = clamp(selRaw, 0, Math.max(0, items.length - 1));
-@@ -984,19 +1169,38 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -984,27 +1192,45 @@ export function XmbHome({ variant }: { variant: Variant }) {
    useEffect(() => {
      setPreviewKey("");
      setBackdrop(null);
@@ -814,9 +1088,18 @@ index c51796f..61df939 100644
 +  const nameless = pictures && !!cur?.game && (!!customBackground || !hero.none);
 +
    // PSP: the info bar drops down when a download starts or finishes
-   const [infoMsg, setInfoMsg] = useState("");
+-  const [infoMsg, setInfoMsg] = useState("");
    const seenDl = useRef<Map<number, { active: boolean; completed: boolean }> | null>(null);
-@@ -1023,14 +1227,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+   useEffect(() => {
+     const before = seenDl.current;
+     seenDl.current = new Map(downloads.items.map((d) => [d.appid, { active: d.active, completed: d.completed }]));
+     if (!before) return;
+-    const name = (id: number) => api.lib.byId.get(id)?.name ?? `App ${id}`;
++    const name = appName;
+     const done = downloads.items.find((d) => d.completed && before.get(d.appid) && !before.get(d.appid)!.completed);
+     const started = downloads.items.find((d) => d.active && !d.completed && !before.get(d.appid)?.active);
+     const msg = done ? `Download complete: ${name(done.appid)}` : started ? `Downloading: ${name(started.appid)}` : "";
+@@ -1023,14 +1249,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
  
    // the Game, Music and Photo areas have their own confirm / cancel sounds on a PSP
    const area = cat.key === "game" ? "game" : cat.key === "music" ? "music" : cat.key === "photo" ? "photo" : null;
@@ -837,7 +1120,7 @@ index c51796f..61df939 100644
      } else if (it.game && it.trailer) {
        api.playTrailer(it.game);
      } else if (it.game) {
-@@ -1044,6 +1253,49 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1044,6 +1275,49 @@ export function XmbHome({ variant }: { variant: Variant }) {
      }
    };
  
@@ -887,8 +1170,11 @@ index c51796f..61df939 100644
    const options = () => {
      const extra: MenuItem[] = [
        { label: "Presets", sub: () => themeMenu(s.theme, api.switchTheme, THEMES) },
-@@ -1058,23 +1310,36 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1056,25 +1330,39 @@ export function XmbHome({ variant }: { variant: Variant }) {
+       menu.open([...musicPlaybackItems(), ...(playing ? [{ label: "Stop", action: () => musicPlayer.stop() }] : []), ...extra], "Music");
+       return;
      }
++    if (stockLook && cur?.dl != null) return downloadMenu(cur.dl);
      if (cur?.game) {
        const g = cur.game;
 -      menu.open([{ label: g.installed ? "Start" : "Install", action: () => api.launch(g) }, { label: "Watch Trailer", action: () => api.playTrailer(g) }, gameBackgroundPicker.item(g), { label: "Information", action: () => api.details(g) }, { label: "Game Options", action: () => api.nativeMenu(g) }, ...extra], g.name);
@@ -932,7 +1218,7 @@ index c51796f..61df939 100644
          return true;
        }
        case "l1":
-@@ -1098,7 +1363,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1098,7 +1386,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
          const next = clamp(catIdx + (p.btn === "left" ? -1 : 1), 0, cats.length - 1);
          if (next !== catIdx) {
            setCatIdx(next);
@@ -941,7 +1227,7 @@ index c51796f..61df939 100644
          }
          return true;
        }
-@@ -1139,7 +1404,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1139,7 +1427,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // …and the item list hangs from the layout's category container, not from the bar: the selected row sits at the container's
    // place (Blackstorm, Midnight Black: the middle of the screen; Persona 3: turned with the bar, just above its left end),
    // the rows above and below it in a column through that place, and the bar is drawn over the rows that run under it
@@ -950,7 +1236,7 @@ index c51796f..61df939 100644
    const hang = bar && bar.ix != null && bar.iy != null ? { x: W / 2 + bar.ix * nat, y: bar.tilt ? H - (136 + bar.iy) * nat : H / 2 - bar.iy * nat } : null;
    const itemX = hang ? hang.x : L.catX; // column centre
    // The "large" XMB family (Large Original, Midnight Black, Blue Neon, Large Black/White, Organ; console_themes sets catBar.big): the
-@@ -1160,12 +1425,24 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1160,12 +1448,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = pngDim(skinIcon(it.p3t));
      return d ? [d[0] * itemK, d[1] * itemK] : null;
    };
@@ -958,7 +1244,8 @@ index c51796f..61df939 100644
 +  const native = accurate && !bar && !words;
 +  const thumbs = !!(items[0]?.game || items[0]?.slot || (!stockLook && (items[0]?.video || items[0]?.image)));
 +  // An opened folder slides the first level to the left and takes its place; pictures are wider and push it almost off the screen.
-+  const photoList = stockLook && !thumbs && (cat.key === "photo" || cat.key === "video");
++  const dlList = stockLook && !thumbs && items.some((it) => it.pic); // downloads: pictures, and the names stay beside them
++  const photoList = stockLook && !thumbs && (cat.key === "photo" || cat.key === "video" || dlList);
 +  const plainList = stockLook && !thumbs && !photoList; // tracks, albums, colours…: names (and artists) stay readable
 +  const setList = plainList && items.some((it) => it.set); // single settings: a wrench, the name, the value
 +  const deep = stack.length > 1;
@@ -977,12 +1264,12 @@ index c51796f..61df939 100644
    const selDrop = () => Math.max(L.selGapBelow, catLabelBottom + L.labelGap + (items[sel] ? cell(items[sel], true)[1] : L.iconSel[1]) / 2);
    const below = (i: number) =>
      (hang ? hang.y : catY + selDrop()) +
-@@ -1173,12 +1450,28 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1173,12 +1474,28 @@ export function XmbHome({ variant }: { variant: Variant }) {
        : lay.pitch // PSP-accurate: even rows, like the console (a selected game icon pushes them a little further)
          ? (items[sel]?.game ? L.iconSel[1] / 2 - L.icon[1] / 2 : 0) + (i - sel) * lay.pitch
          : L.iconSel[1] / 2 - L.icon[1] / 2 + 18 + (i - sel) * L.gap);
 -  const cell = (it: XItem, selected: boolean): number[] => bigDim(it) ?? (lay.box && !it.game ? [lay.box, lay.box] : selected ? L.iconSel : L.icon);
-+  const cell = (it: XItem, selected: boolean): number[] => stockLook && it.photo ? [72 * nat, 40.5 * nat] : stockLook && it.video ? [72 * nat, 45 * nat] : stockLook && it.image && !it.video && !it.game ? [36 * nat, 36 * nat] : bigDim(it) ?? (lay.box && !it.game && !it.slot ? [lay.box, lay.box] : selected ? L.iconSel : L.icon);
++  const cell = (it: XItem, selected: boolean): number[] => stockLook && (it.photo || it.pic) ? [72 * nat, 40.5 * nat] : stockLook && it.video ? [72 * nat, 45 * nat] : stockLook && it.image && !it.video && !it.game ? [36 * nat, 36 * nat] : bigDim(it) ?? (lay.box && !it.game && !it.slot ? [lay.box, lay.box] : selected ? L.iconSel : L.icon);
    // large family: the selected picture is centred on the container's place, the rows around it follow in an even column
    const bigPitch = 78 * itemK;
 -  const yOf = (i: number) => (big && hang ? (i === sel ? hang.y : i < sel ? hang.y - (sel - i) * bigPitch : hang.y + 22 * itemK + (i - sel) * bigPitch) : i < sel ? above(i) : below(i));
@@ -1010,7 +1297,18 @@ index c51796f..61df939 100644
  
    // live state under a row: a download's progress, the playing track's time
    const dlOf = (it: XItem) => {
-@@ -1215,40 +1508,142 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1190,8 +1507,8 @@ export function XmbHome({ variant }: { variant: Variant }) {
+     const d = dlOf(it);
+     if (d) return downloadLine(d);
+     if (it.key === "dl") {
+-      const n = downloads.items.filter((x) => !x.completed).length;
+-      return n ? `${n} in the queue${downloads.running ? " · downloading" : ""}` : "Nothing is downloading";
++      const n = downloads.items.filter((x) => !x.completed && !x.update && !x.scheduled).length, u = downloads.items.filter((x) => x.update || x.scheduled).length + behind.length;
++      return [n ? `${n} in the queue${downloads.running ? " · downloading" : ""}` : "", u ? `${u} update${u === 1 ? "" : "s"} available` : ""].filter(Boolean).join(" · ") || "Nothing is downloading";
+     }
+     if (it.track && player.album?.id === it.track.album && player.index === it.track.index)
+       return player.error || `${player.playing ? "▶" : "❚❚"} ${fmtClock(player.time)}${player.duration ? " / " + fmtClock(player.duration) : ""}${player.shuffle ? "  ⤨" : ""}${player.repeat === "all" ? "  ↻" : player.repeat === "one" ? "  ↻1" : ""}${player.crossfade ? `  ⇌${player.crossfade}s` : ""}`;
+@@ -1215,40 +1532,147 @@ export function XmbHome({ variant }: { variant: Variant }) {
        </div>
      );
    };
@@ -1064,6 +1362,10 @@ index c51796f..61df939 100644
 +          <svg viewBox="0 0 36 28" width={36 * fk} height={28 * fk} style={{ position: "absolute" }}><path d="M3 1h9l3 4h18q2 0 2 2v18q0 2-2 2H3q-2 0-2-2V3q0-2 2-2z" fill="#e6dedd" /></svg>
 +          {it.inFolder && <img src={it.inFolder} alt="" loading="lazy" decoding="async" style={{ position: "absolute", left: iw / 2 - 13 * fk, top: ih / 2 - 7 * fk, width: 26 * fk, height: 17 * fk, objectFit: "cover" }} />}
 +        </div>
++      );
++    if (stockLook && it.pic)
++      return (
++        <div className="dht-xmb-dl-pic" style={{ position: "relative", width: iw, height: ih, boxShadow: "0 3px 8px rgba(0,0,0,0.4)", overflow: "hidden", background: "rgba(0,0,0,0.25)" }}><PspGameIcon g={it.pic} plain /></div>
 +      );
 +    if (stockLook && it.photo && it.image)
 +      return (
@@ -1130,7 +1432,7 @@ index c51796f..61df939 100644
 +
 +  /** The console's row text: the name on the focus line, the details under it; the line runs to the edge of the screen. */
 +  const nativeLabel = (it: XItem, selected: boolean, iw: number, ih: number) => {
-+    const u = nat, sub = (selected || (nest && plainList)) && !(stockLook && it.game && !dlOf(it)) ? liveSub(it) : undefined, d = dlOf(it), line = selected && (!!sub || !!it.help || (!!it.value && !!it.set) || (!!nest && !stockLook)) && !choice;
++    const u = nat, sub = (selected || (nest && (plainList || dlList))) && !(stockLook && it.game && !dlOf(it)) ? liveSub(it) : undefined, d = dlOf(it), line = selected && (!!sub || !!it.help || (!!it.value && !!it.set) || (!!nest && !stockLook)) && !choice;
 +    // the Settings column stands a little further right on the console, clear of its wide icons
 +    const left = it.slot ? (selected ? 43 : 27) * u : nest && stockLook && !it.game ? (photoList ? 43 : setList ? 22 : 35) * u : iw / 2 + (cat.key === "settings" && !nest ? 18 * u : L.textGap);
 +    const room = W - (colX + left);
@@ -1140,7 +1442,7 @@ index c51796f..61df939 100644
 +    const three = !!it.game && !stockLook, lineY = !sub ? 10 : three ? -5.5 : 0;
 +    const pic = vis("focusLine");
 +    // the names around the selected row show while you scroll and then fade; a folder of plain rows keeps them, dimmed
-+    const near = (nest && !thumbs && !photoList) || nearRows || (stockLook && it.slot) ? 1 : 0; // folders among the games keep their names
++    const near = (nest && !thumbs && (!photoList || dlList)) || nearRows || (stockLook && it.slot) ? 1 : 0; // folders among the games keep their names
 +    void ih;
 +    return (
 +      <div className="dht-xmb-label" style={{ position: "absolute", left: "50%", top: "50%", transform: `translateX(${left}px)`, width: room, height: 0, pointerEvents: "auto", opacity: selected ? 1 : choice ? 0 : (near * fx.textLevel) / 100, transition: move ? `transform ${move}, opacity ${selected || near ? move : "350ms ease-out"}` : undefined, visibility: !it.game || (showTitle(s, variant, selected) && !(stockLook && (!selected || nameless))) ? "visible" : "hidden" }}>
@@ -1152,16 +1454,17 @@ index c51796f..61df939 100644
 +        {selected && it.format && <FormatBadge text={it.format} sound={it.num !== undefined} u={u} color={rgb(palette.grid[1])} style={{ position: "absolute", right: 6 * u, top: 2.5 * u }} />}
 +        <span className="dht-xmb-title" style={{ ...face, ...at(!sub ? 0 : three ? -14 : -9.5), fontSize: `calc(${selected ? L.fontSel : L.font}px * var(--dht-xmb-text-scale, 1))`, textShadow: "var(--dht-xmb-text-shadow, 0 1px 2px rgba(0,0,0,0.5))", boxShadow: "none", filter: "none", background: "transparent" }}>{it.label}</span>
 +        {sub && <span style={{ ...face, ...at(three ? 3.5 : 10.5), fontSize: L.subFont, textShadow: "var(--dht-xmb-text-shadow, 0 1px 2px rgba(0,0,0,0.5))" }}>{sub}</span>}
-+        <div style={{ position: "absolute", left: 0, top: (!sub ? 12 : three ? 11 : 17) * u, display: "flex", flexDirection: "column", gap: L.lineGap }}>
++        <div style={{ position: "absolute", left: 0, top: (!sub ? 12 : three ? 11 : stockLook ? 20 : 17) * u, display: "flex", flexDirection: "column", gap: L.lineGap }}>
 +          {/* a download's bar sits under its name, selected or not (the PSP's Video download bar) */}
-+          {d && !d.completed && <XmbBar value={d.progress} w={Math.min(room - 24 * u, 115 * u)} h={Math.max(4, 3 * u)} base={art?.dlBase ?? art?.progressBase} fill={art?.dlBar ?? art?.progressBar} style={{ opacity: d.paused ? 0.6 : 1 }} />}
++{d && !d.completed && (stockLook ? (d.progress > 0 || d.active) && <PspBar value={d.progress} w={Math.min(room - 24 * u, 190 * u)} h={Math.max(5, 5 * u)} u={u} dim={!d.active || d.paused} />
++            : <XmbBar value={d.progress} w={Math.min(room - 24 * u, 115 * u)} h={Math.max(4, 3 * u)} base={art?.dlBase ?? art?.progressBase} fill={art?.dlBar ?? art?.progressBar} style={{ opacity: d.paused ? 0.6 : 1 }} />)}
 +          {selected && it.game && !stockLook && <span style={{ ...face, fontSize: L.subFont * 0.85, opacity: 0.75 }}>Last played: {fmtLastPlayed(it.game.lastPlayed)}</span>}
 +          {selected && it.game && <Badges g={it.game} size={L.subFont * 0.8} style={{ marginTop: 4 }} />}
 +        </div>
        </div>
      );
    };
-@@ -1262,102 +1657,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1262,102 +1686,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // bigger words push the categories apart instead of running into each other
    const catGap = wordAspect > 1 ? Math.max(L.catGap, wordH * wordAspect * 1.08) : L.catGap;
  
@@ -1268,7 +1571,7 @@ index c51796f..61df939 100644
            // a turned bar (Persona 3): the rows below the selected one run down the left edge, under the bar's blue band and out past its
            // lower edge, where the console shows nothing (real shot: only the selected row's name, on the orange band)
            if (bar?.tilt && i > sel) return null;
-@@ -1389,7 +1697,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1389,7 +1726,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  style={{ position: "absolute", left: hang.x - iw / 2, top: y - ih / 2, width: iw, height: ih }}>
                  {pic && nm
                    ? <img src={pic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: iw, height: ih, clipPath: cut, WebkitClipPath: cut } as CSSProperties} />
@@ -1277,7 +1580,7 @@ index c51796f..61df939 100644
                  {nm?.fill && nm.x0 != null && nm.x1 != null && <div style={{ position: "absolute", left: nm.x0 * k, top: nm.top * k, width: (nm.x1 - nm.x0) * k, height: (nm.bottom - nm.top) * k, background: nm.fill }} />}
                  <div className="dht-xmb-label" style={{ position: "absolute", left: nm?.fill && nm.x0 != null && nm.x1 != null ? nm.x0 * k : "50%", width: nm?.fill && nm.x0 != null && nm.x1 != null ? (nm.x1 - nm.x0) * k : undefined, top: band.top, transform: nm?.fill ? undefined : "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
                    <span className="dht-xmb-title" style={{ fontFamily: tile ? "inherit" : "var(--dht-xmb-font, inherit)", color: ink ?? "var(--dht-xmb-text, #fff)", textShadow: ink ? undefined : "0 1px 2px rgba(0,0,0,0.65)", whiteSpace: "nowrap", overflow: tile ? "hidden" : undefined, textOverflow: tile ? "ellipsis" : undefined, maxWidth: tile ? "100%" : W * 0.7, fontSize: `calc(${fs}px * var(--dht-xmb-text-scale, 1))`, lineHeight: `${Math.max(band.bottom - band.top, fs)}px`, textTransform: tile ? "uppercase" : undefined, letterSpacing: tile ? "0.08em" : undefined }}>{it.label}</span>
-@@ -1407,18 +1715,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1407,18 +1744,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
                onClick={()=>{setSel(i);activate(it);}}
                style={{
                  position: "absolute",
@@ -1301,7 +1604,7 @@ index c51796f..61df939 100644
                {/* the theme's focus line under the selected row */}
                {selected && vis("focusLine") && <img src={vis("focusLine")} alt="" className="dht-xmb-focusline" style={{ position: "absolute", left: 0, top: ih + L.lineGap * 2, width: Math.min(W - (itemX - iw / 2) - 24, iw + L.textGap + 337 * (lay.box ? lay.box / 48 : 1)), height: Math.max(2, 4 * (lay.box ? lay.box / 48 : 1)), pointerEvents: "none" }} />}
                <div className="dht-xmb-label" style={{ opacity: variant === "psp" && !selected ? fx.textLevel / 100 : 1, boxShadow:"none",filter:"none",background:"transparent",display: "flex", flexDirection: "column", gap: L.lineGap, visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
-@@ -1431,10 +1740,137 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1431,10 +1769,137 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  {selected && it.game && <span style={{ ...label, fontSize: L.subFont - 2, opacity: 0.65 }}>Last played: {fmtLastPlayed(it.game.lastPlayed)}</span>}
                  {selected && it.game && <Badges g={it.game} size={L.subFont - 4} style={{ marginTop: 4 }} />}
                </div>
@@ -1440,7 +1743,7 @@ index c51796f..61df939 100644
          {items.length === 0 && (
            <div style={{ position: "absolute", left: itemX - 40, top: catY + L.selGapBelow - 14, color: "#fff", opacity: 0.7, fontSize: L.font }}>{localText("noItems")}</div>
          )}
-@@ -1443,8 +1879,22 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1443,8 +1908,30 @@ export function XmbHome({ variant }: { variant: Variant }) {
          {variant === "psp" && <XmbInfoBar W={W} H={H} message={infoMsg} art={art} text={fx.labels ? rawSkin?.text?.info : undefined} />}
          {variant === "ps3" && <Ps3Notifications W={W} message={infoMsg} art={skin?.visuals?.notice} />}
          {downloads.running && <XmbBusy W={W} H={H} art={art} />}
@@ -1457,6 +1760,14 @@ index c51796f..61df939 100644
 +          setGrid(true);
 +          return undefined;
 +        }} />}
++        {finding && <PspTextDialog title="Enter the name of a game." help="A part of the name is enough." ok="Search" value="" u={nat} W={W} H={H} onClose={() => setFinding(false)} save={async (v) => {
++          const plain = (x: string) => x.normalize("NFKD").replace(/[\u0300-\u036f™®©]/g, "").toLowerCase(), words = plain(v).split(/\s+/).filter(Boolean);
++          const found = words.length ? inOrder(api.lib.all.filter((g) => { const n = plain(g.name); return words.every((w) => n.includes(w)); }), "name", null) : [];
++          if (!found.length) return words.length ? "No game has this name." : "Enter a part of the name.";
++          setStack((st) => [...st, { key: "lib-found", label: v.trim(), items: found.map(gameItem), sel: 0 }]);
++          return undefined;
++        }} />}
++        {download && <PspDownloadPage {...download} u={nat} H={H} onClose={() => setDownload(null)} />}
 +        {choice && <PspChoicePanel {...choice} tint={glassTint} u={nat} H={H} onClose={() => setChoice(null)} />}
 +        {infoPage && <PspInfoPage {...infoPage} u={nat} H={H} onClose={() => setInfoPage(null)} />}
 +        {playing && <PspVideoPlayer {...playing} nameOf={(v) => (v.kind === "file" ? v.name : (v.appid && api.lib.byId.get(v.appid)?.name) || "Steam")} W={W} H={H} u={nat} onClose={(i) => { setSel(clamp(sel + i - playing.index, 0, items.length - 1)); setPlaying(null); }} />}
@@ -2149,10 +2460,10 @@ index 0000000..9580638
 +}
 diff --git a/src/themes/pspScreens.tsx b/src/themes/pspScreens.tsx
 new file mode 100644
-index 0000000..e213504
+index 0000000..fd92cc0
 --- /dev/null
 +++ b/src/themes/pspScreens.tsx
-@@ -0,0 +1,490 @@
+@@ -0,0 +1,529 @@
 +// The PSP's own full-screen pages, drawn after firmware 6.61 (photo viewer, music player, their control panels) in the console's
 +// 480 × 272 units. No firmware pictures: every symbol here is drawn as a path.
 +import { opensKeyboardOnTap, showSteamKeyboard } from "../steamKeyboard";
@@ -2163,6 +2474,7 @@ index 0000000..e213504
 +import { playSound } from "../steam";
 +import { getSettings, useSettings } from "../settings";
 +import { localizeLabel } from "../i18n";
++import { fmtBytes, fmtLeft, pauseDownload, removeDownload, resumeDownload, useDownloads } from "../downloads";
 +import type { useMenu } from "../common";
 +
 +export const pspText: CSSProperties = { fontFamily: "var(--dht-xmb-font, inherit)", color: "var(--dht-xmb-text, #fff)", textShadow: "var(--dht-xmb-text-shadow, 0 1px 2px rgba(0,0,0,0.55))", whiteSpace: "nowrap" };
@@ -2520,9 +2832,47 @@ index 0000000..e213504
 +  );
 +}
 +
++// ───────────── downloading ─────────────
++/** The console's plain progress bar: a white frame that fills with white. */
++export function PspBar({ value, w, h, u, dim }: { value: number; w: number; h: number; u: number; dim?: boolean }) {
++  const line = Math.max(1, Math.round(0.7 * u)), v = Math.max(0, Math.min(1, value));
++  return (
++    <div className="dht-psp-bar" role="progressbar" aria-valuenow={value < 0 ? undefined : Math.floor(v * 100)} style={{ position: "relative", width: w, height: h, boxSizing: "border-box", border: `${line}px solid rgba(255,255,255,0.9)`, padding: line, background: "rgba(0,0,0,0.28)", boxShadow: `0 ${u * 0.8}px ${u * 1.6}px rgba(0,0,0,0.45)`, opacity: dim ? 0.65 : 1 }}>
++      <div style={{ height: "100%", width: "100%", transformOrigin: "0 50%", transform: `scaleX(${v})`, background: "#fff", transition: "transform 400ms linear" }} />
++    </div>
++  );
++}
++/** The console's download page (positions from the firmware's own: veil, message, file name, bar, amount). */
++export function PspDownloadPage({ appid, name, u, H, onClose }: { appid: number; name: string; u: number; H: number; onClose: () => void }) {
++  const d = useDownloads().byApp.get(appid), [asked, setAsked] = useState(false);
++  const going = !!d && !d.completed && !d.paused && !d.update && !d.scheduled, over = d?.completed, active = going && d!.active;
++  useEffect(() => { if (going || over) setAsked(false); }, [going, over]);
++  const input = useRef<(b: string) => void>(() => {});
++  input.current = (b) => {
++    if (b === "b" || (b === "a" && over)) { playSound("back"); onClose(); }
++    else if (b === "a") { playSound("select"); if (active) pauseDownload(appid); else { setAsked(true); resumeDownload(appid); } }
++    else if (b === "y" && d && !over && !d.update) { playSound("back"); removeDownload(appid); onClose(); }
++  };
++  useEffect(() => pushModalInput((e) => { if (!e.repeat) input.current(e.btn); return true; }), []);
++  const text = over ? "Download completed." : asked && !active ? "Please wait..." : active ? "Downloading...\nPlease wait..." : going ? "Waiting for another download to finish." : d?.paused || (d && d.progress > 0) ? "The download is paused." : "There is an update for this game.\nDo you want to download it?";
++  const at = (y: number, w: number, css: CSSProperties = {}): CSSProperties => ({ ...pspText, position: "absolute", left: "50%", width: w * u, top: H / 2 - y * u, transform: "translate(-50%,-50%)", textAlign: "center", ...css });
++  const pct = over ? 1 : d?.progress ?? 0;
++  return (
++    <div className="dht-psp-download" style={{ position: "absolute", inset: 0, zIndex: 44, background: "rgba(54,54,54,0.94)", animation: "dhtPspPanel 200ms ease-out both" }}>
++      <style>{"@keyframes dhtPspPanel{from{opacity:0}}"}</style>
++      <div className="dht-psp-download-text" style={at(67, 380, { fontSize: 15 * u, lineHeight: 1.4, whiteSpace: "pre-line" })}>{text}</div>
++      <div style={at(3, 360, { ...cut, fontSize: 15 * u })}>{name}</div>
++      <div style={at(-18, 380)}><PspBar value={pct} w={380 * u} h={9 * u} u={u} dim={!active && !over} /></div>
++      <div style={at(-37, 380, { display: "flex", justifyContent: "space-between", fontSize: 13 * u })}><span>{d && d.total > 0 ? `${fmtBytes(d.bytes)} / ${fmtBytes(d.total)}` : ""}</span><span>{Math.floor(Math.max(0, pct) * 100)}%</span></div>
++      {active && <div style={at(-55, 380, { display: "flex", justifyContent: "space-between", fontSize: 13 * u })}><span>{d!.rate ? `${fmtBytes(d!.rate)}/s` : ""}</span><span>{fmtLeft(d!.secondsLeft)}</span></div>}
++      <div style={at(-106, 480, { display: "flex", justifyContent: "center", gap: 16 * u, fontSize: 13.5 * u })}>{[["A", over ? "OK" : active ? "Pause" : "Download"], ...(d && !over && !d.update ? [["Y", "Cancel Download"]] : []), ...(over ? [] : [["B", "Back"]])].map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3 * u }}><PadKey k={k} u={u} plain />{l}</span>)}</div>
++    </div>
++  );
++}
++
 +// ───────────── entering a text ─────────────
 +/** The console's plain dialog with a line to write in. `save` may answer with what is wrong. */
-+export function PspTextDialog({ title, help, value, u, W, H, save, onClose }: { title: string; help: string; value: string; u: number; W: number; H: number; save: (v: string) => Promise<string | void>; onClose: () => void }) {
++export function PspTextDialog({ title, help, value, u, W, H, ok = "Save", save, onClose }: { ok?: string; title: string; help: string; value: string; u: number; W: number; H: number; save: (v: string) => Promise<string | void>; onClose: () => void }) {
 +  const box = useRef<HTMLInputElement>(null), [v, setV] = useState(value), [note, setNote] = useState(""), [busy, setBusy] = useState(false), alive = useRef(true);
 +  const done = () => {
 +    if (busy) return;
@@ -2542,7 +2892,7 @@ index 0000000..e213504
 +      <form onSubmit={(e) => { e.preventDefault(); done(); }}><input ref={box} value={v} onChange={(e) => setV(e.target.value)} {...opensKeyboardOnTap} aria-label={title} spellCheck={false} autoComplete="off"
 +        style={{ position: "absolute", left: W / 2 - 145 * u, width: 290 * u, top: H / 2 - 18 * u, height: 22 * u, boxSizing: "border-box", border: `${u}px solid #fff`, background: "rgba(255,255,255,0.92)", color: "#22314d", fontSize: 12.5 * u, padding: `0 ${6 * u}px`, fontFamily: "inherit" }} /></form>
 +      <div className="dht-psp-text-note" style={at(160, { fontSize: 11 * u, lineHeight: 1.35, padding: `0 ${W / 2 - 150 * u}px`, display: "flex", justifyContent: "center", alignItems: "center", gap: 6 * u })}>{busy ? <><Spinner size={11 * u} />Please wait...</> : note || help}</div>
-+      <div style={at(242, { display: "flex", justifyContent: "center", gap: 14 * u, fontSize: 12.5 * u })}>{[["A", "Keyboard"], ["Y", "Save"], ["B", "Back"]].map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3 * u }}><PadKey k={k} u={u} plain />{l}</span>)}</div>
++      <div style={at(242, { display: "flex", justifyContent: "center", gap: 14 * u, fontSize: 12.5 * u })}>{[["A", "Keyboard"], ["Y", ok], ["B", "Back"]].map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3 * u }}><PadKey k={k} u={u} plain />{l}</span>)}</div>
 +    </div>
 +  );
 +}
@@ -2749,7 +3099,7 @@ index 0000000..d88a222
 +};
 diff --git a/src/themes/pspStore.tsx b/src/themes/pspStore.tsx
 new file mode 100644
-index 0000000..0dd63ed
+index 0000000..6c785c7
 --- /dev/null
 +++ b/src/themes/pspStore.tsx
 @@ -0,0 +1,398 @@
@@ -2898,7 +3248,7 @@ index 0000000..0dd63ed
 +      return true;
 +    }
 +    if (ask !== null) {
-+      if (btn === "left" || btn === "right") { setAsk(btn === "left" ? 0 : 1); playSound("move"); }
++      if (btn === "left" || btn === "right") setAsk(btn === "left" ? 0 : 1); // silent, like the console
 +      else if (btn === "b" || (btn === "a" && ask === 1)) { setAsk(null); playSound("back"); }
 +      else if (btn === "a") { playSound("select"); onClose(); }
 +      return true;
@@ -3429,10 +3779,10 @@ index 0000000..8ae99ed
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-folders.mjs b/tests/verify-psp-folders.mjs
 new file mode 100644
-index 0000000..10b1934
+index 0000000..82b54a3
 --- /dev/null
 +++ b/tests/verify-psp-folders.mjs
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,88 @@
 +// PSP look: Steam's collections are folders in the Memory Stick, before the games, and SELECT chooses which of them are shown.
 +import assert from "node:assert/strict";
 +import { chromium } from "playwright";
@@ -3474,6 +3824,11 @@ index 0000000..10b1934
 +      await q.keyboard.press(k); await q.waitForTimeout(500); return q.evaluate(() => window.__heard.map((n) => Math.round(n / 1000)));
 +    };
 +    assert.deepEqual(await heard("psp", "ArrowLeft"), [1], "left/right: the cursor sound"); assert.deepEqual(await heard("psp", "ArrowRight"), [1]);
++    // choosing between Yes and No in the store's exit question is silent
++    for (let i = 0; i < 9 && (await q.locator('.dht-xmb-cat[data-selected="true"]').getAttribute("data-name")) !== "PlayStation Network"; i++) { await q.keyboard.press("ArrowRight"); await q.waitForTimeout(300); }
++    await q.keyboard.press("Enter"); await q.locator(".dht-psp-store").waitFor(); await q.waitForTimeout(500); await q.keyboard.press("Escape"); await q.locator(".dht-psp-dialog-choice").first().waitFor(); await q.waitForTimeout(400); await q.evaluate(() => { window.__heard = []; });
++    for (const [k, to] of [["ArrowRight", "No"], ["ArrowLeft", "Yes"]]) { await q.keyboard.press(k); await q.waitForTimeout(300); assert.equal(await q.locator('.dht-psp-dialog-choice[data-selected="true"]').innerText(), to); }
++    assert.deepEqual(await q.evaluate(() => window.__heard), []);
 +    await q.close();
 +  }
 +  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } }), errors = []; p.setDefaultTimeout(8000); p.on("pageerror", (e) => errors.push(e.message));
@@ -3515,6 +3870,78 @@ index 0000000..10b1934
 +  await key("Enter"); await seen(cols, "all back"); await key("Enter"); await seen([], "none");
 +  await key("ArrowDown", 120); await key("ArrowDown", 120); await key("Enter"); await seen([cols[1]], "one of them"); await key("Enter"); await key("Escape", 350);
 +  assert.deepEqual(errors, []); console.log("PSP folders OK");
++} finally { await browser.close(); server.closeAllConnections(); server.close(); }
+diff --git a/tests/verify-psp-library.mjs b/tests/verify-psp-library.mjs
+new file mode 100644
+index 0000000..fb2bf19
+--- /dev/null
++++ b/tests/verify-psp-library.mjs
+@@ -0,0 +1,66 @@
++// PSP look: the library as lists of the menu (600 games), and Steam's downloads in the format its client sends since 2026 and in the older one.
++import assert from "node:assert/strict";
++import { chromium } from "playwright";
++import { startPreviewServer } from "../preview/server.mjs";
++const { server, url } = await startPreviewServer(0), browser = await chromium.launch(), shots = process.argv[2];
++const open = async (games, flat) => {
++  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } }); p.setDefaultTimeout(15000); p.errors = []; p.on("pageerror", (e) => p.errors.push(e.message));
++  if (games > 200) await p.route(/preview\.html/, async (r) => { const a = await r.fetch(), t = await a.text(), n = t.replace(/Math\.min\(200,\s*Math\.max\(0,\s*Number\(new URLSearchParams\(location\.search\)\.get\(["']demoGames/, (x) => x.replace("200", "2000")); assert.notEqual(n, t); await r.fulfill({ response: a, body: n }); });
++  await p.addInitScript((flat) => {
++    const step = (a, b) => Array.from({ length: 7 }, (_, i) => (i === 2 ? { bytes_in_progress: a, bytes_total: b } : { bytes_in_progress: 0, bytes_total: 0 }));
++    const it = (appid, o, a = 0, b = 2 ** 30) => ({ appid, active: false, paused: false, completed: false, queue_index: -1, deferred_time: 0, buildid: 1, target_buildid: 2, ...(flat ? { downloaded_bytes: a, total_bytes: b } : { overall_percent_complete: (100 * a) / b, update_type_info: [{ has_update: true, progress: step(a, b) }] }), ...o });
++    const l = { items: new Set(), over: new Set() }; window.__cmd = [];
++    window.__dl = { items: [it(1001, { active: true, queue_index: 0 }, 2 ** 28), it(1002, { queue_index: 1 }), it(1004, {}), it(1005, { deferred_time: 2e9 }), it(777, {})], over: flat ? { update_appid: 1001, update_state: "Updating", update_bytes_downloaded: 2 ** 28, update_bytes_to_download: 2 ** 30, update_network_bytes_per_second: 9e6, update_seconds_remaining: 300 } : { remote_client_id: "0", update_appid: 1001, update_state: "Downloading", overall_percent_complete: 25, overall_estimated_time_remaining_sec: 300, update_network_bytes_per_second: 9e6, progress: step(2 ** 28, 2 ** 30) } };
++    window.__send = () => { for (const f of l.items) f(true, flat ? window.__dl.items : [{ remote_client_id: "555", item_data: [it(1009, { active: true })] }, { remote_client_id: "0", item_data: window.__dl.items }]); for (const f of l.over) { if (!flat) f({ remote_client_id: "555", update_appid: 1009, update_state: "Downloading", progress: [] }); f(window.__dl.over); } if (!flat) for (const f of l.items) f(true, [{ remote_client_id: "555", item_data: [] }]); };
++    const reg = (k) => (f) => { l[k].add(f); queueMicrotask(window.__send); return { unregister: () => l[k].delete(f) }; }, cmd = (n) => (...a) => { window.__cmd.push([n, ...a]); };
++    window.SteamClient = { ...(window.SteamClient ?? {}), Downloads: { RegisterForDownloadItems: reg("items"), RegisterForDownloadOverview: reg("over"), ...Object.fromEntries(["PauseAppUpdate", "ResumeAppUpdate", "QueueAppUpdate", "RemoveFromDownloadList"].map((n) => [n, cmd(n)])) } };
++  }, !!flat);
++  await p.goto(`${url}?theme=psp&h=800&embed=1&consoleArt=1${games ? `&demoGames=${games}` : ""}`); await p.locator(".dht-xmb-item").first().waitFor(); await p.waitForTimeout(700);
++  p.key = async (k, ms = 300) => { await p.keyboard.press(k); await p.waitForTimeout(ms); };
++  p.cat = async (n, dir) => { for (let i = 0; i < 9 && (await p.locator('.dht-xmb-cat[data-selected="true"]').getAttribute("data-name")) !== n; i++) await p.key(dir, 260); await p.waitForTimeout(300); };
++  p.sel = () => p.locator('.dht-xmb-item[data-selected="true"]').getAttribute("data-name");
++  p.to = async (n, dir = "ArrowDown") => { for (let i = 0; i < 14 && (await p.sel()) !== n; i++) await p.key(dir, 180); assert.equal(await p.sel(), n); };
++  p.row = () => p.locator('.dht-xmb-item[data-selected="true"]').innerText();
++  p.names = () => p.locator(".dht-xmb-item").evaluateAll((e) => e.map((x) => x.dataset.name));
++  p.shot = (n) => shots && p.screenshot({ path: `${shots}-${n}.png` });
++  await p.cat("Video", "ArrowLeft"); await p.cat("Game", "ArrowRight");
++  return p;
++};
++const stepTime = (p) => p.evaluate(async () => { const t = []; for (let i = 0; i < 24; i++) { const s = performance.now(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", repeat: i > 0, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 0)); t.push(performance.now() - s); await new Promise((r) => setTimeout(r, 60)); } return t.sort((a, b) => a - b)[12]; });
++try {
++  // on its own, so that nothing else runs while it is timed
++  const small = await open(40), big = await open(600), time = {}, opened = {};
++  for (const [n, p] of [["small", small], ["big", big]]) {
++    await p.to("Library", "ArrowUp"); await p.key("Enter", 700); await p.to("All Games"); if (n === "big") await p.shot("library");
++    opened[n] = await p.evaluate(async () => { const s = performance.now(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); return performance.now() - s; }); await p.waitForTimeout(900);
++  }
++  for (let i = 0; i < 2; i++) for (const [n, p] of [["small", small], ["big", big]]) time[n] = Math.min(time[n] ?? 1e9, await stepTime(p));
++  console.log(`a step: ${time.small.toFixed(1)} ms with 40 games, ${time.big.toFixed(1)} ms with 600; opening the list ${opened.small.toFixed(0)} / ${opened.big.toFixed(0)} ms`);
++  assert.ok(time.big < time.small * 1.6 + 2, "a long list is as quick as a short one"); assert.ok((await big.locator(".dht-xmb-item").count()) < 26, "only the rows around the selected one exist");
++  await big.shot("all"); await small.close();
++  await Promise.all([(async () => {
++    const p = big; assert.equal(await p.locator(".dht-destination").count(), 0, "not ThemeHub's page");
++    await p.key("ArrowLeft", 500); assert.match(await p.row(), /600 games/);
++    await p.to("Not Installed"); await p.key("Enter", 700); const l = await p.names(); assert.deepEqual(l, [...l].sort((a, b) => a.localeCompare(b)), "by name: there is no installation date"); await p.key("ArrowLeft", 500);
++    await p.to("Search"); await p.key("Enter", 500); const box = p.locator(".dht-psp-text input"); await box.fill("zzzz"); await box.press("Enter"); await p.waitForTimeout(300); assert.match(await p.locator(".dht-psp-text-note").innerText(), /No game/);
++    await box.fill("game 59"); await box.press("Enter"); await p.waitForTimeout(700); assert.equal(await box.count(), 0); const found = await p.names(); assert.ok(found.length > 3 && found.every((n) => /59/.test(n)), String(found));
++    await p.key("ArrowLeft", 400); assert.equal(await p.sel(), "Search"); assert.deepEqual(p.errors, []);
++  })(), ...[false, true].map(async (flat) => {
++    const p = await open(0, flat), cmd = () => p.evaluate(() => window.__cmd.splice(0)), to = flat ? [] : ["0"];
++    const name = (id) => p.evaluate((id) => window.__libraryGame(id)?.name, id), [a, b, c, d] = [await name(1001), await name(1002), await name(1004), await name(1005)];
++    await p.cat("Network", "ArrowRight"); await p.to("Downloads"); assert.match(await p.row(), /2 in the queue · downloading · 3 updates available/); await p.key("Enter", 700);
++    assert.deepEqual(await p.names(), [a, b, c, "App 777", d, "Update All", "Steam Downloads"], "running, queued, waiting for an update, scheduled; nothing of another computer");
++    assert.match(await p.row(), /25%[\s\S]*MB\/s[\s\S]*5 min/); assert.equal(await p.locator(".dht-xmb-item .dht-psp-bar").count(), 1); if (!flat) await p.shot("downloads");
++    await p.key("Enter", 500); const page = p.locator(".dht-psp-download"); assert.match(await page.innerText(), /Downloading[\s\S]*256 MB \/ 1\.0 GB[\s\S]*25%/); if (!flat) await p.shot("page");
++    await p.key("Enter"); assert.deepEqual(await cmd(), [["PauseAppUpdate", 1001, ...to]]);
++    await p.evaluate(() => { const it = window.__dl.items[0]; Object.assign(it, { active: false, completed: true, queue_index: -1 }); window.__dl.over.update_appid = 0; window.__send(); }); await p.waitForTimeout(500); assert.match(await page.innerText(), /Download completed[\s\S]*100%/); await p.key("Enter", 400); assert.equal(await page.count(), 0);
++    assert.equal(await p.sel(), a, "it moved down the list and stays selected"); assert.equal((await p.names()).indexOf(a), 4);
++    await p.to(c, "ArrowUp"); assert.match(await p.row(), /Update available · 1\.0 GB/); await p.key("Enter", 500); assert.match(await page.innerText(), /There is an update/); if (!flat) await p.shot("update"); await p.key("Enter"); assert.deepEqual(await cmd(), [["ResumeAppUpdate", 1004, ...to]]); assert.match(await page.innerText(), /Please wait/); await p.key("Escape", 400);
++    await p.to("Update All"); await p.key("Enter", 400); assert.deepEqual(await cmd(), [["ResumeAppUpdate", 1004, ...to], ["QueueAppUpdate", 777, ...to]]);
++    // nothing listed, but Steam marks a game: it is there; then really nothing
++    await p.evaluate(() => { window.__dl.items = []; window.__libraryGame(1006).overview.local_per_client_data = { display_status: 20 }; window.__send(); }); await p.waitForTimeout(400); assert.deepEqual(await p.names(), [await name(1006), "Steam Downloads"]);
++    await p.evaluate(() => { window.__libraryGame(1006).overview.local_per_client_data.display_status = 11; window.__send(); }); await p.waitForTimeout(400); assert.deepEqual(await p.names(), ["No downloads", "Steam Downloads"]);
++    assert.deepEqual(p.errors, []); await p.close();
++  })]);
++  console.log("PASS PSP library and downloads");
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-screens.mjs b/tests/verify-psp-screens.mjs
 new file mode 100644
