@@ -105,6 +105,21 @@ try {
     assert.deepEqual(errors, []);
     console.log("PASS native theme without a Decky backend");
   })(), (async () => {
+    // ThemeHub loads the theme anew on every way back from a game or Steam's own pages: the menu is where it was left
+    const { page, errors } = await open(false), row = () => page.locator('.dht-xmb-item[data-selected="true"]').getAttribute("data-name"), folder = () => page.locator('.dht-xmb-parent[data-open="true"]').getAttribute("data-name", { timeout: 1500 }).catch(() => "");
+    const where = async () => [await selected(page), await folder(), await row()], native = await page.evaluate(() => window.__getThemeSettings().activeTheme);
+    const same = async (what) => {
+      const before = await where(); await page.evaluate(() => { document.querySelector("[data-psp-xmb]").__old = true; window.__updateTheme({ theme: "switch" }); }); await page.waitForTimeout(500); await page.evaluate((a) => window.__updateTheme({ theme: "native", activeTheme: a }), native);
+      await page.locator("[data-psp-xmb] .dht-xmb-item").first().waitFor(); await page.waitForTimeout(900); assert.deepEqual(await where(), before, what); return before;
+    };
+    await page.locator("[data-psp-xmb]").click({ position: { x: 900, y: 700 } }); await key(page, "ArrowDown"); await key(page, "ArrowUp");
+    for (let i = 0; i < 4 && (await row()) !== "Memory Stick™"; i++) await key(page, "ArrowDown", 200); await key(page, "Enter", 700); for (let i = 0; i < 4; i++) await key(page, "ArrowDown", 150);
+    assert.equal((await same("a game in the Memory Stick"))[1], "Memory Stick™");
+    await key(page, "ArrowLeft", 500); for (let i = 0; i < 9 && (await selected(page)) !== "Settings"; i++) await key(page, "ArrowLeft", 250);
+    for (let i = 0; i < 9 && (await row()) !== "System Settings"; i++) await key(page, "ArrowDown", 150); await key(page, "Enter", 500); for (let i = 0; i < 9 && (await row()) !== "Video Cache"; i++) await key(page, "ArrowDown", 150); await key(page, "Enter", 500); await key(page, "ArrowDown");
+    assert.deepEqual((await same("folders in folders")).slice(0, 2), ["Settings", "Video Cache"]); assert.deepEqual(errors, []);
+    console.log("PASS native theme: back at the same place");
+  })(), (async () => {
     // the start screen and the PS button, with a stand-in for Steam's windows, menu and game events
     const { page, errors } = await open(false, () => {
       window.__audio = []; const AC = window.AudioContext; window.AudioContext = class extends AC { constructor(...a) { super(...a); window.__audio.push(this); } };
