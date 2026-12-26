@@ -114,7 +114,13 @@ try {
     };
     await page.locator("[data-psp-xmb]").click({ position: { x: 900, y: 700 } }); await key(page, "ArrowDown"); await key(page, "ArrowUp");
     for (let i = 0; i < 4 && (await row()) !== "Memory Stick™"; i++) await key(page, "ArrowDown", 200); await key(page, "Enter", 700); for (let i = 0; i < 4; i++) await key(page, "ArrowDown", 150);
+    // the icons are there with the rows: nothing about them is looked up again
+    const art = () => page.evaluate(() => [...document.querySelectorAll(".dht-xmb-item .dht-smart-art img")].map((i) => [i.src, i.style.opacity, i.complete && i.naturalWidth > 0]));
+    for (let i = 0; i < 20 && (await art()).some((x) => x[1] !== "1"); i++) await page.waitForTimeout(200); assert.ok((await art()).length > 3, "game icons");
+    await page.evaluate(() => { const asked = (window.__asked = []), f = window.fetch, old = document.querySelector("[data-psp-xmb]"); window.fetch = (u, o) => { asked.push(String(u?.url ?? u)); return f(u, o); };
+      window.__first = null; const look = () => { const now = document.querySelector("[data-psp-xmb]"), l = now && now !== old ? [...now.querySelectorAll(".dht-xmb-item .dht-smart-art img")] : []; if (l.length) window.__first = l.map((i) => i.style.opacity); else requestAnimationFrame(look); }; look(); });
     assert.equal((await same("a game in the Memory Stick"))[1], "Memory Stick™");
+    const first = await page.evaluate(() => window.__first), pictures = new Set((await art()).map((x) => x[0])); assert.ok(first?.length > 3 && first.every((o) => o === "1"), `every icon shows at once: ${first}`); assert.deepEqual(await page.evaluate(() => window.__asked).then((l) => l.filter((u) => pictures.has(u))), []);
     await key(page, "ArrowLeft", 500); for (let i = 0; i < 9 && (await selected(page)) !== "Settings"; i++) await key(page, "ArrowLeft", 250);
     for (let i = 0; i < 9 && (await row()) !== "System Settings"; i++) await key(page, "ArrowDown", 150); await key(page, "Enter", 500); for (let i = 0; i < 9 && (await row()) !== "Video Cache"; i++) await key(page, "ArrowDown", 150); await key(page, "Enter", 500); await key(page, "ArrowDown");
     assert.deepEqual((await same("folders in folders")).slice(0, 2), ["Settings", "Video Cache"]); assert.deepEqual(errors, []);
