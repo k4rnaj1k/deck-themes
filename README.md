@@ -26,6 +26,10 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - games that are only on **another computer** of yours: ✕ streams them from there. **SELECT** → Show Streamable turns them on and off
 - games in the console's order: the newest installed first, and playing one does not move it. △ → **Sort Games** (or Settings → Theme
   Settings) offers Last Played, Name and Play Time too, each in both directions
+- **Install** on a game that is not on the Deck stays in the theme: where to (internal storage, microSD card…), the size, the license
+  agreements (nothing is accepted without your press on "Accept"), then Steam downloads it. Steam's own window only appears for what
+  the theme has no page for, such as a product key
+- games are listed by the date their folder was created, read through Decky; Steam itself keeps no installation date
 - △ → **Delete** on an installed Steam game asks like the console ("No" is chosen) and lets Steam uninstall it
 - **Library** opens as lists of the menu, not as a separate page: all, installed, not installed and non-Steam games, a search and your
   collections. Only the rows on the screen are drawn, so 600 games scroll like 40

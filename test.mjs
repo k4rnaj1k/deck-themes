@@ -145,7 +145,8 @@ try {
     await page.evaluate(() => { window.__trees = window.FocusNavController; window.FocusNavController = undefined; window.__menu.OpenMainMenu(); }); await page.waitForTimeout(120); assert.equal(await asked(), 0);
     await page.evaluate(() => { window.FocusNavController = window.__trees; }); await page.waitForTimeout(90); assert.equal(await asked(), 1, "found as soon as it is there"); assert.deepEqual(await menu(), [1, "0"]); await page.evaluate(() => window.__menu.CloseSideMenus()); await page.waitForTimeout(1200);
     assert.deepEqual(await menu(), [0, "0"], "made invisible ahead of time");
-    await steam(); assert.equal(await asked(), 1, "a game: the question"); assert.deepEqual(await menu(), [1, "0"]);
+    await page.evaluate(() => localStorage.setItem("dht-psp-hero-v1", JSON.stringify({ 4084710: { u: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 31'><rect width='96' height='31' fill='%23a21'/><circle cx='60' cy='14' r='12' fill='%23fc5'/></svg>", at: 1 } })));
+    await steam(); assert.equal(await asked(), 1, "a game: the question"); assert.match(await page.evaluate(() => getComputedStyle(document.querySelector(".psp-xmb-quit")).backgroundImage), /^linear-gradient\(rgba\(148, 157, 176, 0\.86\).*url\(/, "a grey veil over the game's picture"); assert.match(await page.evaluate(() => getComputedStyle(document.querySelector('.psp-xmb-choices [data-selected="true"]'), "::before").animationName), /pspXmbGlow/); assert.deepEqual(await menu(), [1, "0"]);
     assert.equal(await page.locator('.psp-xmb-choices [data-selected="true"]').innerText(), "No"); await shot(page, "native-quit");
     await page.waitForTimeout(900); assert.equal(await asked(), 1, "it stays while it is visible");
     // closing: Steam's menu needs a moment to slide out and must not show meanwhile

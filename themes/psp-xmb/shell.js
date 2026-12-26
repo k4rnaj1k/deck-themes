@@ -165,6 +165,12 @@ export function startShell({ settings, face = "" }) {
   }
   /** Steam may set up its menu only while it opens for the first time: it is looked for until it is there. */
   function look(tries) { clearTimeout(seek); seek = setTimeout(() => { if (ask || !menuOpen()) return; question(tries); }, 16); }
+  /** The console lays a grey veil over the stopped game (measured: 86 %, 148 157 176). Steam's window cannot show the game itself: its
+   *  picture, as the home found it, takes that place. */
+  function veiled(app) {
+    const at = attempt(() => JSON.parse(localStorage.getItem("dht-psp-hero-v1") ?? "{}")?.[app?.appid]?.u, ""), url = typeof at === "string" && /^(https:\/\/|\/|data:image\/)[^"\\\n]+$/.test(at) ? at : "";
+    return `linear-gradient(rgba(148,157,176,.86),rgba(148,157,176,.86))${url ? `,url("${url}") center/cover` : ""},#1b1c20`;
+  }
   function question(tries = 90) {
     if (ask || bypass || !menuOpen()) return;
     if (!armable()) return disarm();
@@ -175,15 +181,15 @@ export function startShell({ settings, face = "" }) {
     if (armed) { clearInterval(armed.watch); armed = null; }
     menu.documentElement.style.opacity = "0";
     const h = doc.documentElement.clientHeight || 800, w = doc.documentElement.clientWidth || 1280, u = Math.min(w / 480, h / 272) * 0.85;
-    const box = el(doc, `position:fixed;inset:0;z-index:2147483200;background:linear-gradient(#8596b0,#7f91ad 55%,#8699b6);color:#fff;font-family:${font || "inherit"};font-size:${13.5 * u}px;text-shadow:${0.9 * u}px ${0.9 * u}px ${1.2 * u}px rgba(30,40,65,.75);text-align:center;transition:background-color 150ms`);
+    const box = el(doc, `position:fixed;inset:0;z-index:2147483200;background:${veiled(app)};color:#fff;font-family:${font || "inherit"};font-size:${13.5 * u}px;text-shadow:${0.9 * u}px ${0.9 * u}px ${1.2 * u}px rgba(30,40,65,.75);text-align:center;transition:background-color 150ms`);
     box.className = "psp-xmb-quit";
     const at = (y, css = "") => `position:absolute;left:0;right:0;top:calc(50% + ${(y - 136) * u}px);transform:translateY(-50%);${css}`;
     const rule = (y) => `<div style="position:absolute;left:calc(50% - ${156 * u}px);width:${311 * u}px;top:calc(50% + ${(y - 136) * u}px);height:${Math.max(1, 0.8 * u)}px;background:rgba(255,255,255,.9)"></div>`;
-    box.innerHTML = `<style>${face}</style>${rule(102)}${rule(168)}<div class="psp-xmb-text" style="${at(122)}">Do you want to quit the game?</div>
+    box.innerHTML = `<style>${face}@keyframes pspXmbGlow{0%,100%{opacity:.03}50%{opacity:1}}.psp-xmb-choices>div{position:relative;z-index:0}.psp-xmb-choices>div[data-selected=true]::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(255,255,255,.2);box-shadow:inset 0 0 ${7 * u}px ${1.2 * u}px rgba(255,255,255,.62);animation:pspXmbGlow 1.2s linear -600ms infinite}</style>${rule(102)}${rule(168)}<div class="psp-xmb-text" style="${at(122)}">Do you want to quit the game?</div>
       <div class="psp-xmb-choices" style="${at(151, `display:flex;justify-content:center;gap:${27 * u}px;left:${-5.5 * u}px`)}">${["Yes", "No"].map((l) => `<div role="button" style="padding:0 ${5 * u}px;line-height:${14 * u}px">${l}</div>`).join("")}</div>
       <div class="psp-xmb-hints" style="${at(242, `display:flex;justify-content:center;gap:${14 * u}px;font-size:${12.5 * u}px`)}">${[["cross", "Enter"], ["circle", "Back"], ["triangle", "Steam Menu"]].map(([k, l]) => `<span role="button" data-k="${k}" style="display:inline-flex;align-items:center;gap:${3 * u}px">${glyph(k, 11 * u)}${l}</span>`).join("")}</div>`;
     const choices = [...box.querySelectorAll(".psp-xmb-choices > div")];
-    const mark = (i) => { ask.sel = i; choices.forEach((c, k) => { c.dataset.selected = String(k === i); c.style.background = k === i ? "linear-gradient(rgba(255,255,255,.4),rgba(255,255,255,.52))" : ""; }); };
+    const mark = (i) => { ask.sel = i; choices.forEach((c, k) => { c.dataset.selected = String(k === i); }); };
     const quit = () => {
       ask.quitting = true; box.style.background = "#000"; // black until the home is there
       box.querySelector(".psp-xmb-text").textContent = "Please wait..."; box.querySelector(".psp-xmb-choices").style.display = "none"; box.querySelector(".psp-xmb-hints").style.display = "none";
