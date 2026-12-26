@@ -136,14 +136,21 @@ try {
     await steam(); assert.equal(await asked(), 1, "a game: the question"); assert.deepEqual(await menu(), [1, "0"]);
     assert.equal(await page.locator('.psp-xmb-choices [data-selected="true"]').innerText(), "No"); await shot(page, "native-quit");
     await page.waitForTimeout(900); assert.equal(await asked(), 1, "it stays while it is visible");
-    await press(2); assert.equal(await asked(), 0); assert.deepEqual(await menu(), [0, ""], "back closes it and leaves Steam's menu as it was");
-    await steam(); await press(1); assert.deepEqual([await asked(), (await menu())[0]], [0, 0], "No goes back to the game"); assert.deepEqual(await page.evaluate(() => window.__steam.ended), []);
+    // closing: Steam's menu needs a moment to slide out and must not show meanwhile
+    const gone = async (what) => { assert.deepEqual(await menu(), [0, "0"], what + ": Steam's menu stays invisible while it closes"); await page.waitForTimeout(500); assert.equal(await asked(), 0); assert.deepEqual(await menu(), [0, "0"]); await page.waitForTimeout(600); assert.deepEqual(await menu(), [0, ""], what + ": and is as it was afterwards"); };
+    await press(2); await gone("back");
+    await steam(); await press(1); await gone("No");
+    await steam(); await press(1); await focus(4084710); assert.equal(await asked(), 0, "nothing covers the game once it is back"); await steam(); assert.equal(await asked(), 1, "asks again right after No"); assert.deepEqual(await menu(), [1, "0"]); await page.waitForTimeout(1100); assert.deepEqual([await asked(), ...(await menu())], [1, 1, "0"]); await press(1); await gone("No again"); assert.deepEqual(await page.evaluate(() => window.__steam.ended), []);
     await steam(); await press(4); assert.equal(await asked(), 0); assert.deepEqual(await menu(), [1, ""], "triangle shows Steam's menu"); await page.evaluate(() => window.__menu.CloseSideMenus());
     await page.evaluate(() => window.__menu.OpenSideMenu(2)); assert.equal(await asked(), 0, "the quick access menu is left alone"); await page.evaluate(() => window.__menu.CloseSideMenus());
     await page.evaluate(() => window.__pspXmbShell.setButton("steam")); await steam(); assert.equal(await asked(), 0, "the setting turns it off");
     await page.evaluate(() => { window.__menu.CloseSideMenus(); window.__pspXmbShell.setButton("quit"); });
     await steam(); await press(11); await press(1); assert.deepEqual(await page.evaluate(() => window.__steam.ended), ["4084710"], "Yes ends the game");
-    await page.evaluate(() => { delete window.DFL.Router.MainRunningApp; }); await fire("life", { unAppID: 4084710, bRunning: false }); await page.waitForTimeout(600);
+    await fire("start", 3, "4084710", "LaunchApp"); await focus(4084710); await page.waitForTimeout(500);
+    await page.evaluate(() => { delete window.DFL.Router.MainRunningApp; }); await fire("life", { unAppID: 4084710, bRunning: false });
+    const black = () => page.evaluate(() => { const e = document.querySelector(".psp-xmb-back"); return e ? Number(getComputedStyle(e).opacity) : null; });
+    assert.equal(await black(), 1, "the way back is covered"); await page.waitForTimeout(700); assert.equal(await black(), 1, "until the home is there");
+    await page.evaluate(() => window.dispatchEvent(new Event("themehub-game-return"))); await page.waitForTimeout(250); assert.equal(await black(), 1); await page.waitForTimeout(900); assert.equal(await black(), null, "then it goes");
     assert.equal(await asked(), 0); assert.deepEqual(await menu(), [0, ""]);
     // leaving the theme takes everything away again
     await page.evaluate(() => window.__updateTheme({ theme: "ps3" })); await page.waitForTimeout(2300);

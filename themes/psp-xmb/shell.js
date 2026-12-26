@@ -12,6 +12,7 @@ const glyph = (k, s) => `<svg viewBox="3 3 18 18" width="${s}" height="${s}" sty
 export const psButton = () => (attempt(() => localStorage.getItem(KEY), "") === "steam" ? "steam" : "quit");
 
 export function startShell({ settings, face = "" }) {
+  const left = attempt(() => g[NAME]?.handOver()); // a cover that is still up stays for the new home
   attempt(() => g[NAME]?.stop());
   const mine = attempt(() => { const s = settings(); return `${s.theme}/${s.activeTheme}`; }, "");
   const chosen = () => attempt(() => { const s = settings(); return `${s.theme}/${s.activeTheme}` === mine && s.enabled !== false; }, true);
@@ -36,6 +37,7 @@ export function startShell({ settings, face = "" }) {
     if (stopped || !doc?.body || !game || !chosen() || (game.installed === false && !game.shortcut)) return;
     if (!client()?.System?.UI?.RegisterForFocusChangeEvents) return; // nothing would tell when the game is there
     if (start) { if (matches(game.appid)) return; endStart(); }
+    played = game.appid;
     const h = doc.documentElement.clientHeight || 800, u = h / 272;
     const cover = el(doc, `position:fixed;inset:0;z-index:2147483100;background:#000;opacity:0;pointer-events:none;color:#fff;font-family:${font || "inherit"}`);
     cover.className = "psp-xmb-start";
@@ -76,10 +78,33 @@ export function startShell({ settings, face = "" }) {
   });
   listen(client()?.GameSessions, "RegisterForAppLifetimeNotifications", (e) => {
     if (e?.bRunning) return;
+    if (e && String(e.unAppID) === String(played) && chosen() && returns()) coverBack();
     if (start && matches(e?.unAppID)) endStart();
     if (ask?.quitting) setTimeout(closeMenu, 300);
     setTimeout(idle, 1500);
   });
+
+  // ───────────── way back ─────────────
+  // When a game started here ends, Steam shows its own page for a moment before the home is drawn again: black covers that.
+  let back = null, played = 0; // the cover, its timers; the last game started from the home
+  const returns = () => attempt(() => settings().returnToThemeAfterGame !== false, true);
+  function coverBack(el0) {
+    if (back || stopped || !doc?.body) return;
+    const e = el0 ?? el(doc, "position:fixed;inset:0;z-index:2147483150;background:#000;pointer-events:none");
+    e.className = "psp-xmb-back";
+    if (!el0) doc.body.appendChild(e);
+    back = { el: e, give: setTimeout(uncover, 5000) };
+  }
+  function uncover() {
+    if (!back) return;
+    const b = back; back = null; clearTimeout(b.give); clearTimeout(b.soon);
+    b.el.style.transition = "opacity 250ms"; b.el.style.opacity = "0"; setTimeout(() => b.el.remove(), 300);
+    idle();
+  }
+  /** The home is drawn: a moment later nothing of Steam's is behind the cover any more. */
+  const homeThere = () => { if (back && !back.soon) back.soon = setTimeout(uncover, 450); };
+  g.addEventListener?.("themehub-game-return", returned);
+  function returned() { if (mounted) homeThere(); }
 
   // ───────────── PS button ─────────────
   let ask = null, bound = null, bypass = false;
@@ -94,31 +119,47 @@ export function startShell({ settings, face = "" }) {
     }
   }
   const native = (name, ...args) => { bypass = true; try { return bound.original[name]?.apply(bound.store, args); } finally { bypass = false; } };
-  function closeMenu() { if (bound && menuOpen()) attempt(() => (bound.original.CloseSideMenus ? native("CloseSideMenus") : g.DFL?.Navigation?.CloseSideMenus?.())); endAsk(); }
-  function endAsk() {
-    if (!ask) return;
-    const a = ask; ask = null;
-    clearInterval(a.watch); clearTimeout(a.alive); clearTimeout(a.give);
+  function closeMenu() { if (bound && menuOpen()) attempt(() => (bound.original.CloseSideMenus ? native("CloseSideMenus") : g.DFL?.Navigation?.CloseSideMenus?.())); endAsk(true); }
+  /** Steam slides its menu out when it closes: it stays invisible (and deaf) until that is over, or it would flash up. */
+  let veil = null;
+  function lift() {
+    if (!veil) return;
+    const a = veil; veil = null;
+    clearTimeout(a.gone); clearTimeout(a.over);
     for (const [n, f] of a.handlers) a.menu.defaultView?.removeEventListener(n, f, true);
     a.menu.documentElement.style.opacity = a.opacity;
     a.el.remove();
+    idle();
   }
+  function endAsk(closing) {
+    if (!ask) return;
+    lift();
+    const a = veil = ask; ask = null;
+    clearInterval(a.watch); clearTimeout(a.alive); clearTimeout(a.give);
+    if (!closing) return lift();
+    // the words go at once; the plain backdrop covers Steam's page until the game is back
+    a.el.style.pointerEvents = "none";
+    for (const c of a.el.children) { c.style.transition = "opacity 120ms"; c.style.opacity = "0"; }
+    a.gone = setTimeout(() => a.el.remove(), 500);
+    a.over = setTimeout(lift, 1000);
+  }
+  listen(client()?.System?.UI, "RegisterForFocusChangeEvents", (e) => { const id = running()?.appid; if (veil && id && String(e?.focusedApp?.appid) === String(id)) veil.el.remove(); });
   function question() {
     if (ask || stopped || bypass || !doc?.body || psButton() !== "quit" || !chosen() || !menuOpen()) return;
     const app = running(), menu = app && menuDocument();
     if (!menu?.documentElement) return; // Steam's own menu stays
     const h = doc.documentElement.clientHeight || 800, w = doc.documentElement.clientWidth || 1280, u = Math.min(w / 480, h / 272) * 0.85;
-    const box = el(doc, `position:fixed;inset:0;z-index:2147483200;background:rgba(128,142,172,.86);color:#fff;font-family:${font || "inherit"};font-size:${13.5 * u}px;text-shadow:0 1px 2px rgba(20,30,60,.8);text-align:center`);
+    const box = el(doc, `position:fixed;inset:0;z-index:2147483200;background:linear-gradient(#8596b0,#7f91ad 55%,#8699b6);color:#fff;font-family:${font || "inherit"};font-size:${13.5 * u}px;text-shadow:${0.9 * u}px ${0.9 * u}px ${1.2 * u}px rgba(30,40,65,.75);text-align:center;transition:background-color 150ms`);
     box.className = "psp-xmb-quit";
     const at = (y, css = "") => `position:absolute;left:0;right:0;top:calc(50% + ${(y - 136) * u}px);transform:translateY(-50%);${css}`;
     const rule = (y) => `<div style="position:absolute;left:calc(50% - ${156 * u}px);width:${311 * u}px;top:calc(50% + ${(y - 136) * u}px);height:${Math.max(1, 0.8 * u)}px;background:rgba(255,255,255,.9)"></div>`;
     box.innerHTML = `<style>${face}</style>${rule(102)}${rule(168)}<div class="psp-xmb-text" style="${at(122)}">Do you want to quit the game?</div>
-      <div class="psp-xmb-choices" style="${at(151, `display:flex;justify-content:center;gap:${24 * u}px`)}">${["Yes", "No"].map((l) => `<div role="button" style="width:${50 * u}px;padding:${2 * u}px 0;border-radius:${3 * u}px">${l}</div>`).join("")}</div>
+      <div class="psp-xmb-choices" style="${at(151, `display:flex;justify-content:center;gap:${27 * u}px;left:${-5.5 * u}px`)}">${["Yes", "No"].map((l) => `<div role="button" style="padding:0 ${5 * u}px;line-height:${14 * u}px">${l}</div>`).join("")}</div>
       <div class="psp-xmb-hints" style="${at(242, `display:flex;justify-content:center;gap:${14 * u}px;font-size:${12.5 * u}px`)}">${[["cross", "Enter"], ["circle", "Back"], ["triangle", "Steam Menu"]].map(([k, l]) => `<span role="button" data-k="${k}" style="display:inline-flex;align-items:center;gap:${3 * u}px">${glyph(k, 11 * u)}${l}</span>`).join("")}</div>`;
     const choices = [...box.querySelectorAll(".psp-xmb-choices > div")];
-    const mark = (i) => { ask.sel = i; choices.forEach((c, k) => { c.dataset.selected = String(k === i); c.style.background = k === i ? "rgba(255,255,255,.28)" : ""; c.style.boxShadow = k === i ? `0 0 ${6 * u}px rgba(255,255,255,.75)` : ""; c.style.opacity = k === i ? "1" : ".75"; }); };
+    const mark = (i) => { ask.sel = i; choices.forEach((c, k) => { c.dataset.selected = String(k === i); c.style.background = k === i ? "linear-gradient(rgba(255,255,255,.4),rgba(255,255,255,.52))" : ""; }); };
     const quit = () => {
-      ask.quitting = true;
+      ask.quitting = true; box.style.background = "#000"; // black until the home is there
       box.querySelector(".psp-xmb-text").textContent = "Please wait..."; box.querySelector(".psp-xmb-choices").style.display = "none"; box.querySelector(".psp-xmb-hints").style.display = "none";
       const id = attempt(() => app.GetGameID?.()) ?? attempt(() => app.gameid) ?? app.m_gameid ?? app.appid;
       attempt(() => client().Apps.TerminateApp(String(id), false));
@@ -148,9 +189,9 @@ export function startShell({ settings, face = "" }) {
     menu.documentElement.style.opacity = "0";
     doc.body.appendChild(box); mark(1);
     // if Steam is not drawing this window right now, the question could not be seen: then its own menu comes back
-    ask.alive = setTimeout(endAsk, 700);
+    ask.alive = setTimeout(() => endAsk(), 700);
     doc.defaultView.requestAnimationFrame(() => doc.defaultView?.requestAnimationFrame(() => { if (ask) clearTimeout(ask.alive); }));
-    ask.watch = setInterval(() => { if (!menuOpen()) endAsk(); }, 300);
+    ask.watch = setInterval(() => { if (!menuOpen()) endAsk(true); }, 300);
   }
   function bind() {
     const s = store();
@@ -162,7 +203,7 @@ export function startShell({ settings, face = "" }) {
       const f = s[n];
       if (typeof f !== "function") continue;
       bound.original[n] = f; bound.own[n] = Object.prototype.hasOwnProperty.call(s, n);
-      bound.put[n] = function (...a) { const r = f.apply(this, a); attempt(() => (menuOpen() ? question() : endAsk())); return r; };
+      bound.put[n] = function (...a) { const r = f.apply(this, a); attempt(() => { if (menuOpen()) { lift(); question(); } else endAsk(true); }); return r; };
       attempt(() => { s[n] = bound.put[n]; });
     }
   }
@@ -174,18 +215,21 @@ export function startShell({ settings, face = "" }) {
 
   // ───────────── life ─────────────
   /** Nothing left to do once the home is gone and no game runs. */
-  function idle() { if (!mounted && !start && !ask && (!running() || !chosen())) stop(); }
-  const beat = setInterval(() => { if (!chosen()) { endAsk(); endStart(); unbind(); } else bind(); idle(); }, 2000);
+  function idle() { if (!mounted && !start && !ask && !veil && !back && (!running() || !chosen())) stop(); }
+  const beat = setInterval(() => { if (!chosen()) { endAsk(); lift(); endStart(); unbind(); } else bind(); idle(); }, 2000);
   function stop() {
     if (stopped) return;
-    mounted = false; endAsk(); start && endStart();
+    g.removeEventListener?.("themehub-game-return", returned);
+    if (back) { clearTimeout(back.give); clearTimeout(back.soon); back.el.remove(); back = null; }
+    mounted = false; endAsk(); lift(); start && endStart();
     stopped = true;
     clearInterval(beat); unbind(); regs.forEach((r) => attempt(() => r.unregister?.()));
     if (g[NAME] === shell) delete g[NAME];
   }
   const shell = {
     launching, stop,
-    mount(d, f) { doc = d; font = f || ""; mounted = true; bind(); },
+    mount(d, f) { doc = d; font = f || ""; mounted = true; bind(); if (left?.isConnected && !back) coverBack(left); homeThere(); },
+    handOver() { if (!back) return null; const b = back; back = null; clearTimeout(b.give); clearTimeout(b.soon); return b.el; },
     unmount() { mounted = false; setTimeout(idle, 1500); }, // a starting game counts as running a moment later
     get button() { return psButton(); },
     setButton(v) { attempt(() => (v === "steam" ? localStorage.setItem(KEY, "steam") : localStorage.removeItem(KEY))); },
