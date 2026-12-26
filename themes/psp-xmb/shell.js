@@ -1,7 +1,7 @@
 // What the PSP home shows while Steam's own pages are on the screen: a black start screen until the game's window is there, and
 // the PS button's "Do you want to quit the game?" in place of Steam's menu while a game runs.
 // Both must outlive the home (Steam leaves it when a game starts), so they are plain elements in Steam's own document.
-const KEY = "psp-xmb.psbutton", NAME = "__pspXmbShell";
+const KEY = "psp-xmb.psbutton", NAME = "__pspXmbShell", HELD = "__pspXmbHeld";
 const STEAM = new Set(["0", "769", "413090"]); // Steam's own windows
 const g = globalThis;
 const attempt = (f, other) => { try { return f() ?? other; } catch { return other; } };
@@ -82,7 +82,7 @@ export function startShell({ settings, face = "" }) {
     if (e && String(e.unAppID) === String(played) && chosen() && returns()) coverBack();
     if (start && matches(e?.unAppID)) endStart();
     if (ask?.quitting) setTimeout(closeMenu, 300);
-    setTimeout(() => { if (!armable()) disarm(); }, 0);
+    setTimeout(() => { if (!armable()) disarm(true); }, 0);
     setTimeout(idle, 1500);
   });
 
@@ -120,6 +120,23 @@ export function startShell({ settings, face = "" }) {
       if (d && d !== doc && (/^MainNavMenu/.test(String(t.id ?? t.m_ID ?? "")) || /^MainMenu/.test(d.title ?? "") || /^MainMenu/.test(attempt(() => d.defaultView.name, "")))) return d;
     }
   }
+  /** After a game ThemeHub loads this theme anew while Steam's menu may still be sliding out: the menu stays invisible until it has been
+   *  closed for a moment, whichever copy of the theme is there. Opened anew, it is visible at once. */
+  function keepHidden(menu, opacity, ms) {
+    const isOpen = () => { const s = store(); return attempt(() => Number(s.GetOpenSideMenu?.() ?? s.m_eOpenSideMenu) === 1, false); };
+    if (g[HELD]?.menu === menu) opacity = g[HELD].opacity;
+    g[HELD]?.end();
+    menu.documentElement.style.opacity = "0";
+    const from = Date.now(); let closed = isOpen() ? 0 : from;
+    const h = g[HELD] = { menu, opacity, end() { clearInterval(t); if (g[HELD] === h) delete g[HELD]; attempt(() => { menu.documentElement.style.opacity = opacity; }); } };
+    const t = setInterval(() => {
+      const now = Date.now();
+      if (isOpen()) { if (closed || now - from > 5000) h.end(); }
+      else if (!closed) closed = now;
+      else if (now - closed > ms) h.end();
+    }, 50);
+  }
+  const usual = (menu) => (g[HELD]?.menu === menu ? g[HELD].opacity : menu.documentElement.style.opacity);
   const native = (name, ...args) => { bypass = true; try { return bound.original[name]?.apply(bound.store, args); } finally { bypass = false; } };
   function closeMenu() { if (bound && menuOpen()) attempt(() => (bound.original.CloseSideMenus ? native("CloseSideMenus") : g.DFL?.Navigation?.CloseSideMenus?.())); endAsk(true); }
   /** Steam slides its menu out when it closes: it stays invisible (and deaf) until that is over, or it would flash up. */
@@ -153,14 +170,16 @@ export function startShell({ settings, face = "" }) {
     if (armed || ask || veil || !armable() || menuOpen()) return;
     const menu = menuDocument();
     if (!menu?.documentElement) return;
-    armed = { menu, opacity: menu.documentElement.style.opacity };
+    const opacity = usual(menu); g[HELD]?.end();
+    armed = { menu, opacity };
     menu.documentElement.style.opacity = "0";
     // never an invisible menu without the question in front of it
     armed.watch = setInterval(() => { if (menuOpen()) question(); if (armed && (menuOpen() || !armable())) disarm(); }, 300);
   }
-  function disarm() {
+  function disarm(slowly) {
     if (!armed) return;
     const a = armed; armed = null; clearInterval(a.watch);
+    if (slowly && !menuOpen()) return keepHidden(a.menu, a.opacity, 1500);
     a.menu.documentElement.style.opacity = a.opacity;
   }
   /** Steam may set up its menu only while it opens for the first time: it is looked for until it is there. */
@@ -177,7 +196,7 @@ export function startShell({ settings, face = "" }) {
     const app = running(), menu = menuDocument();
     if (!menu?.documentElement) return tries > 0 ? look(tries - 1) : disarm(); // Steam's own menu stays
     if (armed && armed.menu !== menu) disarm();
-    const opacity = armed ? armed.opacity : menu.documentElement.style.opacity;
+    const opacity = armed ? armed.opacity : usual(menu); g[HELD]?.end();
     if (armed) { clearInterval(armed.watch); armed = null; }
     menu.documentElement.style.opacity = "0";
     const h = doc.documentElement.clientHeight || 800, w = doc.documentElement.clientWidth || 1280, u = Math.min(w / 480, h / 272) * 0.85;
@@ -234,7 +253,7 @@ export function startShell({ settings, face = "" }) {
       const f = s[n];
       if (typeof f !== "function") continue;
       bound.original[n] = f; bound.own[n] = Object.prototype.hasOwnProperty.call(s, n);
-      bound.put[n] = function (...a) { const r = f.apply(this, a); attempt(() => { if (menuOpen()) { lift(); question(); } else endAsk(true); }); return r; };
+      bound.put[n] = function (...a) { const r = f.apply(this, a); attempt(() => { if (menuOpen()) { lift(); question(); if (!ask && !armable()) g[HELD]?.end(); } else endAsk(true); }); return r; };
       attempt(() => { s[n] = bound.put[n]; });
     }
   }
@@ -247,12 +266,16 @@ export function startShell({ settings, face = "" }) {
   // ───────────── life ─────────────
   /** Nothing left to do once the home is gone and no game runs. */
   function idle() { if (!mounted && !start && !ask && !veil && !back && (!running() || !chosen())) stop(); }
-  const beat = setInterval(() => { if (!chosen()) { endAsk(); lift(); endStart(); unbind(); } else { bind(); arm(); } if (armed && !armable()) disarm(); idle(); }, 2000);
+  const beat = setInterval(() => { if (!chosen()) { endAsk(); lift(); endStart(); unbind(); } else { bind(); arm(); } if (armed && !armable()) disarm(true); idle(); }, 2000);
   function stop() {
     if (stopped) return;
     g.removeEventListener?.("themehub-game-return", returned);
     if (back) { clearTimeout(back.give); clearTimeout(back.soon); back.el.remove(); back = null; }
-    clearTimeout(seek); mounted = false; stopped = true; endAsk(); lift(); disarm(); start && endStart();
+    // the game is over: its question goes together with Steam's menu, which must not be seen on its way out
+    const going = ask?.quitting ? ask : veil;
+    if (ask?.quitting && menuOpen()) attempt(() => (bound.original.CloseSideMenus ? native("CloseSideMenus") : g.DFL?.Navigation?.CloseSideMenus?.()));
+    clearTimeout(seek); mounted = false; stopped = true; endAsk(); lift(); disarm(true); start && endStart();
+    if (going) keepHidden(going.menu, going.opacity, 1200);
     clearInterval(beat); unbind(); regs.forEach((r) => attempt(() => r.unregister?.()));
     if (g[NAME] === shell) delete g[NAME];
   }

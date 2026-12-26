@@ -34,7 +34,8 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - **Library** opens as lists of the menu, not as a separate page: all, installed, not installed and non-Steam games, a search and your
   collections. Only the rows on the screen are drawn, so 600 games scroll like 40
 - **Network → Downloads**: the running download, the queue and every game with an update (not the finished ones), each with the console's white bar. ✕ opens the
-  console's download page (start, pause, cancel); **Update All** queues every update
+  console's download page (start, pause, cancel); **Update All** queues every update. When Steam stops a download, the reason
+  is shown (not enough free disk space, no connection…), in the menu, in the list and when you press ✕ on the game
 - **SteamGridDB**: pictures you choose with the SteamGridDB plugin are used first, and △ on a game → Change Artwork opens its page when it
   is installed. Settings → Theme Settings → Artwork → SteamGridDB fills in icons, backgrounds and logos for all your games by itself. That
   needs your own free API key (steamgriddb.com → Preferences → API). The key is stored unencrypted on the Deck and sent only to

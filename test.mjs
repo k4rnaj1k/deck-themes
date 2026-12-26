@@ -121,6 +121,7 @@ try {
       window.FocusNavController = { m_rgAllContexts: [{ m_rgGamepadNavigationTrees: [{ id: "MainNavMenuContainer", Root: { Element: f.contentDocument.body } }] }] };
       window.__press = (button) => { const w = f.contentWindow; for (const n of ["vgp_onbuttondown", "vgp_onbuttonup"]) f.contentDocument.querySelector("button").dispatchEvent(new w.CustomEvent(n, { bubbles: true, cancelable: true, detail: { button } })); };
     });
+    const native = await page.evaluate(() => window.__getThemeSettings().activeTheme);
     const cover = () => page.evaluate(() => { const e = document.querySelector(".psp-xmb-start"); return e ? Number(e.style.opacity) : null; });
     const fire = (...a) => page.evaluate((a) => window.__steam.fire(...a), a);
     const focus = (appid) => fire("focus", { focusedApp: { appid: appid || 769, windowid: 1 }, rgFocusable: appid ? [{ appid, windowid: 5 }] : [] });
@@ -164,7 +165,18 @@ try {
     const black = () => page.evaluate(() => { const e = document.querySelector(".psp-xmb-back"); return e ? Number(getComputedStyle(e).opacity) : null; });
     assert.equal(await black(), 1, "the way back is covered"); await page.waitForTimeout(700); assert.equal(await black(), 1, "until the home is there");
     await page.evaluate(() => window.dispatchEvent(new Event("themehub-game-return"))); await page.waitForTimeout(250); assert.equal(await black(), 1); await page.waitForTimeout(900); assert.equal(await black(), null, "then it goes");
-    assert.equal(await asked(), 0); assert.deepEqual(await menu(), [0, ""]);
+    assert.equal(await asked(), 0); await page.waitForTimeout(700); assert.deepEqual(await menu(), [0, ""]);
+    // ThemeHub loads the theme anew the moment the game is over, while the menu under the question is still open or sliding out
+    for (const wait of [0, 350]) {
+      await page.evaluate(() => { window.DFL.Router.MainRunningApp = { appid: 4084710, gameid: "4084710" }; }); await steam(); await press(11); await press(1);
+      await page.evaluate(() => { const d = document.querySelector("#steam-menu").contentDocument, end = performance.now() + 1100; window.__seen = []; const look = () => { const o = d.documentElement.style.opacity; if (o !== "0") window.__seen.push([window.__menu.m, Math.round(end - performance.now())]); if (performance.now() < end) requestAnimationFrame(look); }; look(); delete window.DFL.Router.MainRunningApp; window.__steam.fire("life", { unAppID: 4084710, bRunning: false }); });
+      await page.waitForTimeout(wait); await page.evaluate(() => window.__updateTheme({ theme: "switch" })); await page.waitForTimeout(60); await page.evaluate((a) => window.__updateTheme({ theme: "native", activeTheme: a }), native);
+      await page.waitForTimeout(1600); assert.deepEqual(await page.evaluate(() => window.__seen), [], `Steam's menu never shows after a game (${wait} ms)`); await page.waitForTimeout(1200); assert.deepEqual(await menu(), [0, ""], "and is itself again afterwards");
+      await steam(); assert.equal(await asked(), 0); assert.deepEqual(await menu(), [1, ""], "Steam's own menu without a game"); await page.evaluate(() => window.__menu.CloseSideMenus());
+    }
+    // the game was left by its own menu; then the Steam button is pressed at once
+    await page.evaluate(() => { window.DFL.Router.MainRunningApp = { appid: 4084710, gameid: "4084710" }; }); await page.waitForTimeout(2200); assert.deepEqual(await menu(), [0, "0"]);
+    await page.evaluate(() => { delete window.DFL.Router.MainRunningApp; window.__steam.fire("life", { unAppID: 4084710, bRunning: false }); }); await page.waitForTimeout(300); assert.deepEqual(await menu(), [0, "0"]); await steam(); assert.deepEqual(await menu(), [1, ""], "visible as soon as it is wanted"); await page.evaluate(() => window.__menu.CloseSideMenus());
     // leaving the theme takes everything away again
     await page.evaluate(() => window.__updateTheme({ theme: "ps3" })); await page.waitForTimeout(2300);
     assert.deepEqual(await page.evaluate(() => [!!window.__pspXmbShell, Object.keys(window.__menu).join(), Object.values(window.__steam.on).reduce((n, s) => n + s.size, 0)]), [false, "m", 0]);
