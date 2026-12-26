@@ -23,7 +23,12 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
   get smaller the further they are from the selected one; with "Console size" they stand edge to edge like the real ones
 - your Steam **collections** as folders inside the Memory Stick, before the games; **SELECT** (the Deck's ⧉ View button, or △ → Folders to
   Show) picks which of them are shown
-- games in the console's order: the newest installed first, and playing one does not move it (ThemeHub's A–Z and Most played still work)
+- games in the console's order: the newest installed first, and playing one does not move it. △ → **Sort Games** (or Settings → Theme
+  Settings) offers Last Played, Name and Play Time too
+- **SteamGridDB**: pictures you choose with the SteamGridDB plugin are used first, and △ on a game → Change Artwork opens its page when it
+  is installed. Settings → Theme Settings → Artwork → SteamGridDB fills in icons, backgrounds and logos for all your games by itself. That
+  needs your own free API key (steamgriddb.com → Preferences → API). The key is stored unencrypted on the Deck and sent only to
+  SteamGridDB, with the app ids of your games, or the names of non-Steam ones
 - one typeface for every menu, close to the console's in width and size (Latin and Cyrillic)
 - backgrounds for newer games too (Steam keeps them at addresses only its own data knows), and pictures cropped around their title and
   characters instead of in the middle
