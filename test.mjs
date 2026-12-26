@@ -70,10 +70,12 @@ try {
     await key(page, "ArrowLeft", 500); await key(page, "ArrowDown", 300);
     // SELECT on the Memory Stick chooses the folders in it
     await page.locator(".dht-xmb-item").first().evaluate((e) => e.dispatchEvent(new CustomEvent("vgp_onbuttondown", { detail: { button: 13 }, bubbles: true, cancelable: true }))); await page.waitForTimeout(400);
-    const n = await page.locator(".dht-psp-choice [aria-checked]").count(); assert.ok(n > 2, "SELECT lists the folders"); await key(page, "ArrowDown", 150); await key(page, "Enter"); await shot(page, "native-folders"); await key(page, "Escape", 400);
+    const n = await page.locator(".dht-psp-choice [aria-checked]").count(); assert.ok(n > 2, "SELECT lists the folders"); await key(page, "ArrowDown", 150); await key(page, "ArrowDown", 150); await key(page, "Enter"); await shot(page, "native-folders"); await key(page, "Escape", 400);
     const inside = async () => { await key(page, "Enter", 600); const c = await page.locator(".dht-xmb-item .dht-xmb-photofolder").count(); await key(page, "ArrowLeft", 500); return c; };
-    assert.equal(await inside(), n - 2); await page.evaluate(() => localStorage.removeItem("dht-psp-hidden-folders"));
+    assert.equal(await inside(), n - 3); await page.evaluate(() => localStorage.removeItem("dht-psp-hidden-folders"));
     assert.match(await page.locator(".dht-xmb-title").first().evaluate((e) => getComputedStyle(e).fontFamily), /PSP XMB/); assert.ok(await page.evaluate(() => document.fonts.check('16px "PSP XMB"')), "the font is loaded");
+    // L2 and R2 never reach ThemeHub, L1 does
+    assert.deepEqual(await page.evaluate(() => [7, 8, 5].map((button) => { let n = 0; const f = () => n++; document.body.addEventListener("vgp_onbuttondown", f); document.querySelector("[data-psp-xmb]").firstElementChild.dispatchEvent(new CustomEvent("vgp_onbuttondown", { detail: { button }, bubbles: true, cancelable: true })); document.body.removeEventListener("vgp_onbuttondown", f); return n; })), [0, 0, 1]);
     // settings go to ThemeHub itself and come back
     const before = await page.evaluate(() => window.__getThemeSettings().theme);
     assert.equal(before, "native");

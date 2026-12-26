@@ -21,13 +21,14 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - the 200 ms slide between categories, with the firmware's easing, and 20 rows a second while you hold a direction
 - games inside the **Memory Stick**, which opens to the right; a game shows its background in place of its name. The pictures
   get smaller the further they are from the selected one; with "Console size" they stand edge to edge like the real ones
-- your Steam **collections** as folders inside the Memory Stick, before the games; **SELECT** (the Deck's ⧉ View button, or △ → Folders to
+- your Steam **collections** as folders inside the Memory Stick, before the games; **SELECT** (the Deck's ⧉ View button, or △ → Items to
   Show) picks which of them are shown
+- games that are only on **another computer** of yours: ✕ streams them from there. **SELECT** → Streamable leaves them out
 - games in the console's order: the newest installed first, and playing one does not move it. △ → **Sort Games** (or Settings → Theme
   Settings) offers Last Played, Name and Play Time too
 - **Library** opens as lists of the menu, not as a separate page: all, installed, not installed and non-Steam games, a search and your
   collections. Only the rows on the screen are drawn, so 600 games scroll like 40
-- **Network → Downloads**: the running download, the queue and every game with an update, each with the console's white bar. ✕ opens the
+- **Network → Downloads**: the running download, the queue and every game with an update (not the finished ones), each with the console's white bar. ✕ opens the
   console's download page (start, pause, cancel); **Update All** queues every update
 - **SteamGridDB**: pictures you choose with the SteamGridDB plugin are used first, and △ on a game → Change Artwork opens its page when it
   is installed. Settings → Theme Settings → Artwork → SteamGridDB fills in icons, backgrounds and logos for all your games by itself. That
@@ -42,11 +43,15 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - **PlayStation Network → PlayStation Store**: the PSP's store page as it looked in 2010, filled with the Steam Store (new releases, top
   sellers, offers, your wishlist, search, prices, screenshots); **What's New** lists the news of the games you
   play; buying opens Steam's own page
-- **PlayStation Network → Account**: a PlayStation-style profile with your picture, Steam level and your achievements as trophies
+- **PlayStation Network → Account**: a PlayStation-style profile with your picture, Steam level and your achievements as trophies,
+  graded by Steam's rarity: gold under 10% of players, silver under 30%, bronze above; all of a game's achievements earn its platinum
 - **Video** with the console's list and player: ✕ pauses, left / right skip ten seconds, △ opens the control panel (screen mode, speed,
   repeat, display)
 - **Settings** sorted like the console's, each with its value on the right; colours change while you move through them
 - **Information** (△ on a game) as the console's own page: play time, last played, size
+- **System Information** and **Battery Information** as on the console: software version, nickname, MAC address; charge, hours left
+- **L2 / R2** do nothing, as the PSP has no such buttons; Settings → System Settings → L2 / R2 Buttons lets them switch ThemeHub's theme again
+- ThemeHub's PSP icons, about 50 pixels wide, are redrawn four times as large with soft edges instead of being stretched
 - the options panel (△) on the right third of the screen, in the theme's colour, its first line beside the selected game
 - the console's ✕ ○ △ □ in every hint (they are the Deck's A B Y X by position)
 - **starting a game** fades to a black screen until the game's window is there, in place of Steam's pages
