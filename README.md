@@ -21,8 +21,9 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - the 200 ms slide between categories, with the firmware's easing, and 20 rows a second while you hold a direction
 - games inside the **Memory Stick**, which opens to the right; a game shows its background in place of its name. The pictures
   get smaller the further they are from the selected one; with "Console size" they stand edge to edge like the real ones
-- your Steam **collections** as folders under the Memory Stick; **SELECT** (the Deck's ⧉ View button, or △ → Folders to Show) picks which
-  of them are shown
+- your Steam **collections** as folders inside the Memory Stick, before the games; **SELECT** (the Deck's ⧉ View button, or △ → Folders to
+  Show) picks which of them are shown
+- games in the console's order: the newest installed first, and playing one does not move it (ThemeHub's A–Z and Most played still work)
 - one typeface for every menu, close to the console's in width and size (Latin and Cyrillic)
 - backgrounds for newer games too (Steam keeps them at addresses only its own data knows), and pictures cropped around their title and
   characters instead of in the middle

@@ -60,16 +60,16 @@ try {
     if (!(await page.locator(".dht-xmb-parents").count())) await key(page, "Enter", 500);
     assert.ok(await page.locator(".dht-xmb-parents").count(), "the Memory Stick opens to the right");
     assert.ok(await page.locator(".dht-xmb-glow").count(), "the selected game glows");
-    await shot(page, "native-games");
+    for (let i = 0; i < 6 && !(await page.locator('.dht-xmb-item[data-selected="true"] .dht-xmb-game-icon').count()); i++) await key(page, "ArrowDown", 250); // past the folders
+    await page.waitForTimeout(500); await shot(page, "native-games");
     await key(page, "y", 500); await shot(page, "native-options");
     await key(page, "Escape", 400); await key(page, "Escape", 500);
     assert.equal(await page.locator(".dht-xmb-parents").count(), 0, "back closes it");
-    // SELECT on the Memory Stick chooses the folders under it
-    const folders = () => page.locator(".dht-xmb-item").evaluateAll((e) => e.map((x) => x.dataset.name)).then((n) => n.slice(n.indexOf("Memory Stick™") + 1));
-    const all = await folders(); assert.ok(all.length > 1, "folders under the Memory Stick");
+    // SELECT on the Memory Stick chooses the folders in it
     await page.locator(".dht-xmb-item").first().evaluate((e) => e.dispatchEvent(new CustomEvent("vgp_onbuttondown", { detail: { button: 13 }, bubbles: true, cancelable: true }))); await page.waitForTimeout(400);
-    assert.equal(await page.locator(".dht-psp-choice [aria-checked]").count(), all.length + 1); await key(page, "ArrowDown", 150); await key(page, "Enter"); await shot(page, "native-folders");
-    assert.deepEqual(await folders(), all.slice(1)); await key(page, "Enter"); assert.deepEqual(await folders(), all); await key(page, "Escape", 400);
+    const n = await page.locator(".dht-psp-choice [aria-checked]").count(); assert.ok(n > 2, "SELECT lists the folders"); await key(page, "ArrowDown", 150); await key(page, "Enter"); await shot(page, "native-folders"); await key(page, "Escape", 400);
+    const inside = async () => { await key(page, "Enter", 600); const c = await page.locator(".dht-xmb-item .dht-xmb-photofolder").count(); await key(page, "ArrowLeft", 500); return c; };
+    assert.equal(await inside(), n - 2); await page.evaluate(() => localStorage.removeItem("dht-psp-hidden-folders"));
     assert.match(await page.locator(".dht-xmb-title").first().evaluate((e) => getComputedStyle(e).fontFamily), /PSP XMB/); assert.ok(await page.evaluate(() => document.fonts.check('16px "PSP XMB"')), "the font is loaded");
     // settings go to ThemeHub itself and come back
     const before = await page.evaluate(() => window.__getThemeSettings().theme);
