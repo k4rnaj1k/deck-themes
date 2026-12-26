@@ -116,7 +116,7 @@ try {
     for (let i = 0; i < 4 && (await row()) !== "Memory Stick™"; i++) await key(page, "ArrowDown", 200); await key(page, "Enter", 700); for (let i = 0; i < 4; i++) await key(page, "ArrowDown", 150);
     // the icons are there with the rows: nothing about them is looked up again
     const art = () => page.evaluate(() => [...document.querySelectorAll(".dht-xmb-item .dht-smart-art img")].map((i) => [i.src, i.style.opacity, i.complete && i.naturalWidth > 0]));
-    for (let i = 0; i < 20 && (await art()).some((x) => x[1] !== "1"); i++) await page.waitForTimeout(200); assert.ok((await art()).length > 3, "game icons");
+    for (let i = 0; i < 100 && (await art()).some((x) => x[1] !== "1"); i++) await page.waitForTimeout(200); const drawn = await art(); assert.ok(drawn.length > 3 && drawn.every((x) => x[1] === "1"), `game icons: ${drawn.map((x) => x[1])}`);
     await page.evaluate(() => { const asked = (window.__asked = []), f = window.fetch, old = document.querySelector("[data-psp-xmb]"); window.fetch = (u, o) => { asked.push(String(u?.url ?? u)); return f(u, o); };
       window.__first = null; const look = () => { const now = document.querySelector("[data-psp-xmb]"), l = now && now !== old ? [...now.querySelectorAll(".dht-xmb-item .dht-smart-art img")] : []; if (l.length) window.__first = l.map((i) => i.style.opacity); else requestAnimationFrame(look); }; look(); });
     assert.equal((await same("a game in the Memory Stick"))[1], "Memory Stick™");

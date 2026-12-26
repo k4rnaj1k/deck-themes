@@ -627,7 +627,7 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..9e650aa 100644
+index c51796f..d618c8d 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
 @@ -1,3 +1,4 @@
@@ -1363,9 +1363,9 @@ index c51796f..9e650aa 100644
        const kids = it.children();
 -      setStack((st) => [...st, { label: it.label, items: kids, sel: 0 }]);
 +      setStack((st) => [...st, { key: it.key, label: it.label, items: kids, sel: accurate ? rowIn(cat.key, st, it.key, it.label, kids) : 0 }]);
-+      selectSound();
-+    } else if (it.choice) {
        selectSound();
++    } else if (it.choice) {
++      selectSound();
 +      setChoice(it.choice());
      } else if (it.game && it.trailer) {
 -      api.playTrailer(it.game);
@@ -1464,8 +1464,8 @@ index c51796f..9e650aa 100644
 +      ], g.name, { page: true });
 +      else menu.open([start, trailer, gameBackgroundPicker.item(g), { label: "Information", action: () => api.details(g) }, { label: "Game Options", action: () => api.nativeMenu(g) }, ...extra], g.name);
 +    } else menu.open([...(gameHome ? [{ label: "Items to Show", action: () => chooseItems() }] : []), ...extra]);
-+  };
-+
+   };
+ 
 +  // Holding a direction moves 20 rows a second on the console (measured on 6.61). Steam repeats a held button more slowly, so
 +  // the rows between two repeats are filled in; they stop with the next press or, after the button is let go, within one repeat.
 +  const held = useRef<{ at: number; timers: ReturnType<typeof setTimeout>[] }>({ at: 0, timers: [] });
@@ -1475,10 +1475,10 @@ index c51796f..9e650aa 100644
 +    if (next === sel) return;
 +    setSel(next);
 +    playSound("move");
-   };
++  };
 +  const stopHeld = () => { held.current.timers.forEach(clearTimeout); held.current.timers = []; };
 +  useEffect(() => stopHeld, []);
- 
++
    const onInput = (p: Press): boolean => {
 +    pressed.current = Date.now(); back.current = undefined;
 +    stopHeld();
@@ -1918,7 +1918,7 @@ index c51796f..9e650aa 100644
                {/* the theme's focus line under the selected row */}
                {selected && vis("focusLine") && <img src={vis("focusLine")} alt="" className="dht-xmb-focusline" style={{ position: "absolute", left: 0, top: ih + L.lineGap * 2, width: Math.min(W - (itemX - iw / 2) - 24, iw + L.textGap + 337 * (lay.box ? lay.box / 48 : 1)), height: Math.max(2, 4 * (lay.box ? lay.box / 48 : 1)), pointerEvents: "none" }} />}
                <div className="dht-xmb-label" style={{ opacity: variant === "psp" && !selected ? fx.textLevel / 100 : 1, boxShadow:"none",filter:"none",background:"transparent",display: "flex", flexDirection: "column", gap: L.lineGap, visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
-@@ -1431,20 +1819,174 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1431,20 +1819,175 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  {selected && it.game && <span style={{ ...label, fontSize: L.subFont - 2, opacity: 0.65 }}>Last played: {fmtLastPlayed(it.game.lastPlayed)}</span>}
                  {selected && it.game && <Badges g={it.game} size={L.subFont - 4} style={{ marginTop: 4 }} />}
                </div>
@@ -1936,15 +1936,16 @@ index c51796f..9e650aa 100644
 +        <div style={{ position: "absolute", inset: 0, filter: fx.bgLevel !== 100 ? `brightness(${fx.bgLevel / 100})` : undefined }}>
 +          <XmbBackground variant={variant} color={color} animate={s.animations && !storeOpen && !viewer && !playing && !incoming} now={now} skin={skin} fx={fx} palette={palette} month={month} />
 +        </div>
-+        {/* the selected game's own backdrop fades in after a moment, like PIC1 on the console */}
++        {/* the selected game's own backdrop fades in after a moment, like PIC1 on the console. (Its key must differ from the install page's, which
++            lies next to it for the same game: with the same one React lost it, and it stayed on the screen for good.) */}
 +        {backdrop && !infoPage && !doomed && !profile && (stockLook ? (
-+          <PspHero key={backdrop.appid} g={backdrop} ratio={W / H}>{(game) =>
++          <PspHero key={`hero${backdrop.appid}`} g={backdrop} ratio={W / H}>{(game) =>
 +            <div className="dht-xmb-pic0" style={{ position: "absolute", left: 172 * nat, right: 12 * nat, top: 96 * nat, bottom: 14 * nat, display: "flex", alignItems: "center", justifyContent: "center" }}>
 +              <Img srcs={game.art.logo} fit="contain" style={{ width: "100%", height: "100%", maxWidth: 250 * nat, maxHeight: 110 * nat, objectFit: "contain", filter: `drop-shadow(0 ${nat}px ${2 * nat}px rgba(0,0,0,0.6))` }} fallback={null} />
 +            </div>}
 +          </PspHero>
 +        ) : (
-+          <div className="dht-xmb-game-backdrop" key={backdrop.appid} style={{ position: "absolute", inset: 0, animation: "dhtPic1 900ms ease-out both" }}>
++          <div className="dht-xmb-game-backdrop" key={`hero${backdrop.appid}`} style={{ position: "absolute", inset: 0, animation: "dhtPic1 900ms ease-out both" }}>
 +            <GameHero g={backdrop} theme={variant} />
 +            <div style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(0,0,0,0.55), rgba(0,0,0,0.25) 60%, rgba(0,0,0,0.15))" }} />
 +          </div>
@@ -2068,7 +2069,7 @@ index c51796f..9e650aa 100644
 -        <MenuView menu={menu} variant={variant === "psp" ? "psp" : "xmb"} art={variant === "psp" && fx.visuals ? { panel: rawSkin?.visuals?.optionMenu, focus: rawSkin?.visuals?.menuFocus } : undefined} />
 +        {variant === "psp" && (stockLook ? <PspMusicScreen W={W} H={H} u={nat} badge={rgb(palette.grid[1])} /> : <XmbMusicScreen W={W} H={H} art={art} />)}
 +        {stockLook && !musicOpen && !viewer && !storeOpen && !playing && !infoPage && !doomed && !profile && <PspOptionsHint key={`${columnKey}/${sel}`} u={nat} on={!!cur?.game || !!cur?.track} away={menu.isOpen || !!choice} />}
-+        {profile && <PspProfile only={typeof profile === "object" ? profile : undefined} user={api.user} lib={api.lib} W={W} H={H} u={nat} onClose={() => setProfile(false)} onFriends={openFriends} />}
++        {profile && <PspProfile only={typeof profile === "object" ? profile : undefined} user={api.user} lib={api.lib} W={W} H={H} u={nat} onClose={() => setProfile(false)} onFriends={openFriends} choose={setChoice} />}
 +        {storeOpen && <PspStore W={W} H={H} lib={api.lib} onClose={() => setStoreOpen(false)} onLaunch={play} />}
 +        {writing && <PspTextDialog title="Enter your SteamGridDB API key." help="Free at steamgriddb.com: Preferences, API. It stays on this device." value="" u={nat} W={W} H={H} onClose={() => { setWriting(false); setGridRev((n) => n + 1); if (!gridKeySet()) setGrid(false); }} save={async (v) => {
 +          if (!validKey(v)) return "A key has 32 characters: digits and the letters a to f.";
@@ -2087,7 +2088,7 @@ index c51796f..9e650aa 100644
 +        {download && <PspDownloadPage {...download} first={api.lib.byId.has(download.appid) && !isComplete(ready(api.lib.byId.get(download.appid)!))} u={nat} H={H} onClose={() => setDownload(null)} />}
 +        {choice && <PspChoicePanel key={choice.title ?? ""} {...choice} tint={glassTint} u={nat} W={W} H={H} mid={catY + L.selGapBelow} ghosts={ghosts} still={hadPanel.current} onClose={() => setChoice(null)} />}
 +        {doomed && <PspDeletePage g={doomed} icon={<PspGameIcon g={doomed} plain />} when={arrived?.[doomed.appid]} u={nat} W={W} H={H} onDone={() => { noteDeleted(doomed.appid); lookAgain(); }} onClose={() => setDoomed(null)} />}
-+        {incoming && <PspInstallPage key={incoming.appid} g={incoming} icon={<PspGameIcon g={incoming} plain />} backdrop={<XmbBackground variant={variant} color={color} animate={s.animations} now={now} skin={skin} fx={fx} palette={palette} month={month} />} u={nat} W={W} H={H} onClose={() => setIncoming(null)} onSteam={() => { const g = incoming; setIncoming(null); api.launch({ ...g, installed: false }); }} />}
++        {incoming && <PspInstallPage key={`install${incoming.appid}`} g={incoming} icon={<PspGameIcon g={incoming} plain />} backdrop={<XmbBackground variant={variant} color={color} animate={s.animations} now={now} skin={skin} fx={fx} palette={palette} month={month} />} u={nat} W={W} H={H} onClose={() => setIncoming(null)} onSteam={() => { const g = incoming; setIncoming(null); api.launch({ ...g, installed: false }); }} />}
 +        {infoPage && (infoPage.question ? <PspQuestionPage {...infoPage.question} u={nat} W={W} H={H} onClose={() => setInfoPage(null)} /> : infoPage.battery ? <PspBatteryPage u={nat} W={W} H={H} onClose={() => setInfoPage(null)} /> : <PspInfoPage image={infoPage.image} square={infoPage.square} rows={infoPage.rows} u={nat} W={W} H={H} onClose={() => setInfoPage(null)} />)}
 +        {playing && <PspVideoPlayer {...playing} nameOf={(v) => (v.kind === "file" || "trailer" in v ? v.name : (v.appid && api.lib.byId.get(v.appid)?.name) || "Steam")} W={W} H={H} u={nat} onClose={(i) => { setSel(clamp(sel + i - playing.index, 0, items.length - 1)); setPlaying(null); }} />}
 +        {viewer && <PspPhotoViewer {...viewer} W={W} H={H} u={nat} onClose={(i) => { setViewer(null); setSel(clamp(sel + i - viewer.index, 0, items.length - 1)); }} />}
@@ -2098,17 +2099,17 @@ index c51796f..9e650aa 100644
      </ThemeRoot>
 diff --git a/src/themes/psp/art.tsx b/src/themes/psp/art.tsx
 new file mode 100644
-index 0000000..535e24a
+index 0000000..330e6d2
 --- /dev/null
 +++ b/src/themes/psp/art.tsx
-@@ -0,0 +1,286 @@
+@@ -0,0 +1,287 @@
 +// Game pictures for the PSP look: where Steam keeps them (newer games have them in folders with generated names, which only Steam's
 +// own data knows) and how they are cropped (the part with the title and the characters stays in view).
 +import { CSSProperties, ReactNode, useEffect, useMemo, useRef, useState } from "react";
-+import { fetchNoCors } from "@decky/api";
 +import type { Game } from "../../library";
 +import { gridArt, gridDone, gridOn, onGrid, wantGrid } from "./grid";
 +import { life } from "./life";
++import { steamGet } from "./polite";
 +
 +const HOST = "https://shared.steamstatic.com/store_item_assets/steam/apps";
 +const g = globalThis as any;
@@ -2126,9 +2127,8 @@ index 0000000..535e24a
 +async function ask(ids: number[]) {
 +  const q = { ids: ids.map((appid) => ({ appid })), context: { language: "english", country_code: "US" }, data_request: { include_assets: true } };
 +  const url = `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(JSON.stringify(q))}`;
-+  const r = g.__testArt ? { ok: true, json: async () => g.__testArt(ids) } : await fetchNoCors(url, { method: "GET" } as any);
-+  if (!r.ok) throw new Error("no answer");
-+  const items: any[] = (await r.json())?.response?.store_items ?? [];
++  const r = g.__testArt ? g.__testArt(ids) : await steamGet(url);
++  const items: any[] = r?.response?.store_items ?? [];
 +  for (const it of items) {
 +    const a = it?.assets, id = Number(it?.appid ?? it?.id);
 +    if (!id) continue;
@@ -2202,6 +2202,8 @@ index 0000000..535e24a
 +// them again left the icons empty for a moment.
 +const kept: { looks: Map<string, Look | null>; failed: Map<string, number>; icons: Map<string, HTMLImageElement> } = (g.__pspXmbPictures ??= { looks: new Map(), failed: new Map(), icons: new Map() });
 +const { looks, failed, icons } = kept, seen = new Set<string>(), lost = new Set<string>();
++/** Looks are kept under the whole address; Steam's own pictures (the ones the user chose, too) come with a short one. */
++const lookOf = (src: string): Look | null | undefined => { const l = looks.get(src); if (l !== undefined || !src || /^(https?|data|blob):/.test(src)) return l; try { return looks.get(new URL(src, document.baseURI).href); } catch { return undefined; } };
 +/** The latest icons stay loaded (as files, not as pixels) while another page or a game is in front. */
 +const keepIcon = (shown: HTMLImageElement) => { const u = shown.currentSrc || shown.src; let img = icons.get(u); if (!img) { img = new Image(); if (shown.crossOrigin != null) img.crossOrigin = shown.crossOrigin; img.src = u; } icons.delete(u); icons.set(u, img); if (icons.size > 30) icons.delete(icons.keys().next().value!); };
 +/** This game may be given other pictures now, at the same addresses. */
@@ -2285,7 +2287,7 @@ index 0000000..535e24a
 +  const src = srcs[cur.i], shown = useRef("");
 +  shown.current = src;
 +  useEffect(() => () => { shown.current = ""; }, []);
-+  const look = cur.look !== undefined ? cur.look : looks.get(src);
++  const look = cur.look !== undefined ? cur.look : lookOf(src);
 +  const crop = useMemo(() => cropFor(look ?? null, ratio, whole), [look, ratio, whole]), part = crop.scale;
 +  if (!src) return <>{fallback}</>;
 +  // shown smaller, the picture keeps the full width (or height) of what is left after cropping the rest
@@ -2305,7 +2307,7 @@ index 0000000..535e24a
 +export function useFocus(src: string | undefined, ratio: number): string | undefined {
 +  const [, tick] = useState(0);
 +  useEffect(() => {
-+    if (!src || looks.has(src) || lost.has(src)) return;
++    if (!src || lookOf(src) !== undefined || lost.has(src)) return;
 +    let on = true;
 +    const img = new Image(); img.crossOrigin = "anonymous";
 +    img.onload = () => { void lookAt(img).then((l) => { looks.set(src, l); if (on) tick((n) => n + 1); }); };
@@ -2313,7 +2315,7 @@ index 0000000..535e24a
 +    img.src = src;
 +    return () => { on = false; };
 +  }, [src]);
-+  const l = src ? looks.get(src) : undefined;
++  const l = src ? lookOf(src) : undefined;
 +  if (src && lost.has(src)) return "50% 50%";
 +  return l === undefined ? undefined : cropFor(l, ratio, false).position;
 +}
@@ -2938,7 +2940,7 @@ index 0000000..c674ff4
 +}
 diff --git a/src/themes/psp/install.tsx b/src/themes/psp/install.tsx
 new file mode 100644
-index 0000000..9ad2a14
+index 0000000..29842f2
 --- /dev/null
 +++ b/src/themes/psp/install.tsx
 @@ -0,0 +1,191 @@
@@ -2952,7 +2954,7 @@ index 0000000..9ad2a14
 +import type { Game } from "../../library";
 +import { updateErrorText, useDownloads } from "../../downloads";
 +import { dialogParts } from "./dialogs";
-+import { attempt, glob, hold, installs, readTerms, release, releaseLater, Request, S, Terms, THEIRS } from "./installWizard";
++import { attempt, cancelLate, glob, hold, installs, readTerms, release, releaseLater, Request, S, Terms, THEIRS } from "./installWizard";
 +import { Storage, storages } from "./storage";
 +import { ChoiceGlow, cut, FADE_IN, FadeIn, pspText, Spinner } from "./ui";
 +
@@ -2971,7 +2973,7 @@ index 0000000..9ad2a14
 +  const leave = (cancel: boolean) => {
 +    if (flow.over && cancel) cancel = false;
 +    flow.over = true;
-+    if (cancel) flow.cancel?.();
++    if (cancel) { flow.cancel?.(); if (!flow.seen) cancelLate(g.appid); }
 +    setStep("gone"); setTimeout(() => { releaseLater(1500); if (alive.current) ends.current.onClose(); }, 380);
 +  };
 +  const toSteam = () => { if (flow.over) return; flow.over = true; release(); if (flow.seen) ends.current.onClose(); else ends.current.onSteam(); };
@@ -3135,10 +3137,10 @@ index 0000000..9ad2a14
 +}
 diff --git a/src/themes/psp/installWizard.ts b/src/themes/psp/installWizard.ts
 new file mode 100644
-index 0000000..0a8e9d1
+index 0000000..13a143e
 --- /dev/null
 +++ b/src/themes/psp/installWizard.ts
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,63 @@
 +// Steam's own install wizard, driven through the same calls its dialogs use.
 +import { fetchNoCors } from "@decky/api";
 +import type { Game } from "../../library";
@@ -3158,6 +3160,7 @@ index 0000000..0a8e9d1
 + *  used: while this page is in charge, only this page may cancel. */
 +let held: { api: any; own: boolean; original: any; mine: any; cancel: () => void; timer?: ReturnType<typeof setTimeout> } | null = null;
 +export function hold(): (() => void) | null {
++  notLate();
 +  if (held) { clearTimeout(held.timer); return held.cancel; }
 +  const api = installs(), original = api?.CancelInstall;
 +  if (typeof original !== "function") return null;
@@ -3174,6 +3177,19 @@ index 0000000..0a8e9d1
 +  if (h.api.CancelInstall === h.mine) attempt(() => { if (h.own) h.api.CancelInstall = h.original; else delete h.api.CancelInstall; });
 +}
 +export const releaseLater = (ms: number) => { if (held) { clearTimeout(held.timer); held.timer = setTimeout(release, ms); } };
++
++let notLate = () => {};
++/** Left before Steam had answered: its wizard may still open a moment later, and is cancelled then. */
++export function cancelLate(appid: number) {
++  notLate();
++  let t = setTimeout(() => notLate(), 20_000), first = true;
++  const reg = attempt(() => installs().RegisterForShowInstallWizard((e: Request) => {
++    if (!e?.eInstallState || e.eInstallState >= S.Complete || (e.currentAppID && e.currentAppID !== appid)) return;
++    if (first) { first = false; clearTimeout(t); t = setTimeout(() => notLate(), 3000); } // (it may go on for a step or two)
++    release(); attempt(() => installs().CancelInstall());
++  }));
++  notLate = () => { notLate = () => {}; clearTimeout(t); attempt(() => reg?.unregister?.()); };
++}
 +
 +/** Steam's games that are not on this device, in a Steam (and browser) that can do it; otherwise Steam's own way is taken. */
 +export function canInstall(g: Game): boolean {
@@ -3395,7 +3411,7 @@ index 0000000..b2d1c23
 +}
 diff --git a/src/themes/psp/menus.tsx b/src/themes/psp/menus.tsx
 new file mode 100644
-index 0000000..81cb9cf
+index 0000000..8482d4d
 --- /dev/null
 +++ b/src/themes/psp/menus.tsx
 @@ -0,0 +1,96 @@
@@ -3450,9 +3466,9 @@ index 0000000..81cb9cf
 +  );
 +}
 +
-+export interface PspChoice { options: { label: string; swatch?: string; /** a row with its own submenu */ open?: () => void }[]; value: number; /** shown live while moving through the list; undefined = the old value again */ preview?: (i: number | undefined) => void; pick: (i: number) => void; title?: string; /** a list to tick: ✕ ticks and the panel stays open */ checked?: (i: number) => boolean; /** a submenu: ○ leads back to the menu it came from */ back?: () => void; /** the row selected at first, when it is not the value */ start?: number }
++export interface PspChoice { /** the panel's own colour, on a page that is not in the menu's */ colour?: string; options: { label: string; /** at the right edge */ note?: string; swatch?: string; /** a row with its own submenu */ open?: () => void }[]; value: number; /** shown live while moving through the list; undefined = the old value again */ preview?: (i: number | undefined) => void; pick: (i: number) => void; title?: string; /** a list to tick: ✕ ticks and the panel stays open */ checked?: (i: number) => boolean; /** a submenu: ○ leads back to the menu it came from */ back?: () => void; /** the row selected at first, when it is not the value */ start?: number }
 +/** The console's list of values: a panel on the right quarter, the marked value beside the setting it belongs to. */
-+export function PspChoicePanel({ options, value, preview, pick, title, checked, back, start, u, W, H, mid = H / 2, tint, ghosts, still, onClose }: PspChoice & { ghosts?: RefObject<HTMLDivElement | null>; still?: boolean; u: number; W: number; H: number; /** the middle of the row it belongs to */ mid?: number; tint: string; onClose: () => void }) {
++export function PspChoicePanel({ options, value, preview, pick, title, checked, back, start, u, W, H, mid = H / 2, tint, ghosts, still, colour, onClose }: PspChoice & { ghosts?: RefObject<HTMLDivElement | null>; still?: boolean; u: number; W: number; H: number; /** the middle of the row it belongs to */ mid?: number; tint: string; onClose: () => void }) {
 +  const [sel, setSel] = useState(Math.max(0, start ?? value));
 +  const moved = useRef(false);
 +  const list = useRef<HTMLDivElement>(null), panel = usePanel(ghosts, still || !!back || start != null);
@@ -3478,7 +3494,7 @@ index 0000000..81cb9cf
 +    <div className="dht-psp-choice" style={{ position: "absolute", inset: 0, zIndex: 45 }} onClick={(e) => { if (e.target === e.currentTarget) input.current("b"); }}>
 +      <style>{panelCss(u)}</style>
 +      {/* between a menu and its submenu the panel stays where it is */}
-+      <div ref={panel.ref} style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: checked ? W / 3 : 140 * u, background: panelGlass(tint), animation: panel.animation }}>
++      <div ref={panel.ref} style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: checked || options.some((o) => o.note) ? W / 3 : 140 * u, background: panelGlass(colour ?? tint), animation: panel.animation }}>
 +        {title && <div style={{ ...pspText, ...cut, position: "absolute", left: 6 * u, right: 6 * u, top: top - 20 * u, height: 17 * u, lineHeight: `${16 * u}px`, fontSize: 12 * u, borderBottom: `${Math.max(1, 0.6 * u)}px solid rgba(255,255,255,0.6)` }}>{title}</div>}
 +        {checked && <div style={{ ...pspText, position: "absolute", left: 6 * u, right: 6 * u, bottom: 5 * u, display: "flex", gap: 10 * u, fontSize: 11 * u }}><KeyHint k="A" u={u} label={options[sel]?.open ? "Enter" : checked(sel) ? "Hide" : "Show"} /><KeyHint k="B" u={u} label="Back" /></div>}
 +        <div ref={list} style={{ position: "absolute", left: 0, right: 0, top, maxHeight: Math.min(room, H - top - 12 * u - foot), overflow: "hidden" }}>
@@ -3486,7 +3502,7 @@ index 0000000..81cb9cf
 +            <div key={i} role="button" data-selected={i === sel} aria-checked={o.open ? undefined : checked?.(i)} aria-haspopup={o.open ? "menu" : undefined} onClick={() => { if (o.open) { playSound("select"); o.open(); return; } if (checked) go(i); pick(i); if (!checked) onClose(); }} style={{ ...pspText, ...cut, height: pitch, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 6 * u, padding: `0 ${6 * u}px`, fontSize: 14 * u, position: "relative" }}>
 +              {i === sel && <RowBar u={u} h={16.5 * u} late={!moved.current} />}
 +              {checked && (o.open ? <span style={{ width: 11 * u, flex: "none" }} /> : <svg viewBox="0 0 12 12" width={11 * u} height={11 * u} style={{ flex: "none", position: "relative" }}><rect x="0.7" y="0.7" width="10.6" height="10.6" rx="1.4" fill="rgba(0,0,0,0.25)" stroke="#fff" strokeWidth="1.1" />{checked(i) && <path d="M2.8 6.2 5.1 8.600 9.300 3.400" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}</svg>)}
-+              {o.swatch && <span style={{ width: 13 * u, height: 13 * u, flex: "none", background: o.swatch, boxShadow: "0 1px 2px rgba(0,0,0,0.4)", position: "relative" }} />}<span style={{ ...cut, position: "relative", flex: o.open ? 1 : undefined }}>{o.label}</span>
++              {o.swatch && <span style={{ width: 13 * u, height: 13 * u, flex: "none", background: o.swatch, boxShadow: "0 1px 2px rgba(0,0,0,0.4)", position: "relative" }} />}<span style={{ ...cut, position: "relative", flex: o.open || o.note ? 1 : undefined }}>{o.label}</span>{o.note && <span style={{ flex: "none", position: "relative", fontSize: 12 * u, opacity: 0.88 }}>{o.note}</span>}
 +              {o.open && <MoreArrow u={u} />}
 +            </div>
 +          ))}
@@ -3619,35 +3635,36 @@ index 0000000..09a05e0
 +}
 diff --git a/src/themes/psp/news.ts b/src/themes/psp/news.ts
 new file mode 100644
-index 0000000..65ef1ff
+index 0000000..c79ddc9
 --- /dev/null
 +++ b/src/themes/psp/news.ts
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,37 @@
 +// News of the games you play, from Steam's public news feed (what Steam's own home shows under "What's New").
 +import { useEffect, useState } from "react";
-+import { fetchNoCors } from "@decky/api";
 +import type { Game } from "../../library";
 +import { plain } from "./markup";
++import { steamGet } from "./polite";
 +
 +export interface NewsItem { id: string; appid: number; game: string; title: string; /** without its markup */ text: string; /** as Steam sends it */ body?: string; date: number }
 +
-+let cache: { at: number; key: string; list: NewsItem[] } | null = null, running: Promise<NewsItem[]> | null = null;
++const kept = globalThis as { __pspXmbNews?: { at: number; key: string; list: NewsItem[] } };
++let running: Promise<NewsItem[]> | null = null;
 +async function one(game: Game): Promise<NewsItem[]> {
-+  const r = await fetchNoCors(`https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=${game.appid}&count=3&feeds=steam_community_announcements`, { method: "GET" } as any);
-+  if (!r.ok) return [];
-+  return ((await r.json())?.appnews?.newsitems ?? []).map((n: any): NewsItem => ({ id: String(n.gid), appid: game.appid, game: game.name, title: String(n.title ?? "").trim(), text: plain(String(n.contents ?? "")), body: String(n.contents ?? ""), date: Number(n.date) || 0 }));
++  const r = await steamGet(`https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=${game.appid}&count=3&feeds=steam_community_announcements`);
++  return (r?.appnews?.newsitems ?? []).map((n: any): NewsItem => ({ id: String(n.gid), appid: game.appid, game: game.name, title: String(n.title ?? "").trim(), text: plain(String(n.contents ?? "")), body: String(n.contents ?? ""), date: Number(n.date) || 0 }));
 +}
 +export async function loadNews(games: Game[]): Promise<NewsItem[]> {
 +  const test = (globalThis as any).__testNews;
 +  if (test) return test;
 +  if (!(globalThis as any).appStore) return []; // no Steam around (the browser preview)
 +  const mine = games.filter((x) => !x.shortcut && (x.lastPlayed || x.installed)).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 15), key = mine.map((x) => x.appid).join();
++  const cache = kept.__pspXmbNews;
 +  if (cache?.key === key && Date.now() - cache.at < 15 * 60_000) return cache.list;
 +  running ??= (async () => {
 +    const out: NewsItem[] = [], rest = [...mine];
 +    await Promise.all(Array.from({ length: 5 }, async () => { for (let x = rest.shift(); x; x = rest.shift()) out.push(...(await one(x).catch(() => []))); }));
 +    out.sort((a, b) => b.date - a.date);
-+    if (out.length) cache = { at: Date.now(), key, list: out.slice(0, 30) };
++    if (out.length) kept.__pspXmbNews = { at: Date.now(), key, list: out.slice(0, 30) };
 +    return out.slice(0, 30);
 +  })().finally(() => { running = null; });
 +  return running;
@@ -3808,25 +3825,28 @@ index 0000000..63d369c
 +}
 diff --git a/src/themes/psp/order.ts b/src/themes/psp/order.ts
 new file mode 100644
-index 0000000..06859c3
+index 0000000..06da1eb
 --- /dev/null
 +++ b/src/themes/psp/order.ts
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,132 @@
 +// The PSP lists the games of a Memory Stick by when they were put there, newest first; playing one does not move it.
 +// Steam keeps no installation date: what it calls "last played or installed" moves with every start. So the day is noted down when a game
 +// arrives. For games that were here before, the oldest thing in the game's own folder tells it (read through Decky's file list: names
 +// and dates only); until that is known, the day they joined the library stands in.
++// Steam knows nothing about when a non-Steam game was added, only when it was last played. Those that come while the theme is there get their
++// day, too; for the others, the files of the program (an emulator, often) tell it, and without any they count as the oldest.
 +// A game that is only gone for a while (an SD card that is out, or read a moment after Steam starts) keeps its day when it is back.
 +import type { Game } from "../../library";
 +import type { SortMode } from "../../settings";
 +import { isHere } from "./remote";
-+const KEY = "dht-psp-installed", FOUND = "dht-psp-installed-found-2", GONE = "dht-psp-installed-gone";
++const KEY = "dht-psp-installed", FOUND = "dht-psp-installed-found-2", GONE = "dht-psp-installed-gone", OWN = "dht-psp-installed-own";
 +type Times = Record<string, number>;
 +const load = (key: string): Times | null => { try { const v = JSON.parse(localStorage.getItem(key) ?? "null"); return v && typeof v === "object" ? v : null; } catch { return null; } };
 +const save = (key: string, v: Times) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* kept until Steam restarts */ } };
 +let kept: Times | null = null;
 +const first = load("dht-psp-installed-found") ?? {}; // up to 1.8.7; it also holds days on which a game had only come back
 +const found: Times = load(FOUND) ?? {}, gone: Times = load(GONE) ?? {}; // gone: 1 = not here at the moment, 2 = deleted from the menu
++const own: Times = load(OWN) ?? {}, OLDEST = 1; // non-Steam games; 0 = not looked up yet
 +const tried = new Set<number>(), back = new Set<number>(); // folders looked up; games that were gone for a while
 +const keep = () => save(FOUND, found);
 +
@@ -3836,9 +3856,11 @@ index 0000000..06859c3
 +/** Notes when each game on this device arrived. `games`: the whole library, whatever the lists show. `fetched`: Steam has downloaded it just now (not an update of it). */
 +export function noteInstalled(games: Iterable<Game>, now = Math.floor(Date.now() / 1000), fetched: (appid: number) => boolean = () => false): Times {
 +  const saved = load(KEY) ?? kept, times: Times = { ...saved };
-+  let changed = false, dates = false, away = false;
++  let changed = false, dates = false, away = false, added = false;
++  const others = Object.keys(own).length > 0; // the first time, all of them are there: none is new
 +  for (const g of games) {
 +    const id = g.appid, here = isHere(g), a = g.overview ?? {}, bought = Number(a.rt_purchased_time) || 0;
++    if (g.shortcut) { if (own[id] === undefined) { own[id] = others ? now : 0; added = true; } if (times[id] !== own[id]) { times[id] = own[id]; changed = true; } continue; }
 +    if (!here) {
 +      if (id in times && !gone[id]) { gone[id] = 1; away = true; }
 +      if (!g.installed) continue;
@@ -3853,33 +3875,60 @@ index 0000000..06859c3
 +  kept = times;
 +  if (changed) save(KEY, times);
 +  if (dates) keep();
++  if (added) save(OWN, own);
 +  if (away) save(GONE, gone);
 +  return times;
 +}
 +
 +// ───────────── the date of the game's folder ─────────────
 +const g_ = globalThis as any;
++async function detailsOf(appid: number, there: (d: any) => unknown): Promise<any> {
++  const ds = g_.appDetailsStore, get = () => ds?.GetAppDetails?.(appid);
++  if (!there(get())) { await ds?.RequestAppDetails?.(appid); for (let i = 0; i < 10 && !there(get()); i++) await new Promise((r) => setTimeout(r, 100)); }
++  return get();
++}
 +async function folderOf(appid: number): Promise<string> {
-+  const ds = g_.appDetailsStore, path = () => ds?.GetAppDetails?.(appid)?.strInstallFolder;
-+  if (!path()) { await ds?.RequestAppDetails?.(appid); for (let i = 0; i < 10 && !path(); i++) await new Promise((r) => setTimeout(r, 100)); }
-+  const p = String(path() ?? "");
++  const p = String((await detailsOf(appid, (d) => d?.strInstallFolder))?.strInstallFolder ?? "");
 +  return /[\\/]steamapps[\\/]common[\\/][^\\/]+/i.test(p) && !p.includes("..") ? p : "";
 +}
++type Entry = { name?: string; created?: number };
++const real = (n: unknown) => { const t = Number(n); return t > 1_000_000_000 && t < Date.now() / 1000 + 86400 ? t : Infinity; };
++async function filesIn(dir: string | null): Promise<{ at: string; files: Entry[] }> {
++  const r = await g_.DeckyBackend.call("utilities/filepicker_ls", dir, true, true, [], true, "created_asc", null, 1, 1000);
++  return { at: String(r?.realpath ?? ""), files: r?.files ?? [] };
++}
++const oldest = (files: Entry[]) => Math.min(Infinity, ...files.map((f) => real(f?.created)));
++const COMMON = /^(home|deck|desktop|downloads|documents|applications|games|s?bin|opt|usr|mnt|media)$/i; // folders of many programs: only the file itself counts
++/** When the program behind a non-Steam game came here: the oldest thing in its folder, in its Flatpak data or, for EmuDeck's emulators
++ *  (whose start files are written anew with every update), in EmuDeck's folder. */
++async function programDate(g: Game): Promise<number> {
++  const d = await detailsOf(g.appid, (x) => x?.strShortcutExe), exe = String(d?.strShortcutExe ?? "").trim(), all = `${exe} ${d?.strLaunchOptions ?? ""}`;
++  if (!exe) return 0;
++  const path = (/^"([^"]+)"/.exec(exe)?.[1] ?? exe).replace(/\\/g, "/"), cut = path.lastIndexOf("/"), dir = path.slice(0, cut), name = path.slice(cut + 1), emu = /(?:^|["\s=])(\/[^"]*?\/Emulation)\//.exec(all)?.[1], flat = /\bflatpak\b/.test(all) ? /\brun\b.*?\s"?([a-z][\w-]*(?:\.[\w-]+){2,})/i.exec(all)?.[1] : undefined;
++  const look = async (from: string, just?: string) => { if (from.includes("..")) return Infinity; try { const { files } = await filesIn(from); return oldest(just ? files.filter((f) => f.name === just) : files); } catch { return Infinity; } };
++  let day = Infinity;
++  if (emu) day = Math.min(await look(emu), await look(`${emu}/tools`));
++  if (flat) { const home = await filesIn(null).then((r) => r.at, () => ""); day = Math.min(day, await look(`${home || "/home/deck"}/.var/app/${flat}`), await look(`/var/lib/flatpak/app/${flat}`)); }
++  else if (cut > 0 && !/^\/(usr|bin|opt)\//.test(path)) day = Math.min(day, await look(dir, COMMON.test(dir.slice(dir.lastIndexOf("/") + 1)) || /^\w:$/.test(dir) || /^\/(home|run\/media)\/[^/]+$/.test(dir) ? name : undefined));
++  if (day === Infinity) return OLDEST;
++  return Math.floor(Math.min(day, real(g.overview?.rt_last_time_played), real(g.overview?.rt_custom_image_mtime)));
++}
++
 +/** Looks the dates of the installed games up, one after another; `changed` runs once for all that were found. */
 +export function findDates(games: Iterable<Game>, changed: () => void): () => void {
 +  let on = true, news = false;
-+  const list = [...games].filter((g) => isHere(g) && !g.shortcut && (!found[g.appid] || back.has(g.appid)) && !tried.has(g.appid));
++  const list = [...games].filter((g) => (g.shortcut ? !own[g.appid] : isHere(g) && (!found[g.appid] || back.has(g.appid))) && !tried.has(g.appid));
 +  if (!list.length || typeof g_.DeckyBackend?.call !== "function") return () => {};
 +  void (async () => {
 +    for (const g of list) {
 +      if (!on) break;
 +      tried.add(g.appid);
 +      try {
++        if (g.shortcut) { const day = await programDate(g); if (day) { own[g.appid] = day; save(OWN, own); news = true; } continue; }
 +        const dir = await folderOf(g.appid);
 +        if (!dir) continue;
-+        const r = await g_.DeckyBackend.call("utilities/filepicker_ls", dir, true, true, [], true, "created_asc", null, 1, 1000);
-+        const dates = ((r?.files ?? []) as any[]).map((f) => Number(f?.created)).filter((n) => n > 1_000_000_000 && n < Date.now() / 1000 + 86400);
-+        if (dates.length) { const day = Math.max(back.has(g.appid) ? found[g.appid] ?? 0 : 0, Math.floor(Math.min(first[g.appid] || Infinity, ...dates))); if (found[g.appid] !== day) { found[g.appid] = day; keep(); news = true; } }
++        const date = oldest((await filesIn(dir)).files);
++        if (date < Infinity) { const day = Math.max(back.has(g.appid) ? found[g.appid] ?? 0 : 0, Math.floor(Math.min(first[g.appid] || Infinity, date))); if (found[g.appid] !== day) { found[g.appid] = day; keep(); news = true; } }
 +        back.delete(g.appid);
 +      } catch { /* another Decky version: the other dates stay */ }
 +      await new Promise((r) => setTimeout(r, 40));
@@ -3890,7 +3939,7 @@ index 0000000..06859c3
 +}
 +
 +/** Newest first; games that are not installed follow, in the order they were given. */
-+export const byInstalled = (games: Game[], times: Times, turned = false) => [...games].sort((x, y) => Number(y.installed) - Number(x.installed) || (x.installed ? ((times[y.appid] ?? 0) - (times[x.appid] ?? 0)) * (turned ? -1 : 1) : 0));
++export const byInstalled = (games: Game[], times: Times, turned = false) => [...games].sort((x, y) => Number(y.installed) - Number(x.installed) || (x.installed ? ((times[y.appid] ?? 0) - (times[x.appid] ?? 0)) * (turned ? -1 : 1) || (x.name ?? "").localeCompare(y.name ?? "") : 0));
 +
 +// ───────────── the user's choice ─────────────
 +export const ORDERS = [["installed", "Date Installed"], ["played", "Last Played"], ["name", "Name"], ["time", "Play Time"]] as const;
@@ -4048,14 +4097,69 @@ index 0000000..26456e9
 +  }
 +  return { stack, whole };
 +}
+diff --git a/src/themes/psp/polite.ts b/src/themes/psp/polite.ts
+new file mode 100644
+index 0000000..591d3a5
+--- /dev/null
++++ b/src/themes/psp/polite.ts
+@@ -0,0 +1,49 @@
++// Everything this theme asks Steam's public web service goes through here, so that Steam never has to turn it away: a few questions at a
++// time with a pause between them, what the user waits for before background work, a limit for any five minutes, and a long rest when Steam says
++// it was too much. The counters are kept outside of the theme, which ThemeHub loads anew on every way back to the menu.
++import { fetchNoCors } from "@decky/api";
++import { life } from "./life";
++
++const g = globalThis as any, REST = "dht-psp-steam-rest";
++export const LIMITS = { span: 300_000, all: 150, back: 80, gap: 150, backGap: 2000, atOnce: 3, rest: 300_000, most: 6 * 3600_000 };
++const state: { times: number[]; until: number; strikes: number; no: number; open: number; last: number; lastBack: number } = (g.__pspXmbPolite ??= { times: [], until: (() => { try { return Number(localStorage.getItem(REST)) || 0; } catch { return 0; } })(), strikes: 0, no: 0, open: 0, last: 0, lastBack: 0 });
++interface Job { url: string; back: boolean; done: (v: any) => void; no: (e: Error) => void }
++const front: Job[] = [], back: Job[] = [];
++let timer: ReturnType<typeof setTimeout> | undefined;
++
++/** Steam has asked for less: nothing is asked for a while. (The clock may have been set back meanwhile.) */
++export const resting = () => { const left = state.until - Date.now(); return left > 0 && left <= LIMITS.most; };
++function rest(seconds: number) {
++  state.until = Date.now() + Math.min(LIMITS.most, Math.max(seconds * 1000, LIMITS.rest * 2 ** state.strikes++)); state.no = 0;
++  try { localStorage.setItem(REST, String(state.until)); } catch { /* until Steam restarts */ }
++}
++/** How long the next question has to wait. */
++function wait(b: boolean, now: number) {
++  while (state.times.length && now - state.times[0] >= LIMITS.span) state.times.shift();
++  const most = b ? LIMITS.back : LIMITS.all, full = state.times.length >= most ? state.times[state.times.length - most] + LIMITS.span - now : 0;
++  return Math.max(full, state.last + LIMITS.gap - now, b ? state.lastBack + LIMITS.backGap - now : 0);
++}
++function next() {
++  clearTimeout(timer); timer = undefined;
++  if (!life.on) back.splice(0).forEach((j) => j.no(new Error("the menu is closed")));
++  if (resting()) { [...front.splice(0), ...back.splice(0)].forEach((j) => j.no(new Error("resting"))); return; }
++  const list = front.length ? front : back;
++  if (!list.length || state.open >= LIMITS.atOnce) return;
++  const now = Date.now(), b = list === back, left = wait(b, now);
++  if (left > 0) { timer = setTimeout(next, Math.min(left, 1000)); return; }
++  const job = list.shift()!;
++  state.times.push(now); state.last = now; if (b) state.lastBack = now;
++  state.open++;
++  void (async () => {
++    try {
++      const r: Response = await Promise.race([(g.__testSteam ?? fetchNoCors)(job.url, { method: "GET" }), new Promise<never>((_, no) => setTimeout(() => no(new Error("no answer")), 10_000))]);
++      if (r.status === 429 || r.status === 503 || (r.status === 403 && ++state.no >= 5)) rest(Number(r.headers?.get?.("retry-after")) || 0); // (a single 403 is about that game)
++      if (!r.ok) throw new Error(String(r.status));
++      state.strikes = state.no = 0;
++      job.done(await r.json());
++    } catch (e) { job.no(e as Error); } finally { state.open = Math.max(0, state.open - 1); next(); }
++  })();
++  next();
++}
++/** `later`: background work, which waits for everything else and ends with the menu. */
++export function steamGet(url: string, later = false): Promise<any> { return new Promise((done, no) => { (later ? back : front).push({ url, back: later, done, no }); next(); }); }
 diff --git a/src/themes/psp/profile.tsx b/src/themes/psp/profile.tsx
 new file mode 100644
-index 0000000..60f32d1
+index 0000000..6b6c3a3
 --- /dev/null
 +++ b/src/themes/psp/profile.tsx
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,212 @@
 +// PlayStation Network → Account: a PlayStation-style profile filled with your Steam account. Trophies are Steam achievements;
-+// their grade comes from Steam's rarity, the share of the game's players who have one. All of a game's achievements earn its platinum.
++// their grade comes from Steam's rarity, the share of the game's players who have one (rarity.ts). All of a game's achievements earn its platinum.
 +import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 +import { fetchNoCors } from "@decky/api";
 +import { Ach, loadAchievements, loadedAchievements, useAchievementList } from "../../activity";
@@ -4066,17 +4170,22 @@ index 0000000..60f32d1
 +import { FADE_IN, FadeIn, KeyHint, pspText, Spinner } from "./ui";
 +import { SmartArt, usePspArt } from "./art";
 +import { life } from "./life";
++import type { PspChoice } from "./menus";
++import { resting } from "./polite";
++import { loadSets, setsDone, setsIn, setsOf, withShares } from "./rarity";
 +
 +const cut: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis" };
-+const CUP = { platinum: ["#e9f8ff", "#74aed6"], gold: ["#ffe58a", "#d79a16"], silver: ["#f3f3f3", "#9a9ca2"], bronze: ["#f0b98a", "#a85f2c"] } as const;
-+export type Grade = keyof typeof CUP;
++const CUP = { platinum: ["#e9f8ff", "#74aed6"], gold: ["#ffe58a", "#d79a16"], silver: ["#f3f3f3", "#9a9ca2"], bronze: ["#f0b98a", "#a85f2c"], plain: ["#dfe5ee", "#7f8a9c"] } as const;
++/** plain = its rarity is not known (yet) */
++type Shade = keyof typeof CUP;
++export type Grade = Exclude<Shade, "plain">;
 +const GRADES: Grade[] = ["platinum", "gold", "silver", "bronze"];
 +/** Under 10% is what Steam itself marks as rare. `rated`: Steam has the shares of this game (without them every one reads 0). */
 +export const gradeOf = (a: Ach, rated = true): Grade => { const p = rated ? a.percent : undefined; return p === undefined || !(p >= 0) ? "bronze" : p < 10 ? "gold" : p < 30 ? "silver" : "bronze"; };
 +export const isRated = (list: Ach[]) => list.some((a) => (a.percent ?? 0) > 0);
 +const share = (a: Ach) => (a.percent !== undefined && a.percent >= 0 ? `${Math.max(a.percent, 0.1).toFixed(1)}%` : "");
 +let ids = 0;
-+export function Cup({ grade, size }: { grade: Grade; size: number }) {
++export function Cup({ grade, size }: { grade: Shade; size: number }) {
 +  const [id] = useState(() => `dht-cup-${ids++}`), [a, b] = CUP[grade];
 +  return <svg viewBox="0 0 24 24" width={size} height={size} style={{ display: "block", flex: "none", filter: "drop-shadow(0 1px 1px rgba(0,0,0,.45))" }}><defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={a} /><stop offset="1" stopColor={b} /></linearGradient></defs>
 +    <path d="M7 5H3.500q0 6 5 7M17 5h3.500q0 6-5 7" fill="none" stroke={b} strokeWidth="1.800" /><path d="M6.500 2.500h11q0 9-3.800 11.500v3H16l1.500 4.500h-11L8 17h2.300v-3Q6.500 11.500 6.500 2.500z" fill={`url(#${id})`} /></svg>;
@@ -4088,30 +4197,32 @@ index 0000000..60f32d1
 +interface Count { unlocked: number; total: number; grades?: [number, number, number] } // gold, silver, bronze
 +const KEPT = "dht-psp-trophies-v2";
 +try { localStorage.removeItem("dht-psp-trophies-v1"); } catch { /* (without grades) */ }
-+const kept: Record<string, [number, number, number, number, number, number, number?]> = (() => { try { return JSON.parse(localStorage.getItem(KEPT) ?? "{}") ?? {}; } catch { return {}; } })(); // unlocked, all, when, gold, silver, bronze, 1 = Steam had the shares
++const kept: Record<string, [number, number, number, number, number, number, number?]> = (() => { try { return JSON.parse(localStorage.getItem(KEPT) ?? "{}") ?? {}; } catch { return {}; } })(); // unlocked, all, when, gold, silver, bronze, 1 = graded, 2 = with the grades of an earlier time
 +const watching = new Set<() => void>();
 +let job: { left: number } | null = null;
 +const asked = new Set<number>(); // since Steam started: what was kept then is newer than the progress Steam has at hand
 +const countOf = (g: Game): Count | null => {
-+  const now = achievements(g), k = kept[g.appid], old: Count | null = k && k[1] ? { unlocked: k[0], total: k[1], grades: [k[3], k[4], k[5]] } : null;
++  const now = achievements(g), k = kept[g.appid], old: Count | null = k && k[1] ? { unlocked: k[0], total: k[1], grades: k[6] ? [k[3], k[4], k[5]] : undefined } : null;
 +  return now && !asked.has(g.appid) && now.unlocked !== old?.unlocked ? now : old ?? now;
 +};
-+// The shares change as more people play, and Steam may only have them some time after the achievements: until then all are bronze.
-+const known = (g: Game) => { const k = kept[g.appid]; return !!k && k[2] >= g.lastPlayed && Date.now() / 1000 - k[2] < (k[6] ? 3 * 86400 : 300) && (asked.has(g.appid) || (achievements(g)?.unlocked ?? k[0]) === k[0]); };
++// The shares change as more people play, and Steam may only have them some time after the achievements: until then it has no grades.
++const known = (g: Game) => { const k = kept[g.appid]; return !!k && k[2] >= g.lastPlayed && Date.now() / 1000 - k[2] < (k[6] === 1 ? 14 * 86400 : 300) && (asked.has(g.appid) || (achievements(g)?.unlocked ?? k[0]) === k[0]); };
 +const played = (lib: Library) => [...lib.byId.values()].filter((g) => !g.shortcut && g.lastPlayed > 0).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 400);
 +const store = () => { try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch { /* asked for again next time */ } };
 +/** Counts what Steam has just told about a game, so that the profile and the game's own list always agree. */
 +function note(appid: number) {
-+  const l = loadedAchievements(appid);
-+  if (!l) return;
++  const list = loadedAchievements(appid);
++  if (!list) return;
++  const l = withShares(appid, list);
 +  const rated = isRated(l), of = (k: Grade) => l.filter((a) => a.achieved && gradeOf(a, rated) === k).length;
-+  kept[appid] = [l.filter((a) => a.achieved).length, l.length, Math.floor(Date.now() / 1000), of("gold"), of("silver"), of("bronze"), Number(rated)];
++  const n = l.filter((a) => a.achieved).length, at = Math.floor(Date.now() / 1000), old = kept[appid];
++  kept[appid] = rated || setsOf(appid) ? [n, l.length, at, of("gold"), of("silver"), of("bronze"), 1] : old?.[6] && old[0] === n ? [n, l.length, at, old[3], old[4], old[5], 2] : [n, l.length, at, 0, 0, 0, 0];
 +  asked.add(appid);
 +}
 +export function loadTrophies(lib: Library) {
 +  if (job) return;
 +  const todo = played(lib).filter((g) => !known(g)), mine = { left: todo.length };
-+  if (!todo.length) return;
++  if (!todo.length) { void grade(lib); return; }
 +  job = mine;
 +  let told: ReturnType<typeof setTimeout> | undefined;
 +  const tell = () => { told ??= setTimeout(() => { told = undefined; watching.forEach((f) => f()); }, 150); };
@@ -4122,12 +4233,31 @@ index 0000000..60f32d1
 +    }
 +  };
 +  void Promise.all([work(), work(), work(), work()]).finally(() => {
-+    job = null; tell(); store();
++    job = null; tell(); store(); void grade(lib);
 +  });
 +}
-+function useTrophies(lib: Library): { games: { g: Game; a: Count }[]; busy: boolean } {
++let grading = false;
++/** The rarity of the games Steam's own list has none for: one after the other in the background, the latest played first. */
++async function grade(lib: Library) {
++  if (grading) return;
++  grading = true;
++  try {
++    let n = 0;
++    for (const g of played(lib)) {
++      const k = kept[g.appid];
++      if (!k || !k[0] || k[6] === 1) continue;
++      if (!life.on || resting()) break;
++      if (!loadedAchievements(g.appid)) await Promise.race([loadAchievements(g), new Promise((r) => setTimeout(r, 8000))]);
++      await loadSets(g.appid, true);
++      if (!setsOf(g.appid)) continue;
++      note(g.appid); watching.forEach((f) => f()); if (!(++n % 10)) store();
++    }
++    if (n) store();
++  } finally { grading = false; }
++}
++function useTrophies(lib: Library, on: boolean): { games: { g: Game; a: Count }[]; busy: boolean } {
 +  const [n, tick] = useState(0);
-+  useEffect(() => { const f = () => tick((x) => x + 1); watching.add(f); loadTrophies(lib); f(); return () => { watching.delete(f); }; }, [lib]);
++  useEffect(() => { const f = () => tick((x) => x + 1); watching.add(f); if (on) loadTrophies(lib); f(); return () => { watching.delete(f); }; }, [lib]);
 +  return { games: useMemo(() => played(lib).map((g) => ({ g, a: countOf(g) })).filter((x): x is { g: Game; a: Count } => !!x.a && x.a.unlocked > 0), [lib, n]), busy: !!job || !n };
 +}
 +
@@ -4158,24 +4288,32 @@ index 0000000..60f32d1
 +  return <div style={{ position: "relative", overflow: "hidden", flex: "none", ...style }}><SmartArt srcs={art.icon} ratio={1.8} fallback={<div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.35)" }} />} /></div>;
 +}
 +
-+export function PspProfile({ user, only, lib, W, H, u, onClose, onFriends }: { user: string; /** just this game's trophies */ only?: Game; lib: Library; W: number; H: number; u: number; onClose: () => void; onFriends: () => void }) {
++export function PspProfile({ user, only, lib, W, H, u, onClose, onFriends, choose }: { /** opens a list of values over it */ choose?: (c: PspChoice) => void; user: string; /** just this game's trophies */ only?: Game; lib: Library; W: number; H: number; u: number; onClose: () => void; onFriends: () => void }) {
 +  const status = useSteamStatus(), level = useLevel();
-+  const { games, busy } = useTrophies(lib);
++  const { games, busy } = useTrophies(lib, !only);
 +  const total = games.reduce((n, x) => n + x.a.unlocked, 0), all: [Grade, number][] = GRADES.map((k, i) => [k, i ? games.reduce((n, x) => n + (x.a.grades?.[i - 1] ?? 0), 0) : games.filter((x) => x.a.unlocked >= x.a.total).length]);
 +  const [selId, setSelId] = useState(0), sel = Math.max(0, games.findIndex((x) => x.g.appid === selId)), setSel = (i: number) => setSelId(games[i]?.g.appid ?? 0); // rows may still come in above it
 +  const [open, setOpen] = useState<Game | null>(only ?? null), [ach, setAch] = useState(0);
 +  const list = useAchievementList(open ?? undefined, 0);
-+  const [slow, setSlow] = useState(false), waiting = !!open && loadedAchievements(open.appid) === undefined && !slow;
++  const [left, setLeft] = useState(false), [group, setGroup] = useState<number | null>(null); // only what is not earned yet; only one set (null = all)
++  const [slow, setSlow] = useState(false), [, asked2] = useState(0), sets = open ? setsOf(open.appid) : undefined;
++  useEffect(() => { let on = true; setGroup(null); if (open && !open.shortcut) void loadSets(open.appid).then(() => { if (on) asked2((n) => n + 1); }); return () => { on = false; }; }, [open?.appid]);
++  // the cups are not shown in one colour first: they wait for the rarity
++  const rating = !!open && list.loaded && !sets && !setsDone(open.appid) && !isRated(list.items), waiting = !!open && (loadedAchievements(open.appid) === undefined || rating) && !slow;
 +  useEffect(() => { setSlow(false); const t = setTimeout(() => setSlow(true), 10_000); return () => clearTimeout(t); }, [open?.appid]);
-+  const trophies = useMemo(() => [...list.items].sort((a, b) => Number(b.achieved) - Number(a.achieved) || b.time - a.time), [list.loaded && list.items, open?.appid]);
-+  useEffect(() => { if (!open || !list.loaded) return; note(open.appid); store(); watching.forEach((f) => f()); }, [list.loaded && list.items, open?.appid]);
++  const every = useMemo(() => (open && !waiting ? [...withShares(open.appid, list.items)] : []).sort((a, b) => Number(b.achieved) - Number(a.achieved) || b.time - a.time), [list.loaded && list.items, open?.appid, sets, waiting]), groups = useMemo(() => (open ? setsIn(open.appid, every) : []), [every, sets]), inSet = groups.find((x) => x.id === group);
++  const trophies = useMemo(() => (inSet ? every.filter(inSet.has) : every), [every, inSet]), listed = useMemo(() => (left ? trophies.filter((a) => !a.achieved) : trophies), [trophies, left]);
++  useEffect(() => { if (!open || !list.loaded || waiting) return; note(open.appid); store(); watching.forEach((f) => f()); }, [list.loaded && list.items, open?.appid, sets, waiting]);
++  const chooseSet = () => choose?.({ title: "Achievement Sets", colour: "0,38,102", value: Math.max(0, groups.findIndex((x) => x.id === group) + 1), options: [{ label: "All" }, ...groups.map((x) => { const l = every.filter(x.has); return { label: x.name, note: `${l.filter((a) => a.achieved).length}/${l.length}` }; })], pick: (i) => { setGroup(i ? groups[i - 1].id : null); setAch(0); } });
 +  const ox = Math.max(0, (W - 480 * u) / 2), y0 = 6 * u, top = 78, pitch = open ? 34 : 38, rows = Math.max(2, Math.floor((H / u - top - y0 / u - 22) / pitch));
-+  const n = open ? trophies.length : games.length, at = open ? ach : sel, from = Math.max(0, Math.min(at - 1, n - rows));
++  const n = open ? listed.length : games.length, at = open ? Math.min(ach, Math.max(0, n - 1)) : sel, from = Math.max(0, Math.min(at - 1, n - rows));
 +  const input = useRef<(b: string) => boolean>(() => true);
 +  input.current = (btn) => {
 +    const to = (i: number) => { const x = Math.max(0, Math.min(n - 1, i)); if (n && x !== at) { (open ? setAch : setSel)(x); playSound("move"); } };
 +    if (btn === "up") to(at - 1); else if (btn === "down") to(at + 1); else if (btn === "l1") to(at - rows); else if (btn === "r1") to(at + rows);
 +    else if (btn === "a" && !open && games[sel]) { playSound("select"); setAch(0); setOpen(games[sel].g); }
++    else if (btn === "x" && open && trophies.length) { playSound("select"); const next = !left, now = next ? trophies.filter((a) => !a.achieved) : trophies; setLeft(next); setAch(Math.max(0, now.findIndex((a) => a.id === listed[at]?.id))); }
++    else if (btn === "y" && open && groups.length && choose) { playSound("select"); chooseSet(); }
 +    else if (btn === "y" && !only) { playSound("select"); onClose(); onFriends(); }
 +    else if (btn === "b" || btn === "left") { playSound("back"); if (only) onClose(); else if (open) setOpen(null); else if (btn === "b") onClose(); }
 +    return true;
@@ -4184,8 +4322,8 @@ index 0000000..60f32d1
 +  const row = (on: boolean): CSSProperties => ({ position: "relative", display: "flex", alignItems: "center", gap: 9 * u, height: (pitch - 4) * u, marginBottom: 4 * u, padding: `0 ${8 * u}px`, boxSizing: "border-box", borderRadius: 3 * u, background: on ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.22)", boxShadow: on ? `0 0 0 ${1.2 * u}px rgba(255,255,255,0.9), 0 0 ${7 * u}px rgba(255,255,255,0.45)` : undefined });
 +  const bar = (p: number, w: number) => <div style={{ width: w * u, height: 4 * u, background: "rgba(255,255,255,0.28)", borderRadius: 2 * u, overflow: "hidden", flex: "none" }}><div style={{ width: `${Math.round(p * 100)}%`, height: "100%", background: "linear-gradient(#cfeaff, #4aa6ee)" }} /></div>;
 +  const small: CSSProperties = { ...pspText, whiteSpace: "pre", fontSize: 11 * u, opacity: 0.85 };
-+  const rated = isRated(trophies), oa = open ? countOf(open) : null;
-+  const counts = GRADES.map((k): [Grade, number] => [k, k === "platinum" ? Number(!!oa && oa.unlocked >= oa.total) : trophies.filter((a) => a.achieved && gradeOf(a, rated) === k).length]);
++  const rated = isRated(every), graded = rated || !!sets, shade = (a: Ach): Shade => (graded ? gradeOf(a, rated) : "plain"), whole = open ? countOf(open) : null, oa = inSet ? { unlocked: trophies.filter((a) => a.achieved).length, total: trophies.length } : whole;
++  const counts = !graded ? [["platinum", Number(!!whole && whole.unlocked >= whole.total)], ["plain", trophies.filter((a) => a.achieved).length]] as [Shade, number][] : GRADES.map((k): [Shade, number] => [k, k === "platinum" ? Number(!!whole && whole.unlocked >= whole.total) : trophies.filter((a) => a.achieved && gradeOf(a, rated) === k).length]);
 +  return (
 +    <div className="dht-psp-profile" data-open={!!open} style={{ position: "absolute", inset: 0, zIndex: 30, background: "linear-gradient(rgba(0,34,104,0.94), rgba(0,82,176,0.86))", animation: FADE_IN }}>
 +      <FadeIn />
@@ -4201,12 +4339,12 @@ index 0000000..60f32d1
 +        </div>
 +        {!open && level !== undefined && <div className="dht-psp-profile-level" style={{ textAlign: "center" }}><div style={{ position: "relative", width: 32 * u, height: 32 * u }}><svg viewBox="0 0 24 24" width="100%" height="100%" style={{ position: "absolute", inset: 0 }}><path d="M12 1l3.300 7 7.700.900-5.700 5.200 1.500 7.600L12 17.900l-6.800 3.800 1.500-7.600L1 8.900 8.700 8z" fill="#ffd84d" stroke="#c98f10" strokeWidth=".8" /></svg><span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", paddingTop: 2 * u, fontWeight: 800, fontSize: (level > 99 ? 8.5 : 11) * u, color: "#4b3200", fontFamily: "var(--dht-xmb-font, inherit)" }}>{level}</span></div><div style={{ ...small, fontSize: 9 * u }}>Level</div></div>}
 +        <div className="dht-psp-profile-trophies">
-+          <div style={{ display: "flex", gap: 9 * u }}>{(open ? counts : all).map(([k, v]) => <div key={k} data-grade={k} style={{ display: "flex", alignItems: "center", gap: 2 * u }}><Cup grade={k} size={17 * u} /><span style={{ ...pspText, fontSize: 14 * u }}>{v}</span></div>)}</div>
-+          {!open && <div style={{ ...small, fontSize: 9.5 * u, textAlign: "center", marginTop: 2 * u }}>{total} Trophies</div>}
++          <div style={{ display: "flex", gap: 9 * u }}>{(open ? counts : all as [Shade, number][]).map(([k, v]) => <div key={k} data-grade={k} style={{ display: "flex", alignItems: "center", gap: 2 * u }}><Cup grade={k} size={17 * u} /><span style={{ ...pspText, fontSize: 14 * u }}>{v}</span></div>)}</div>
++          {(!open || left || inSet) && <div className="dht-psp-profile-filter" style={{ ...small, fontSize: 9.5 * u, ...cut, maxWidth: 190 * u, textAlign: "center", marginTop: 2 * u }}>{open ? [inSet?.name, left && `${listed.length} not earned`].filter(Boolean).join("   ") : `${total} Trophies`}</div>}
 +        </div>
 +      </div>
 +      <div style={{ position: "absolute", left: ox + 14 * u, right: ox + 14 * u, top: y0 + (top + 2) * u }}>
-+        {!n && <div style={{ ...pspText, fontSize: 13 * u, padding: 10 * u }}>{(open ? waiting : busy) ? <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 * u, paddingTop: 28 * u }}><Spinner size={26 * u} />Please wait...</div> : "There are no trophies."}</div>}
++        {!n && <div style={{ ...pspText, fontSize: 13 * u, padding: 10 * u }}>{(open ? waiting : busy) ? <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 * u, paddingTop: 28 * u }}><Spinner size={26 * u} />Please wait...</div> : open && left && trophies.length ? `You have earned all trophies${inSet ? " of this set" : ""}.` : "There are no trophies."}</div>}
 +        {!open && games.slice(from, from + rows).map(({ g, a }, k) => { const i = from + k; return (
 +          <div key={g.appid} role="button" className="dht-psp-profile-row" data-selected={i === sel} onClick={() => { setSel(i); setAch(0); setOpen(g); }} style={row(i === sel)}>
 +            <GamePic g={g} style={{ width: 50 * u, height: 28 * u, borderRadius: 2 * u }} />
@@ -4218,19 +4356,74 @@ index 0000000..60f32d1
 +            {a.unlocked >= a.total && <Cup grade="platinum" size={18 * u} />}
 +            <span style={{ ...small, minWidth: 44 * u, textAlign: "right" }}>{a.unlocked} / {a.total}</span>
 +          </div>); })}
-+        {open && trophies.slice(from, from + rows).map((a, k) => { const i = from + k; return (
-+          <div key={a.id} role="button" className="dht-psp-profile-trophy" data-selected={i === ach} onClick={() => setAch(i)} style={{ ...row(i === ach), opacity: a.achieved || i === ach ? 1 : 0.6 }}>
++        {open && listed.slice(from, from + rows).map((a, k) => { const i = from + k; return (
++          <div key={a.id} role="button" className="dht-psp-profile-trophy" data-selected={i === at} onClick={() => setAch(i)} style={{ ...row(i === at), opacity: a.achieved || i === at || left ? 1 : 0.6 }}>
 +            <div style={{ width: 24 * u, height: 24 * u, flex: "none", borderRadius: 2 * u, overflow: "hidden", background: "rgba(0,0,0,.35)", filter: a.achieved ? undefined : "grayscale(1) brightness(.7)" }}>{a.image && <img src={a.image} alt="" style={{ width: "100%", height: "100%", display: "block" }} />}</div>
-+            <span data-grade={gradeOf(a, rated)}><Cup grade={gradeOf(a, rated)} size={15 * u} /></span>
++            <span data-grade={shade(a)}><Cup grade={shade(a)} size={15 * u} /></span>
 +            <div style={{ flex: 1, minWidth: 0 }}><div style={{ ...pspText, ...cut, fontSize: 12.5 * u, lineHeight: 1.2 }}>{a.name}</div><div style={{ ...small, ...cut, fontSize: 9.5 * u }}>{a.desc}</div></div>
 +            <div style={{ ...small, textAlign: "right", lineHeight: 1.25 }}><div>{a.achieved ? (a.time ? new Date(a.time * 1000).toLocaleDateString() : "") : "Not earned"}</div>{rated && share(a) && <div className="dht-psp-profile-share" style={{ fontSize: 9.5 * u }}>{share(a)} of players</div>}</div>
 +          </div>); })}
 +      </div>
 +      <div style={{ ...pspText, position: "absolute", left: 0, right: 0, bottom: 5 * u, display: "flex", justifyContent: "center", gap: 14 * u, fontSize: 13 * u }}>
-+        {[...(open ? [] : [["A", "Trophies"]]), ["B", "Back"], ...(only ? [] : [["Y", "Friends"]])].map(([k, l]) => <KeyHint key={k} k={k} label={l} u={u} />)}
++        {[...(open ? [] : [["A", "Trophies"]]), ["B", "Back"], ...(open && trophies.length ? [["X", left ? "Show All" : "Show Not Earned"]] : []), ...(open && groups.length ? [["Y", "Sets"]] : only ? [] : [["Y", "Friends"]])].map(([k, l]) => <KeyHint key={k} k={k} label={l} u={u} />)}
 +      </div>
 +    </div>
 +  );
++}
+diff --git a/src/themes/psp/rarity.ts b/src/themes/psp/rarity.ts
+new file mode 100644
+index 0000000..1533373
+--- /dev/null
++++ b/src/themes/psp/rarity.ts
+@@ -0,0 +1,49 @@
++// How many players have an achievement, and the sets a game's achievements are in (the game itself, each DLC). Steam's own list has neither
++// any more: its pages ask this public service, too. Only the game's number is sent.
++import type { Ach } from "../../activity";
++import { resting, steamGet } from "./polite";
++
++export interface Sets { /** by achievement: % of the players, and its set */ share: Map<string, number>; set: Map<string, number>; /** in Steam's order */ names: { id: number; name: string }[]; at: number }
++const STORE = "dht-psp-sets-v1", KEEP = 40;
++type Row = [string, number, number]; // achievement, share, set
++const g = globalThis as any, FRESH = 3 * 86400_000;
++/** The games whose trophies were opened stay on this device, so that they are not asked for every time. */
++const saved: Record<string, { a: Row[]; n: Sets["names"]; at: number }> = (() => { try { return JSON.parse(localStorage.getItem(STORE) ?? "{}") ?? {}; } catch { return {}; } })();
++const made = (v: { a: Row[]; n: Sets["names"]; at: number }): Sets => ({ share: new Map(v.a.filter((x) => x[1] >= 0).map((x) => [x[0], x[1]])), set: new Map(v.a.map((x) => [x[0], x[2]])), names: v.n, at: v.at });
++function save(appid: number, v: (typeof saved)[string]) {
++  saved[appid] = v;
++  Object.keys(saved).sort((a, b) => saved[b].at - saved[a].at).slice(KEEP).forEach((k) => delete saved[k]);
++  try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch { /* asked for again next time */ }
++}
++const known: Map<number, Sets> = (g.__pspXmbSets ??= new Map()), jobs = new Map<number, Promise<void>>(), failed = new Map<number, number>();
++const id = (s: unknown) => String(s ?? "").toLowerCase();
++
++export const setsOf = (appid: number): Sets | undefined => { if (!known.has(appid) && saved[appid]) try { known.set(appid, made(saved[appid])); } catch { delete saved[appid]; } return known.get(appid); };
++/** Nothing more will come for now. */
++export const setsDone = (appid: number) => !!setsOf(appid) || resting() || Date.now() - (failed.get(appid) ?? 0) < 60_000 || (!g.appStore && !g.__testSets);
++/** `later`: for the profile's counts, in the background. */
++export function loadSets(appid: number, later = false): Promise<void> {
++  const old = setsOf(appid);
++  if (!(appid > 0) || (old && Date.now() - old.at < FRESH) || (!old && setsDone(appid)) || (!g.appStore && !g.__testSets)) return Promise.resolve();
++  let job = jobs.get(appid);
++  if (!job) {
++    const url = `https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/?appid=${appid}&language=english`;
++    job = Promise.resolve(g.__testSets ? g.__testSets(appid) : steamGet(url, later)).then((v: any) => {
++      const r = v?.response, list: any[] = Array.isArray(r?.achievements) ? r.achievements : [];
++      const names = ((Array.isArray(r?.groups) ? r.groups : []) as any[]).filter((x) => x && !x.developeronly && x.ispublic !== false).map((x) => ({ id: Number(x.groupid) || 0, order: Number(x.groupid) ? Number(x.order) || 0 : -1, name: String(x.localized_name || (Number(x.groupid) ? `Set ${x.groupid}` : "Base Game")) })).sort((a, b) => a.order - b.order).map(({ id, name }) => ({ id, name }));
++      const now = { a: list.map((a): Row => [id(a?.internal_name), Number(a?.player_percent_unlocked ?? -1), Number(a?.groupid) || 0]), n: names, at: Date.now() };
++      if (!later) save(appid, now);
++      known.delete(appid); known.set(appid, made(now)); if (known.size > 60) known.delete(known.keys().next().value!);
++    }).catch(() => { failed.set(appid, Date.now()); }).finally(() => { jobs.delete(appid); });
++    jobs.set(appid, job);
++  }
++  return job;
++}
++/** The same achievements with their shares. */
++export function withShares(appid: number, list: Ach[]): Ach[] { const s = known.get(appid)?.share; return s?.size ? list.map((a) => { const p = s.get(id(a.id)); return p === undefined || p === a.percent ? a : { ...a, percent: p }; }) : list; }
++/** The sets there is something to choose between. */
++export function setsIn(appid: number, list: Ach[]): { id: number; name: string; has: (a: Ach) => boolean }[] {
++  const s = known.get(appid); if (!s) return [];
++  const of = (a: Ach) => s.set.get(id(a.id)) ?? 0, there = new Set(list.map(of)), names = s.names.filter((x) => there.has(x.id));
++  return names.length > 1 ? names.map((x) => ({ id: x.id, name: x.name, has: (a: Ach) => of(a) === x.id })) : [];
 +}
 diff --git a/src/themes/psp/ready.ts b/src/themes/psp/ready.ts
 new file mode 100644
@@ -5107,10 +5300,10 @@ index 0000000..7caa42a
 +export const setTriggersSwitch = (on: boolean) => { try { if (on) localStorage.setItem(KEY, "on"); else localStorage.removeItem(KEY); } catch { /* stays as it is */ } };
 diff --git a/src/themes/psp/trophyToast.tsx b/src/themes/psp/trophyToast.tsx
 new file mode 100644
-index 0000000..398f05e
+index 0000000..133e35d
 --- /dev/null
 +++ b/src/themes/psp/trophyToast.tsx
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,50 @@
 +// "You have earned a trophy.": ThemeHub's notice of a new achievement in this theme's look. ThemeHub finds the achievement and shows the
 +// notice through Decky, also over a game; only what is drawn in it is exchanged.
 +import { useEffect, useState } from "react";
@@ -5119,15 +5312,16 @@ index 0000000..398f05e
 +import type { Game } from "../../library";
 +import { PSP_FAMILY, PSP_FONT_FACE } from "./font";
 +import { Cup, Grade, gradeOf, isRated } from "./profile";
++import { loadSets, withShares } from "./rarity";
 +import { cut } from "./ui";
 +
 +interface Unlock { id: string; name: string; icon?: string }
 +const runningApp = (): number => { const g = globalThis as any; try { return Number((g.DFL?.Router ?? g.Router)?.MainRunningApp?.appid) || 0; } catch { return 0; } };
-+const gradeIn = (list: Ach[] | null | undefined, id: string): Grade => { const a = list?.find((x) => x.id === id); return a && list ? gradeOf(a, isRated(list)) : "bronze"; };
++const gradeIn = (appid: number, from: Ach[] | null | undefined, id: string): Grade | "plain" => { const list = from && withShares(appid, from); const a = list?.find((x) => x.id === id); return a && list && isRated(list) ? gradeOf(a) : "plain"; };
 +
 +export function PspTrophyToast({ unlock, game, appid }: { unlock: Unlock; game?: string; appid: number }) {
-+  const [grade, setGrade] = useState<Grade>(() => gradeIn(loadedAchievements(appid), unlock.id));
-+  useEffect(() => { let on = true; if (appid) void loadAchievements({ appid, gameid: String(appid) } as Game).then(() => { if (on) setGrade(gradeIn(loadedAchievements(appid), unlock.id)); }); return () => { on = false; }; }, []);
++  const [grade, setGrade] = useState<Grade | "plain">(() => gradeIn(appid, loadedAchievements(appid), unlock.id));
++  useEffect(() => { let on = true; if (appid) void Promise.all([loadAchievements({ appid, gameid: String(appid) } as Game), loadSets(appid)]).then(() => { if (on) setGrade(gradeIn(appid, loadedAchievements(appid), unlock.id)); }); return () => { on = false; }; }, []);
 +  const icon = unlock.icon && /^https?:\/\//.test(unlock.icon) ? unlock.icon : undefined;
 +  return (
 +    <div className="dht-psp-trophy-toast" role="status" data-grade={grade} style={{ position: "relative", width: 390, maxWidth: "90vw", height: 78, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 13, padding: "0 16px", color: "#fff", fontFamily: PSP_FAMILY, background: "linear-gradient(rgba(58,68,88,.95), rgba(20,26,40,.97))", borderTop: "1px solid rgba(255,255,255,.75)", borderBottom: "1px solid rgba(255,255,255,.75)", textShadow: "0 1px 2px rgba(0,0,0,.7)", overflow: "hidden" }}>
@@ -5742,10 +5936,10 @@ index 0000000..97a4281
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-folders.mjs b/tests/verify-psp-folders.mjs
 new file mode 100644
-index 0000000..65f9615
+index 0000000..995f286
 --- /dev/null
 +++ b/tests/verify-psp-folders.mjs
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,138 @@
 +// PSP look: Steam's collections are folders in the Memory Stick, before the games, and SELECT chooses which of them are shown.
 +import assert from "node:assert/strict";
 +import { chromium } from "playwright";
@@ -5773,6 +5967,20 @@ index 0000000..65f9615
 +  when(five(false), 3300); assert.equal(when(five(), 3400, (id) => id === 1), "1,5,3,2", "installed again: new again");
 +  noteDeleted(2); when([g(1, 2100, 2100, 100), g(2, 500, 500, 300, false), g(3, 2000, 2000, 50), g(5, 2600, 2600, 5)], 3500); assert.equal(when(five(), 3600), "2,1,5,3", "deleted from the menu");
 +  assert.equal(when(five(), 3700, (id) => id === 3), "2,1,5,3", "one that was here all the time does not move");
++  // non-Steam games: Steam has no date for them, so the files of their programs tell it; one that is added later is new
++  {
++    const T = 1_700_000_000, files = { "/home/deck/Emulation": [["roms", T + 50], ["saves", T + 10]], "/home/deck/Emulation/tools": [["launchers", T + 900]], "/home/deck/Emulation/tools/launchers": [["pcsx2.sh", T + 9e6]], "/home/deck/.var/app/org.libretro.RetroArch": [["config", T + 200], ["cache", T + 9e6]], "/home/deck/Applications": [["old.AppImage", T], ["Eden.AppImage", T + 300]], "/home/deck/Heroic/Game": [["a.dll", T + 400], ["game.exe", T + 500]] }, asked = [];
++    const exe = { 11: ['"/home/deck/Emulation/tools/launchers/pcsx2.sh"', ""], 12: ['"/usr/bin/flatpak"', "run --branch=stable org.libretro.RetroArch"], 13: ["/home/deck/Applications/Eden.AppImage", ""], 14: ['"/home/deck/Heroic/Game/game.exe"', ""], 15: ["/usr/bin/thing", ""] }, told = {};
++    globalThis.appDetailsStore = { GetAppDetails: (id) => told[id], RequestAppDetails: async (id) => { told[id] = exe[id] ? { strShortcutExe: exe[id][0], strLaunchOptions: exe[id][1] } : { strInstallFolder: `/home/deck/.steam/steamapps/common/G${id}` }; } };
++    globalThis.DeckyBackend = { call: async (r, dir) => { asked.push(dir); if (dir === null) return { realpath: "/home/deck", files: [] }; const f = /common\/G(\d+)/.exec(dir) ? [["x", T + Number(/G(\d+)/.exec(dir)[1]) * 1000]] : files[dir]; if (!f) throw new Error("no such folder"); return { realpath: dir, files: f.map(([name, created]) => ({ name, created })) }; } };
++    for (const k of Object.keys(box)) delete box[k]; box["dht-psp-installed"] = JSON.stringify(Object.fromEntries([11, 12, 13, 14, 15].map((x) => [x, T + 5e7]))); // noted by 1.8.10 as if they had come with the theme
++    const fresh = await import("data:text/javascript," + encodeURIComponent(js + "\n//2")), cut = (x) => ({ appid: x, name: `E${x}`, installed: true, shortcut: true, overview: { rt_last_time_played: T + 6e7 } }), steam = (x) => ({ ...g(x, T + 7e7, T + 7e7, 5), name: `S${x}` });
++    const lib = [...[11, 12, 13, 14, 15].map(cut), steam(1), steam(2)], now = (l, t) => fresh.byInstalled(l, fresh.noteInstalled(l, t)).map((x) => x.appid).join();
++    now(lib, T + 8e7); await new Promise((done, no) => { fresh.findDates(lib, done); setTimeout(() => no(new Error("no dates")), 6000); });
++    assert.equal(now(lib, T + 8e7), "2,1,14,13,12,11,15", "each where its files belong, unknown ones last"); assert.ok(!asked.includes("/usr/bin"));
++    assert.equal(now([...lib, cut(16)], T + 9e7), "16,2,1,14,13,12,11,15", "added while the theme is there"); assert.equal(now([...lib.map((x) => ({ ...x })), cut(16)], T + 9.5e7), "16,2,1,14,13,12,11,15");
++    delete globalThis.appDetailsStore; delete globalThis.DeckyBackend;
++  }
 +  delete globalThis.localStorage;
 +}
 +const { server, url } = await startPreviewServer(0), browser = await chromium.launch(), shots = process.argv[2];
@@ -5872,7 +6080,7 @@ index 0000000..65f9615
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-friends.mjs b/tests/verify-psp-friends.mjs
 new file mode 100644
-index 0000000..7623592
+index 0000000..6cdb81a
 --- /dev/null
 +++ b/tests/verify-psp-friends.mjs
 @@ -0,0 +1,49 @@
@@ -5915,10 +6123,10 @@ index 0000000..7623592
 +    await p.evaluate(() => { const x = window.friendStore.allFriends[300].persona; x.is_online = true; x.m_ePersonaState = 1; }); await p.waitForTimeout(5400); assert.equal(await p.sel(), "Friend 040"); await p.key("ArrowUp"); assert.equal(await p.sel(), "Friend 039");
 +    assert.deepEqual(p.errors, []); await p.close();
 +  })(), (async () => {
-+    // Steam had no shares yet when the profile was filled: all bronze was kept, and stayed so although the game's own list knew better
++    // Steam had no shares yet when the profile was filled: it was kept like that although the game's own list knew better
 +    const p = await open(() => { window.__share = 0; const apps = ((window.SteamClient ??= {}).Apps ??= {}); apps.GetMyAchievementsForApp = async () => ({ data: { rgAchievements: [1, 2, 3].map((i) => ({ strID: `a${i}`, strName: `A${i}`, bAchieved: true, rtUnlocked: i, flAchieved: window.__share ? [0, 5, 20, 60][i] : 0 })) } }); });
 +    const cups = () => p.locator('.dht-psp-profile-row[data-selected="true"] [data-grade]').evaluateAll((l) => Object.fromEntries(l.map((e) => [e.dataset.grade, Number(e.textContent)])));
-+    await p.key("ArrowDown"); await p.key("Enter", 2500); assert.deepEqual(await cups(), { bronze: 3 });
++    await p.key("ArrowDown"); await p.key("Enter", 2500); assert.deepEqual(await cups(), {}, "no grades are made up");
 +    await p.evaluate(() => { window.__share = 1; const real = Date.now, shift = 6 * 60_000; Date.now = () => real() + shift; }); await p.key("Enter", 700); await p.key("Escape", 500); assert.deepEqual(await cups(), { gold: 1, silver: 1, bronze: 1 }, "the same as in the game's own list");
 +    await p.key("Escape", 500); await p.key("Enter", 2500); assert.deepEqual(await p.locator(".dht-psp-profile-trophies [data-grade=silver]").innerText(), await p.locator(".dht-psp-profile-trophies [data-grade=gold]").innerText(), "the other games are asked for again"); assert.notEqual((await p.locator(".dht-psp-profile-trophies [data-grade=silver]").innerText()).trim(), "1");
 +    assert.deepEqual(p.errors, []); await p.close();
@@ -5927,10 +6135,10 @@ index 0000000..7623592
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-install.mjs b/tests/verify-psp-install.mjs
 new file mode 100644
-index 0000000..9352d77
+index 0000000..e97154e
 --- /dev/null
 +++ b/tests/verify-psp-install.mjs
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,83 @@
 +// PSP look: installing a game on pages of its own. Steam's client and its wizard dialog are stand-ins that behave like the real ones: the
 +// dialog lies above everything, takes the buttons, and its licence page cancels the installation when it goes away.
 +import assert from "node:assert/strict";
@@ -5949,7 +6157,7 @@ index 0000000..9352d77
 +  w.go = go;
 +  const C = window.SteamClient ??= {};
 +  C.Installs = {
-+    OpenInstallWizard(a) { w.log.push(`open ${a}`); w.app = a[0]; if (o.dead) return; setTimeout(() => go(5), 30); setTimeout(() => go(o.first ?? 7), 120); },
++    OpenInstallWizard(a) { w.log.push(`open ${a}`); w.app = a[0]; if (o.dead) return; setTimeout(() => go(5), 30 + (o.slow ?? 0)); setTimeout(() => go(o.first ?? 7), 120 + (o.slow ?? 0)); },
 +    RegisterForShowInstallWizard(f) { w.cb.add(f); return { unregister: () => w.cb.delete(f) }; },
 +    SetInstallFolder(i) { w.log.push(`folder ${i}`); w.folder = i; return Promise.resolve(req()); },
 +    ContinueInstall() { w.log.push("continue"); setTimeout(() => { if (w.state === 7 && w.eulas.length) go(8); else if (o.fail) { w.error = 10; go(15); } else { go(9); setTimeout(() => { go(14); go(0); }, 150); } }, 60); },
@@ -6002,6 +6210,12 @@ index 0000000..9352d77
 +    const p = await open({ need: 50 }); await p.start(); await p.until("ask"); assert.match(await p.page.innerText(), /There is not enough free space\./); assert.equal(await p.locator(".dht-psp-install .dht-psp-dialog-choice").count(), 0); await p.shot("full"); await p.key("Enter", 600); assert.deepEqual((await p.log()).slice(1), ["cancel"]);
 +    const q = await open({ offline: true, eulas: [{ id: "a", url: "https://store.steampowered.com/eula/1", version: 3 }] }); await q.start(); await q.until("ask"); await q.key("Enter", 100); await q.until("terms"); await q.waitForTimeout(500); assert.match(await q.page.innerText(), /could not\s+be loaded/); await q.key("Enter", 400); await q.key("Escape", 600); assert.ok(!(await q.log()).some((l) => /accept/.test(l)));
 +    const r = await open({ fail: true }); await r.start(); await r.until("ask"); await r.key("Enter", 100); await r.until("failed"); assert.match(await r.page.innerText(), /storage could not be read/); await r.key("Escape", 600); assert.equal(await r.page.count(), 0); assert.equal(await r.locator("#steam-dialog").count(), 0); assert.deepEqual([...p.errors, ...q.errors, ...r.errors], []);
++  })(), (async () => { // changed one's mind: nothing of the game stays on the screen, and Steam's late dialog does not come up either
++    const p = await open(), heroes = () => p.locator(".dht-xmb-game-backdrop").count(); await p.waitForTimeout(1500); assert.equal(await heroes(), 1);
++    for (let i = 0; i < 2; i++) { await p.start(); await p.until("ask"); await p.key("Escape", 900); } assert.equal(await p.page.count(), 0); assert.ok((await heroes()) <= 1, "one background at most");
++    await p.key("Escape", 400); await p.cat("Settings", "ArrowLeft"); await p.waitForTimeout(400); assert.equal(await heroes(), 0, "gone with the game"); assert.deepEqual(p.errors, []); await p.close();
++    const q = await open({ slow: 1500 }); await q.start(); await q.waitForTimeout(400); await q.key("Escape", 2600); assert.equal(await q.page.count(), 0); assert.equal(await q.locator("#steam-dialog").count(), 0, "cancelled when it came"); assert.equal(await q.evaluate(() => window.__s.state), 0);
++    await q.start(); await q.waitForTimeout(400); assert.equal(await q.step(), "wait"); await q.until("ask"); await q.close();
 +  })(), (async () => { // a product key: Steam's own dialog is in front
 +    const p = await open({ first: 4 }); await p.start(); await p.waitForTimeout(500); assert.equal(await p.page.count(), 0); assert.equal(await p.locator("#steam-dialog").count(), 1); assert.ok(!(await p.top())); await p.evaluate(() => SteamClient.Installs.CancelInstall()); assert.equal((await p.log()).at(-1), "cancel");
 +    assert.deepEqual(p.errors, []);
@@ -6305,10 +6519,10 @@ index 0000000..a724ae4
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-notices.mjs b/tests/verify-psp-notices.mjs
 new file mode 100644
-index 0000000..bd55588
+index 0000000..5239812
 --- /dev/null
 +++ b/tests/verify-psp-notices.mjs
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,55 @@
 +// PSP look: the short △ menu of a game, its trophies, and the console's volume display.
 +import assert from "node:assert/strict";
 +import { resolve } from "node:path";
@@ -6325,12 +6539,19 @@ index 0000000..bd55588
 +};
 +try {
 +  await Promise.all([(async () => {
-+    const p = await open(() => { const apps = ((window.SteamClient ??= {}).Apps ??= {}); apps.GetMyAchievementsForApp = async (id) => (window.__getThemeLibrary?.().all.find((g) => g.name === "Hades")?.gameid === id ? {} : { data: { rgAchievements: [1, 2, 3].map((i) => ({ strID: `a${i}`, strName: `A${i}`, bAchieved: i < 3, rtUnlocked: i, flAchieved: [0, 5, 20, 60][i] })) } }); });
++    const p = await open(() => { window.__testSets = async (id) => { window.__setsAsked = (window.__setsAsked ?? 0) + 1; await new Promise((r) => setTimeout(r, 900)); return { response: { achievements: [[1, 89.4, 0], [2, 21.5, 0], [3, 3, 1], [4, 12, 1]].map(([i, p, g]) => ({ internal_name: `A${i}`, player_percent_unlocked: String(p), groupid: g })), groups: [{ groupid: 1, localized_name: "Sea of Sorrow", order: 0, ispublic: true }, { groupid: 0, localized_name: "", order: 0, ispublic: true }, { groupid: 2, localized_name: "Secret", developeronly: true }] } }; }; const apps = ((window.SteamClient ??= {}).Apps ??= {}); apps.GetMyAchievementsForApp = async (id) => (window.__getThemeLibrary?.().all.find((g) => g.name === "Hades")?.gameid === id ? {} : { data: { rgAchievements: [1, 2, 3, 4].map((i) => ({ strID: `a${i}`, strName: `A${i}`, bAchieved: i < 4, rtUnlocked: i, flAchieved: 0 })) } }); });
 +    await p.key("Enter", 700); for (let i = 0; i < 12 && !(await p.locator('.dht-xmb-item[data-selected="true"] .dht-xmb-game-icon').count()); i++) await p.key("ArrowDown", 200);
 +    const names = async () => (await p.locator(".dht-psp-options .dht-menu-item").allInnerTexts()).map((t) => t.trim()), pick = async (n) => { const i = (await names()).indexOf(n); assert.ok(i >= 0, `${n}: ${await names()}`); for (let k = 0; k < i; k++) await p.key("ArrowDown", 90); await p.key("Enter", 500); }, game = await p.sel();
 +    await p.key("y", 450); const all = await names(); assert.deepEqual(all.filter((n) => n !== "Delete"), ["Start", "Trophies", "Information", "More"], "only what is about the game"); await p.shot("menu");
 +    await pick("More"); const more = await names(); for (const n of ["Watch Trailer", "Steam Options", "Steam Home"]) assert.ok(more.includes(n), `${n}: ${more}`); assert.ok(!more.includes("Sort Games"), "that is in the SELECT menu"); await p.shot("more"); await p.key("Escape", 300); assert.deepEqual(await names(), all, "one level back"); await p.key("Escape", 400);
-+    await p.key("y", 450); await pick("Trophies"); await p.waitForTimeout(400); assert.equal(await p.locator(".dht-psp-profile-name").innerText(), game); assert.equal(await p.locator(".dht-psp-profile-trophy").count(), 3); assert.equal(await p.locator('.dht-psp-profile-trophies [data-grade="silver"]').innerText(), "1"); assert.ok(!/Friends/.test(await p.locator(".dht-psp-profile").innerText())); await p.shot("trophies");
++    await p.key("y", 450); await pick("Trophies"); assert.equal(await p.locator(".dht-psp-profile-trophy").count(), 0, "not all in bronze first"); assert.equal(await p.locator(".dht-psp-spinner").count(), 1); await p.waitForTimeout(900); assert.equal(await p.locator(".dht-psp-profile-name").innerText(), game);
++    const rows = async () => (await p.locator(".dht-psp-profile-trophy").evaluateAll((l) => l.map((e) => e.innerText.split("\n")[0] + ":" + e.querySelector("[data-grade]").dataset.grade))).join(), cups = () => p.locator(".dht-psp-profile-trophies [data-grade]").allInnerTexts(), text = () => p.locator(".dht-psp-profile").innerText();
++    // Steam's own list says 0% for all of them: the shares come from its public service
++    assert.equal(await rows(), "A3:gold,A2:silver,A1:bronze,A4:silver"); assert.deepEqual(await cups(), ["0", "1", "1", "1"]); assert.ok(!/Friends/.test(await text())); await p.shot("trophies");
++    await p.key("x"); assert.equal(await rows(), "A4:silver", "only what is not earned"); assert.match(await text(), /1 not earned[\s\S]*Show All/); await p.shot("unearned");
++    await p.key("y", 400); const panel = p.locator(".dht-psp-choice"); assert.deepEqual((await panel.locator("[role=button]").allInnerTexts()).map((t) => t.replace(/\s+/g, " ")), ["All", "Base Game 2/2", "Sea of Sorrow 1/2"]); await p.shot("sets"); await p.key("ArrowDown"); await p.key("Enter", 400);
++    assert.match(await text(), /You have earned all trophies of this set/); await p.key("x"); assert.equal(await rows(), "A2:silver,A1:bronze"); assert.match(await text(), /Base Game/);
++    await p.key("y", 400); await p.key("ArrowDown"); await p.key("Enter", 400); assert.equal(await rows(), "A3:gold,A4:silver"); assert.match(await text(), /50%\s+1 \/ 2/); await p.shot("set"); assert.equal(await p.evaluate(() => window.__setsAsked), 1, "asked once");
 +    await p.key("ArrowDown"); await p.key("Escape", 500); assert.equal(await p.locator(".dht-psp-profile").count(), 0, "back to the game, not to the profile"); assert.equal(await p.sel(), game);
 +    // a game without any says so at once
 +    await p.key("ArrowDown", 400); assert.equal(await p.sel(), "Hades"); await p.key("y", 450); await pick("Trophies"); await p.waitForTimeout(500); assert.match(await p.locator(".dht-psp-profile").innerText(), /There are no trophies/); await p.key("Escape", 400);
@@ -6357,6 +6578,34 @@ index 0000000..bd55588
 +  })()]);
 +  console.log("PASS PSP menu, trophies and volume");
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
+diff --git a/tests/verify-psp-polite.mjs b/tests/verify-psp-polite.mjs
+new file mode 100644
+index 0000000..2720ae7
+--- /dev/null
++++ b/tests/verify-psp-polite.mjs
+@@ -0,0 +1,22 @@
++// PSP look: questions to Steam's web service are few, spaced out, and stop when Steam says so.
++import assert from "node:assert/strict";
++import { build } from "esbuild";
++const js = (await build({ entryPoints: ["src/themes/psp/polite.ts"], bundle: true, write: false, format: "esm", jsx: "automatic", external: ["react"], plugins: [{ name: "none", setup(b) { b.onResolve({ filter: /^react(\/|$)|^@decky/ }, (a) => ({ path: a.path, namespace: "none" })); b.onLoad({ filter: /.*/, namespace: "none" }, () => ({ contents: "module.exports=new Proxy({},{get:(_,k)=>k==='__esModule'?false:()=>{}})", loader: "js" })); } }] })).outputFiles[0].text;
++const box = {}; globalThis.localStorage = { getItem: (k) => box[k] ?? null, setItem: (k, v) => { box[k] = v; } };
++let n = 0; const load = () => import("data:text/javascript," + encodeURIComponent(js + `\n//${n++}`));
++let log = [], answer = () => 200, open = 0, most = 0;
++globalThis.__testSteam = async (url) => { open++; most = Math.max(most, open); log.push([Date.now(), url]); await new Promise((r) => setTimeout(r, 30)); open--; const s = answer(url); return { ok: s === 200, status: s, headers: { get: (k) => (k === "retry-after" ? "7" : null) }, json: async () => ({ url }) }; };
++const settle = (l) => Promise.all(l.map((p) => p.then((v) => v.url, (e) => `! ${e.message}`)));
++{
++  const { steamGet, LIMITS, resting } = await load(); Object.assign(LIMITS, { gap: 40, backGap: 200, span: 3000, all: 12, back: 6 });
++  const got = await settle([steamGet("b1", true), steamGet("b2", true), steamGet("f1"), steamGet("f2"), steamGet("f3")]); assert.deepEqual(got, ["b1", "b2", "f1", "f2", "f3"]);
++  assert.deepEqual(log.map((x) => x[1]), ["b1", "f1", "f2", "f3", "b2"], "what is waited for goes first"); assert.ok(log.every((x, i) => !i || x[0] - log[i - 1][0] >= 38), "a pause between them"); assert.ok(log[4][0] - log[0][0] >= 195, "a longer one in the background"); assert.ok(most <= 3);
++  const from = log[0][0]; await settle(Array.from({ length: 9 }, (_, i) => steamGet(`m${i}`))); assert.equal(log.filter((x) => x[0] - from < 2950).length, 12, "no more than so many in a while"); assert.equal(log.length, 14, "the others follow later");
++  // one refusal about a single game is nothing; "too many" ends everything for a while, also for a theme that is loaded anew
++  await new Promise((r) => setTimeout(r, 3000)); log = []; answer = (u) => (u === "p" ? 403 : 200); assert.deepEqual(await settle([steamGet("p"), steamGet("q")]), ["! 403", "q"]); assert.equal(resting(), false);
++  answer = () => 429; const no = await settle([steamGet("x"), steamGet("y"), steamGet("z", true)]); assert.ok(no.every((x) => /429|resting/.test(x)), no.join()); assert.equal(resting(), true); const asked = log.length;
++  const again = await load(); assert.equal(again.resting(), true); assert.deepEqual(await settle([again.steamGet("w")]), ["! resting"]); assert.equal(log.length, asked);
++  const until = globalThis.__pspXmbPolite.until; assert.ok(until - Date.now() > 290_000); globalThis.__pspXmbPolite.until = 0; await settle([again.steamGet("v")]); assert.ok(globalThis.__pspXmbPolite.until - Date.now() > 590_000, "twice as long the next time");
++  delete globalThis.__pspXmbPolite; const later = await load(); assert.equal(later.resting(), true, "also after Steam was started again");
++}
++console.log("PASS PSP polite to Steam");
 diff --git a/tests/verify-psp-reinstall.mjs b/tests/verify-psp-reinstall.mjs
 new file mode 100644
 index 0000000..a76fa9c

@@ -24,7 +24,7 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - your Steam **collections** as folders inside the Memory Stick, before the games; **SELECT** (the Deck's ⧉ View button, or △ → Items to
   Show) → Show Folders picks which of them are shown
 - games that are only on **another computer** of yours: ✕ streams them from there. **SELECT** → Show Streamable turns them on and off
-- games in the console's order: the newest installed first, and playing one does not move it. △ → **Sort Games** (or Settings → Theme
+- games in the console's order: the newest installed first, and playing one does not move it. Programs that are not from Steam have no such date: that of their own files counts, and those without any come last. **SELECT** → **Sort Games** (or Settings → Theme
   Settings) offers Last Played, Name and Play Time too, each in both directions
 - **Install** on a game that is not on the Deck stays in the theme: where to (internal storage, microSD card…), the size, the license
   agreements (nothing is accepted without your press on "Accept"), then Steam downloads it. Steam's own window only appears for what
@@ -53,6 +53,9 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
   account's own country, wherever you are; **Settings → System Settings → Store Country** sets another one.
 - **PlayStation Network → Account**: a PlayStation-style profile with your picture, Steam level and your achievements as trophies,
   graded by Steam's rarity: gold under 10% of players, silver under 30%, bronze above; all of a game's achievements earn its platinum
+  In a game's list □ leaves only those not earned yet, and △ picks one achievement set (the base game, each expansion) when it has several.
+- **Few requests to Steam**: rarity, sets, news and artwork addresses are asked for one after the other with pauses, kept for a while,
+  and not at all for some time if Steam says it was too much
 - **Video** with the console's list and player: ✕ pauses, left / right skip ten seconds, △ opens the control panel (screen mode, speed,
   repeat, display)
 - **Settings** sorted like the console's, each with its value on the right; colours change while you move through them
