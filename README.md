@@ -49,6 +49,8 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - **PlayStation Network → PlayStation Store**: the PSP's store page as it looked in 2010, filled with the Steam Store (new releases, top
   sellers, offers, your wishlist, search, prices, screenshots); **What's New** lists the news of the games you
   play; buying opens Steam's own page
+  Articles show their headings, lists, pictures and videos (✕ opens the one in view, □ the article in Steam). Prices are those of your
+  account's own country, wherever you are; **Settings → System Settings → Store Country** sets another one.
 - **PlayStation Network → Account**: a PlayStation-style profile with your picture, Steam level and your achievements as trophies,
   graded by Steam's rarity: gold under 10% of players, silver under 30%, bronze above; all of a game's achievements earn its platinum
 - **Video** with the console's list and player: ✕ pauses, left / right skip ten seconds, △ opens the control panel (screen mode, speed,

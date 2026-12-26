@@ -430,6 +430,165 @@ index 55b8aee..505581b 100644
    } catch {
      /* ignore */
    }
+diff --git a/src/store.ts b/src/store.ts
+index 11d619b..cb18d03 100644
+--- a/src/store.ts
++++ b/src/store.ts
+@@ -4,6 +4,7 @@
+ // Steam's own store page, which every item links to.
+ import { fetchNoCors } from "@decky/api";
+ import {filterStoreContent,storeContentPreferenceKey} from "./storeContentPreferences";
++import { storeCountry } from "./storeCountry";
+ export function storeAccountKey():string {
+   const g=globalThis as any,u=g.App?.m_CurrentUser??g.currentUser??g.loginStore?.m_CurrentUser;
+   const raw=u?.strSteamID??u?.steamid??u?.steamID;
+@@ -69,6 +70,8 @@ async function getJson(url: string): Promise<any> {
+   return await r.json();
+ }
+ 
++/** "&cc=UA": the prices of the account's own country. */
++const inCountry = (country: string) => (country ? `&cc=${country}` : "");
+ const cache = new Map<string, { at: number; v: any }>();
+ async function cached<T>(key: string, ms: number, f: () => Promise<T>): Promise<T> {
+   const c = cache.get(key);
+@@ -101,15 +104,16 @@ const dedupe = (l: (StoreItem | null)[]) => {
+ /** Featured, Specials, Top Sellers, New Releases and Coming Soon in one request. */
+ export async function loadStoreLists(): Promise<Record<string, StoreItem[]>> {
+   if (preview) return preview.lists;
+-  const lists=await cached("lists", 5 * 60_000, async () => {
+-    const j = await getJson("https://store.steampowered.com/api/featuredcategories?l=english");
++  const country=await storeCountry();
++  const lists=await cached(`lists:${country}`, 5 * 60_000, async () => {
++    const j = await getJson("https://store.steampowered.com/api/featuredcategories?l=english"+inCountry(country));
+     const specials = dedupe((j?.specials?.items ?? []).map(item));
+     const top = dedupe((j?.top_sellers?.items ?? []).map(item));
+     const fresh = dedupe((j?.new_releases?.items ?? []).map(item));
+     const soon = dedupe((j?.coming_soon?.items ?? []).map(item)).map((x) => ({ ...x, soon: true }));
+     let featured: StoreItem[] = [];
+     try {
+-      const f = await getJson("https://store.steampowered.com/api/featured?l=english");
++      const f = await getJson("https://store.steampowered.com/api/featured?l=english"+inCountry(country));
+       featured = dedupe([...(f?.large_capsules ?? []), ...(f?.featured_win ?? [])].map(item));
+     } catch {
+       featured = [];
+@@ -125,8 +129,9 @@ export async function searchStore(q: string): Promise<StoreItem[]> {
+   if (preview) return preview.search(q);
+   const term = q.trim();
+   if (!term) return [];
+-  const results=await cached(`s:${term.toLowerCase()}`, 5 * 60_000, async () => {
+-    const j = await getJson(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english`);
++  const country=await storeCountry();
++  const results=await cached(`s:${country}:${term.toLowerCase()}`, 5 * 60_000, async () => {
++    const j = await getJson(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english${inCountry(country)}`);
+     return dedupe(
+       (j?.items ?? []).map((x: any) =>
+         x?.id
+@@ -160,8 +165,8 @@ export async function loadStoreWishlist(): Promise<StoreItem[]> {
+     return [...new Set<number>(entries.map((entry:any)=>Number(entry.appid)).filter((id:number)=>Number.isSafeInteger(id)&&id>0))];
+   });
+   const visible=await filterStoreContent(ids.map(id=>({id})));
+-  const country=await (globalThis as any).SteamClient?.User?.GetIPCountry?.();
+-  if(typeof country!=="string"||!/^[a-z]{2}$/i.test(country))throw Error("Steam's Store country is unavailable. Open Steam's Store and try again.");
++  const country=await storeCountry();
++  if(!country)throw Error("Steam's Store country is unavailable. Open Steam's Store and try again.");
+   const items:StoreItem[]=[];
+   for(let offset=0;offset<visible.length;offset+=50){
+     const batch=visible.slice(offset,offset+50);
+@@ -182,8 +187,9 @@ export async function loadStoreWishlist(): Promise<StoreItem[]> {
+ export async function loadStoreDetails(id: number): Promise<StoreDetails | null> {
+   if (preview) return preview.details(id);
+   if(!(await filterStoreContent([{id}])).length)return null;
+-  const details=await cached(`d:${id}`, 30 * 60_000, async () => {
+-    const j = await getJson(`https://store.steampowered.com/api/appdetails?appids=${id}&l=english`);
++  const country=await storeCountry();
++  const details=await cached(`d:${country}:${id}`, 30 * 60_000, async () => {
++    const j = await getJson(`https://store.steampowered.com/api/appdetails?appids=${id}&l=english${inCountry(country)}`);
+     const d = j?.[id]?.data;
+     if (!d) return null;
+     const p = d.price_overview;
+diff --git a/src/storeContentPreferences.ts b/src/storeContentPreferences.ts
+index 21d09c6..44a92ec 100644
+--- a/src/storeContentPreferences.ts
++++ b/src/storeContentPreferences.ts
+@@ -1,4 +1,5 @@
+ import {fetchNoCors} from "@decky/api";
++import {storeCountry} from "./storeCountry";
+ 
+ /** Read Steam's live account preference store, including an explicitly empty allow-all list.
+  * Steam client source: settingsStore.excludedStoreContentDescriptors in steamui/sp.js.
+@@ -21,8 +22,8 @@ const descriptors=new Map<string,{at:number;ids:number[]}>();
+ export async function filterStoreContent<T extends {id:number}>(items:T[]):Promise<T[]> {
+   let excluded=excludedStoreDescriptors();
+   if(!items.length||!excluded.length)return items;
+-  const country=await (globalThis as any).SteamClient?.User?.GetIPCountry?.();
+-  if(typeof country!=="string"||!/^[a-z]{2}$/i.test(country))throw Error("Steam's Store country is unavailable. Open Steam's Store and try again.");
++  const country=await storeCountry();
++  if(!country)throw Error("Steam's Store country is unavailable. Open Steam's Store and try again.");
+   const key=(id:number)=>country.toUpperCase()+":"+id;
+   const missing=[...new Set(items.map(i=>i.id))].filter(id=>!descriptors.has(key(id))||Date.now()-descriptors.get(key(id))!.at>5*60_000);
+   for(let offset=0;offset<missing.length;offset+=50){
+diff --git a/src/storeCountry.ts b/src/storeCountry.ts
+new file mode 100644
+index 0000000..4d6541a
+--- /dev/null
++++ b/src/storeCountry.ts
+@@ -0,0 +1,56 @@
++// Which country's prices the store shows. Asked without a country the store goes by the internet address, which is wrong for an account
++// from elsewhere: then Steam sells in the account's own currency while the theme shows another one.
++const CHOICE = "themehub.storeCountry";
++/** Countries with a Steam currency of their own (and the euro and the dollar): [country, name, currency]. */
++export const STORE_COUNTRIES: [string, string, string][] = [
++  ["AU", "Australia", "AUD"], ["BR", "Brazil", "BRL"], ["CA", "Canada", "CAD"], ["CL", "Chile", "CLP"], ["CN", "China", "CNY"], ["CO", "Colombia", "COP"], ["CR", "Costa Rica", "CRC"],
++  ["DE", "Euro Countries", "EUR"], ["HK", "Hong Kong", "HKD"], ["IN", "India", "INR"], ["ID", "Indonesia", "IDR"], ["IL", "Israel", "ILS"], ["JP", "Japan", "JPY"], ["KZ", "Kazakhstan", "KZT"],
++  ["KR", "Korea", "KRW"], ["KW", "Kuwait", "KWD"], ["MY", "Malaysia", "MYR"], ["MX", "Mexico", "MXN"], ["NZ", "New Zealand", "NZD"], ["NO", "Norway", "NOK"], ["PE", "Peru", "PEN"],
++  ["PH", "Philippines", "PHP"], ["PL", "Poland", "PLN"], ["QA", "Qatar", "QAR"], ["SA", "Saudi Arabia", "SAR"], ["SG", "Singapore", "SGD"], ["ZA", "South Africa", "ZAR"], ["CH", "Switzerland", "CHF"],
++  ["TW", "Taiwan", "TWD"], ["TH", "Thailand", "THB"], ["UA", "Ukraine", "UAH"], ["AE", "United Arab Emirates", "AED"], ["GB", "United Kingdom", "GBP"], ["US", "United States", "USD"], ["UY", "Uruguay", "UYU"], ["VN", "Vietnam", "VND"],
++];
++const EURO = "AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK".split(" ");
++export const currencyOf = (country: string) => (EURO.includes(country) ? "EUR" : STORE_COUNTRIES.find(([c]) => c === country)?.[2] ?? "");
++// a wallet's amount as Steam writes it; signs that several currencies share are left out
++const SIGNS: [RegExp, string][] = [[/₴/, "UAH"], [/zł/i, "PLN"], [/€/, "EUR"], [/£/, "GBP"], [/₸/, "KZT"], [/₹/, "INR"], [/₩/, "KRW"], [/₫/, "VND"], [/₪/, "ILS"], [/฿/, "THB"], [/R\$/, "BRL"], [/NT\$/, "TWD"], [/HK\$/, "HKD"], [/A\$/, "AUD"], [/CDN\$/, "CAD"], [/Mex\$/, "MXN"], [/CHF/, "CHF"], [/^\s*\$[\d.,\s]+(USD)?\s*$/, "USD"]];
++
++const g = globalThis as any;
++const isCountry = (v: unknown): v is string => typeof v === "string" && /^[a-z]{2}$/i.test(v);
++/** "" = automatic */
++export function storeCountryChoice(): string { try { const v = localStorage.getItem(CHOICE); return isCountry(v) ? v : ""; } catch { return ""; } }
++export function setStoreCountryChoice(country: string) { try { if (country) localStorage.setItem(CHOICE, country); else localStorage.removeItem(CHOICE); } catch { /* stays automatic */ } }
++
++async function addressCountry(): Promise<string> { try { const v = await g.SteamClient?.User?.GetIPCountry?.(); return isCountry(v) ? v.toUpperCase() : ""; } catch { return ""; } }
++/** The country to ask for, by currency. The country the Deck is in is kept when it has that currency too. */
++function countryFor(currency: string, here: string): string {
++  if (!currency || currencyOf(here) === currency) return here;
++  if (currency === "USD" && here && !currencyOf(here)) return here; // the dollar is also the currency of countries without one of their own
++  return STORE_COUNTRIES.find(([, , c]) => c === currency)?.[0] ?? here;
++}
++/** The currency Steam sells in to this account: its wallet's, or the one of a price asked with Steam's own sign-in. */
++async function accountCurrency(): Promise<string> {
++  const wallet = String((g.App?.m_CurrentUser ?? g.App?.GetCurrentUser?.())?.strAccountBalance ?? ""), sign = SIGNS.find(([r]) => r.test(wallet));
++  if (sign) return sign[1];
++  const ask: typeof fetch | undefined = g.__testSignedInFetch ?? (g.location?.hostname === "steamloopback.host" ? fetch : undefined);
++  if (!ask) return "";
++  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 4000);
++  try {
++    const r = await ask("https://store.steampowered.com/api/appdetails?appids=367520,413150,1145360&filters=price_overview", { credentials: "include", signal: stop.signal });
++    for (const x of Object.values((await r.json()) ?? {}) as any[]) { const c = x?.data?.price_overview?.currency; if (typeof c === "string") return c; }
++  } catch { /* the address decides */ } finally { clearTimeout(t); }
++  return "";
++}
++let found: { account: string; at: number; sure: boolean; country: Promise<string> } | null = null, known = "";
++/** The account's store country, "" when nothing is known. */
++export function storeCountry(): Promise<string> {
++  const chosen = storeCountryChoice();
++  if (chosen) return Promise.resolve(chosen.toUpperCase());
++  const account = String(g.App?.m_CurrentUser?.strSteamID ?? "");
++  if (!found || found.account !== account || Date.now() - found.at > (found.sure ? 3_600_000 : 60_000)) {
++    const f = (found = { account, at: Date.now(), sure: false as boolean, country: Promise.resolve("") });
++    f.country = Promise.all([accountCurrency(), addressCountry()]).then(([currency, here]) => { f.sure = !!currency; return (known = countryFor(currency, here)); });
++  }
++  return found.country;
++}
++/** What the last look found, for the settings. */
++export const knownStoreCountry = () => known;
 diff --git a/src/themeSettingsMenu.ts b/src/themeSettingsMenu.ts
 index 401e333..4cd8aee 100644
 --- a/src/themeSettingsMenu.ts
@@ -444,7 +603,7 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..e900669 100644
+index c51796f..38f4482 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
 @@ -1,3 +1,4 @@
@@ -452,7 +611,7 @@ index c51796f..e900669 100644
  import { t as localText } from "../i18n";
  import {useGameBackgroundPicker,useGameBackground,GameBackgroundLayer} from "../gameBackgrounds";
  import {pspFallbackIcon} from "./pspFallbackIcons";
-@@ -12,25 +13,44 @@ import { frameLoop, useThemeActive } from "../performance";
+@@ -12,25 +13,45 @@ import { frameLoop, useThemeActive } from "../performance";
  import { openDestination } from "../destinations";
  // XrossMediaBar for the PS3 and PSP themes: a horizontal category bar
  // crossing a vertical item list, over a month-coloured gradient and wave.
@@ -479,6 +638,7 @@ index c51796f..e900669 100644
  /** "0.4" or "40" (percent) → 0…1; empty/invalid → 0 */
  const cssFraction = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? clamp(n > 1 ? n / 100 : n, 0, 1) : 0; };
 -import { fmtDuration, fmtSize, LocalVideo, LocalVideoView, TrailerVideo, useScreenshots, useVideos } from "../media";
++import { currencyOf, knownStoreCountry, setStoreCountryChoice, STORE_COUNTRIES, storeCountry, storeCountryChoice } from "../storeCountry";
 +import { CACHE_LIMITS, clearTrailerCache, setTrailerCache, setTrailerLimit, setTrailersAhead, trailerCacheOn, trailerCacheSize, trailerLimit, trailersAhead } from "../trailerCache";
 +import { cacheTrailers, fmtDuration, fmtSize, LocalVideo, LocalVideoView, Shot, TrailerVideo, useScreenshots, useVideos } from "../media";
 +import { FormatBadge, PspChoice, PspChoicePanel, PspBatteryPage, PspInfoPage, PspQuestionPage, PspMusicScreen, PspOptionsHint, PspOptionsMenu, PspPhotoViewer, PspBar, PspDownloadPage, PspTextDialog, PspVideoPlayer, trailerEntry, TrackNumber, videoTime, Wrench } from "./pspScreens";
@@ -504,7 +664,7 @@ index c51796f..e900669 100644
  import { fmtClock, MusicAlbum, musicPlaybackItems, musicPlayer, useMusic, usePlayer } from "../musicPlayer";
  import { HudArt, Ps3Notifications, XmbBar, XmbBusy, XmbInfoBar, XmbMusicScreen } from "./XmbHud";
  import {Ps3Pointers} from './Ps3Pointers';
-@@ -80,14 +100,51 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
+@@ -80,14 +101,51 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
  
  type Variant = "ps3" | "psp";
  
@@ -560,7 +720,7 @@ index c51796f..e900669 100644
    if(variant==="psp" && name==="music") return <svg viewBox="0 0 64 64" style={style} aria-hidden="true"><defs><linearGradient id="pspNote" x2="0" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#bfc0c1"/></linearGradient></defs><path d="M28 5 L52 10 V45 C52 57 32 62 32 51 C32 45 40 41 47 42 V17 L33 13 V48 C33 60 12 65 12 54 C12 47 21 43 28 45 Z" fill="url(#pspNote)" stroke="#efefef" strokeWidth="1"/></svg>;
    if(variant==="psp" && (name==="globe"||name==="network")) return <svg data-icon-source="authored-fallback" viewBox="0 0 64 64" style={style} aria-hidden="true"><g fill="none" stroke="#eee" strokeWidth="3"><circle cx="32" cy="32" r="25"/><ellipse cx="32" cy="32" rx="11" ry="25"/><path d="M7 32h50M12 18h40M12 46h40"/></g></svg>;
    const recreated=PS3_ICONS[name];
-@@ -158,10 +215,20 @@ interface XItem {
+@@ -158,10 +216,20 @@ interface XItem {
    visual?: XmbVisual; // theme-supplied state picture (loading…), only when the theme has one
    game?: Game;
    image?: string; // picture icon (screenshots)
@@ -581,7 +741,7 @@ index c51796f..e900669 100644
    dl?: number; // an app in Steam's download queue: its live progress is shown under the name
    track?: { album: string; index: number }; // a music track (shows its play state live)
  }
-@@ -174,7 +241,7 @@ interface XCat {
+@@ -174,7 +242,7 @@ interface XCat {
    start?: number;
  }
  
@@ -590,7 +750,7 @@ index c51796f..e900669 100644
  const LAYOUT = {
    ps3: {
      catY: 0.27,
-@@ -232,33 +299,72 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
+@@ -232,33 +300,72 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
  
  /** The PSP's own proportions, measured on console screenshots (480 × 272) and fitted to the
   *  screen. TV mode's safe margins shrink the stage, so they are respected automatically; its
@@ -678,7 +838,7 @@ index c51796f..e900669 100644
  // ───────────── background ─────────────
  function nightFactor(d: Date) {
    // Darker late at night, brightest mid-day (the PS3 dims through the day).
-@@ -267,7 +373,7 @@ function nightFactor(d: Date) {
+@@ -267,7 +374,7 @@ function nightFactor(d: Date) {
    return 0.18 + 0.82 * day;
  }
  
@@ -687,7 +847,7 @@ index c51796f..e900669 100644
    const surface = styleOf(useSettings(), "ps3");
    const themeBackground = surface<boolean>("themeBackground");
    const themeEffects = surface<boolean>("themeEffects");
-@@ -292,9 +398,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -292,9 +399,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
    const bg =
      variant === "ps3"
        ? `radial-gradient(ellipse at 30% 35%, ${rgb(lighten(mid, 0.12))} 0%, transparent 60%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(mid)} 55%, ${rgb(bot)} 100%)`
@@ -701,7 +861,7 @@ index c51796f..e900669 100644
    ) : null;
    return (
      <div style={{ position: "absolute", inset: 0 }}>
-@@ -317,9 +425,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -317,9 +426,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
            {/* your own wallpaper is dimmed for legibility; a theme's background is shown as the console shows it */}
            {userWall && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)" }} />}
          </>
@@ -712,7 +872,7 @@ index c51796f..e900669 100644
      </div>
    );
  }
-@@ -460,38 +566,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
+@@ -460,38 +567,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
    ctx.globalCompositeOperation = "source-over";
  }
  
@@ -751,7 +911,7 @@ index c51796f..e900669 100644
  /** A .ctf's own font (its .pgf, converted to TrueType by the backend) for the XMB's text. */
  const loadedFonts = new Map<string, Promise<string | null>>();
  function useThemeFont(font: { name: string; ttf: string } | null) {
-@@ -634,7 +708,22 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
+@@ -634,7 +709,22 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
    );
  }
  
@@ -775,7 +935,7 @@ index c51796f..e900669 100644
    const bat = useBattery();
    const { W, H } = useStage();
    const date = fmtDate(now);
-@@ -644,7 +733,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -644,7 +734,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
    const clockText = `${date} ${fmtTime(now, h24)}`;
    const spanRef = useRef<HTMLSpanElement>(null);
    const [{ fit, ls }, setFitting] = useState({ fit: 1, ls: 0 });
@@ -784,7 +944,7 @@ index c51796f..e900669 100644
    useEffect(() => {
      const measure = () => {
        const el = spanRef.current;
-@@ -655,7 +744,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -655,7 +745,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        if (!w) return;
        const n = clockText.length, natural = (w - ls * n) / fit; // the width at fit 1 without spacing
        const want = CLOCK_CHAR * n * clockU * clockK;
@@ -793,7 +953,7 @@ index c51796f..e900669 100644
        if (Math.abs(next.fit - fit) > 0.015 || Math.abs(next.ls - ls) > 0.25) setFitting(next);
      };
      measure();
-@@ -664,7 +753,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -664,7 +754,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      if (ro && spanRef.current) ro.observe(spanRef.current);
      const timers = [150, 500, 1200, 3000].map((ms) => setTimeout(measure, ms)); // …and a few more looks in case the observer misses it
      return () => { ro?.disconnect(); timers.forEach(clearTimeout); };
@@ -802,7 +962,7 @@ index c51796f..e900669 100644
    if (variant === "psp") {
      // a theme can move the clock (e.g. to the bottom of the screen)
      const u = clockU;
-@@ -672,7 +761,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -672,7 +762,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      // from the centre, y up), moved by a theme's module patch (console_themes reads them as "right" and "mid"; checked on 276 real
      // shots). The layout's own x/y are not used by the console.
      const place = clock as (ThemeText & { right?: number; mid?: number }) | undefined;
@@ -811,7 +971,7 @@ index c51796f..e900669 100644
      const cy = (136 - (place?.mid ?? CLOCK_HOME.y)) * u;
      const banner = battery?.banner;
      const level = bat ? (bat.charging ? 1 : bat.level) : 1;
-@@ -681,14 +770,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -681,14 +771,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        {battery && !banner && <BatterySprite src={battery.battery} frames={battery.frames} level={bat ? (bat.charging ? 1 : bat.level) : 1} h={u} band />}
        {banner && bat && <BatteryBannerView banner={banner} u={u} W={W} level={level} charging={!!bat.charging} animate={animate} />}
        {/* the text: its right end at the place (stock 443 of 480), its line's middle at the height (stock 13 from the top) */}
@@ -829,7 +989,7 @@ index c51796f..e900669 100644
          </div>
        )}
        </>
-@@ -720,14 +809,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -720,14 +810,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
  
  // ───────────── main ─────────────
  export function XmbHome({ variant }: { variant: Variant }) {
@@ -851,7 +1011,7 @@ index c51796f..e900669 100644
    const now = useClock(15000);
    const menu = useMenu();
    const p3tSkin = useP3t();
-@@ -764,15 +855,109 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -764,15 +856,110 @@ export function XmbHome({ variant }: { variant: Variant }) {
    const colorIdx = variant === "ps3" ? s.xmb.ps3Color : s.xmb.pspColor;
    // a PS3 theme can set the XMB colour (1–12 = a month's colour; 0 = by month); your own choice wins
    const themeColor = variant === "ps3" && fx.labels ? rawSkin?.look?.color ?? 0 : 0;
@@ -893,6 +1053,7 @@ index c51796f..e900669 100644
 +  const [choice, setChoice] = useState<PspChoice | null>(null);
 +  const [hidden, setHidden] = useState(hiddenFolders); // collections left out of the Game column
 +  const [infoPage, setInfoPage] = useState<{ image?: ReactNode; rows: [string, string][]; battery?: boolean; question?: { text: string; done: string; run: () => void } } | null>(null);
++  const [, setCountryRev] = useState(0), countryAsked = useRef(false);
 +  const [cacheRun, setCacheRun] = useState(0); // the job that fetches trailers ahead starts anew with other settings
 +  const [playing, setPlaying] = useState<{ list: LocalVideo[]; index: number } | null>(null);
 +  const [viewer, setViewer] = useState<{ list: Shot[]; index: number } | null>(null);
@@ -964,7 +1125,7 @@ index c51796f..e900669 100644
    const cats: XCat[] = useMemo(() => {
      const themeItems = (): XItem[] => presetGroups().map(group=>({key:group.name,label:group.name,icon:"folder",children:()=>group.presets.map(p=>({key:p.id,label:p.label,icon:"palette",sub:p.id===currentPresetId()?"Current preset":undefined,action:()=>applyPreset(p)}))}));
      const colorItems = (): XItem[] => [
-@@ -781,12 +966,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -781,12 +968,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
      ];
      const setColor = (i: number) => updateSettings((p) => ({ xmb: { ...p.xmb, [variant === "ps3" ? "ps3Color" : "pspColor"]: i } }));
      const games: XItem[] = [];
@@ -982,7 +1143,7 @@ index c51796f..e900669 100644
      const settingsCat: XCat = {
        key: "settings",
        label: "Settings",
-@@ -803,30 +988,52 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -803,30 +990,54 @@ export function XmbHome({ variant }: { variant: Variant }) {
          { key: "steam", p3t: "icon_system_setting", label: "System Settings", icon: "steam", sub: "Steam settings", action: () => openSteam("settings") },
        ],
      };
@@ -1042,6 +1203,8 @@ index c51796f..e900669 100644
 +          // only where the theme can take the button (installed as a ThemeHub native theme)
 +          ...((globalThis as any).__pspXmbShell ? [{ key: "psbutton", label: "PS Button", icon, set: true, help: "Sets what the Steam button shows while a game runs.", value: () => ((globalThis as any).__pspXmbShell?.button === "steam" ? "Steam Menu" : "Quit Game"), choice: (): PspChoice => ({ options: [{ label: "Quit Game" }, { label: "Steam Menu" }], value: (globalThis as any).__pspXmbShell?.button === "steam" ? 1 : 0, pick: (i) => (globalThis as any).__pspXmbShell?.setButton(i ? "steam" : "quit") }) }] : []),
 +          { key: "triggers", label: "L2 / R2 Buttons", icon, set: true, help: "Sets whether they switch to another ThemeHub theme.", value: () => (triggersSwitch() ? "Switch Theme" : "Off"), choice: () => ({ options: [{ label: "Off" }, { label: "Switch Theme" }], value: triggersSwitch() ? 1 : 0, pick: (i) => { try { if (i) localStorage.setItem(TRIGGERS, "on"); else localStorage.removeItem(TRIGGERS); } catch { /* stays as it is */ } } }) },
++          { key: "country", label: "Store Country", icon, set: true, help: "Sets the prices shown in PlayStation®Store.", value: () => { const c = storeCountryChoice(); if (!c && !countryAsked.current) { countryAsked.current = true; void storeCountry().then(() => setCountryRev((n) => n + 1)); } return c ? STORE_COUNTRIES.find(([x]) => x === c)?.[1] ?? c : knownStoreCountry() ? `Automatic (${currencyOf(knownStoreCountry()) || knownStoreCountry()})` : "Automatic"; },
++            choice: (): PspChoice => ({ title: "Store Country", options: [{ label: "Automatic" }, ...STORE_COUNTRIES.map(([, name, money]) => ({ label: `${name} (${money})` }))], value: STORE_COUNTRIES.findIndex(([c]) => c === storeCountryChoice()) + 1, pick: (i) => { setStoreCountryChoice(i ? STORE_COUNTRIES[i - 1][0] : ""); setCountryRev((n) => n + 1); } }) },
 +          { key: "vcache", label: "Video Cache", icon, set: true, help: "Sets how the trailers of game icons are kept on this device.", children: () => {
 +            const again = () => setCacheRun((n) => n + 1), mb = (n: number) => (n < 1000 ? `${n} MB` : `${n / 1000} GB`);
 +            return [
@@ -1059,7 +1222,7 @@ index c51796f..e900669 100644
      const network: XCat = {
        key: "network",
        label: "Network",
-@@ -856,6 +1063,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -856,6 +1067,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
          });
        }
      }
@@ -1079,7 +1242,7 @@ index c51796f..e900669 100644
      const photo: XCat = { key: "photo", label: "Photo", icon: "photo", p3t: "icon_photo", items: photoItems };
      // Video: videos stored on the Deck (Steam recordings, files); store trailers optional
      const videoItems: XItem[] = [];
-@@ -887,6 +1107,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -887,6 +1111,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
        }
        if (!vids.length) videoItems.push({ key: "vnone", label: "No videos", icon: "video", p3t: "icon_video", visual: "unknown", sub: "Steam game recordings and videos in Videos, Downloads or on an SD card show up here" });
      }
@@ -1091,7 +1254,7 @@ index c51796f..e900669 100644
      const video: XCat = { key: "video", label: "Video", icon: "video", p3t: "icon_video", items: videoItems };
      // PSP: Extras only exists when the theme has an Extras ("+") icon, like on firmware that shows it
      // …and only when that icon belongs to the theme's category row: a one-bar theme whose bar has no "+" (Large Original Midnight
-@@ -922,11 +1147,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -922,11 +1151,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
        if (!music.length) musicItems.push({ key: "m-none", label: "No music", icon: "music", p3t: "icon_music", visual: "unknown", sub: "Steam soundtracks and music in Music or on an SD card show up here" });
      }
      musicItems.push({ key: "player", label: "Music Player", icon: "music", p3t: "icon_music", sub: "Albums, queue, shuffle and repeat", action: () => openDestination({ place: "music" }) });
@@ -1113,7 +1276,7 @@ index c51796f..e900669 100644
      if (variant === "psp") {
        // Extras (the "+" category of later PSP firmware): Steam's tools, non-Steam shortcuts and apps
        const shortcuts = api.lib.games.filter((g) => g.shortcut);
-@@ -959,15 +1192,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -959,15 +1196,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
      };
      const friends: XCat = { key: "friends", label: "Friends", icon: "friends", p3t: "icon_friend", items: [{ key: "chat", p3t: "icon_chatroom", label: "Friends & Chat", icon: "friends", action: () => openSteam("friends") }] };
      return [users, settingsCat, photo, music_, video, tv, game, network, psn, friends];
@@ -1166,7 +1329,7 @@ index c51796f..e900669 100644
    const items = inFolder ? stack[stack.length - 1].items : cat.items;
    const selRaw = inFolder ? stack[stack.length - 1].sel : sels[cat.key] ?? cat.start ?? 0;
    const sel = clamp(selRaw, 0, Math.max(0, items.length - 1));
-@@ -984,27 +1252,46 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -984,27 +1256,46 @@ export function XmbHome({ variant }: { variant: Variant }) {
    useEffect(() => {
      setPreviewKey("");
      setBackdrop(null);
@@ -1218,7 +1381,7 @@ index c51796f..e900669 100644
      const done = downloads.items.find((d) => d.completed && before.get(d.appid) && !before.get(d.appid)!.completed);
      const started = downloads.items.find((d) => d.active && !d.completed && !before.get(d.appid)?.active);
      const msg = done ? `Download complete: ${name(done.appid)}` : started ? `Downloading: ${name(started.appid)}` : "";
-@@ -1023,20 +1310,35 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1023,20 +1314,35 @@ export function XmbHome({ variant }: { variant: Variant }) {
  
    // the Game, Music and Photo areas have their own confirm / cancel sounds on a PSP
    const area = cat.key === "game" ? "game" : cat.key === "music" ? "music" : cat.key === "photo" ? "photo" : null;
@@ -1257,7 +1420,7 @@ index c51796f..e900669 100644
        });
      } else if (it.action) {
        selectSound();
-@@ -1044,6 +1346,61 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1044,6 +1350,61 @@ export function XmbHome({ variant }: { variant: Variant }) {
      }
    };
  
@@ -1319,7 +1482,7 @@ index c51796f..e900669 100644
    const options = () => {
      const extra: MenuItem[] = [
        { label: "Presets", sub: () => themeMenu(s.theme, api.switchTheme, THEMES) },
-@@ -1056,25 +1413,40 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1056,25 +1417,40 @@ export function XmbHome({ variant }: { variant: Variant }) {
        menu.open([...musicPlaybackItems(), ...(playing ? [{ label: "Stop", action: () => musicPlayer.stop() }] : []), ...extra], "Music");
        return;
      }
@@ -1368,7 +1531,7 @@ index c51796f..e900669 100644
          return true;
        }
        case "l1":
-@@ -1098,7 +1470,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1098,7 +1474,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
          const next = clamp(catIdx + (p.btn === "left" ? -1 : 1), 0, cats.length - 1);
          if (next !== catIdx) {
            setCatIdx(next);
@@ -1377,7 +1540,7 @@ index c51796f..e900669 100644
          }
          return true;
        }
-@@ -1139,7 +1511,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1139,7 +1515,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // …and the item list hangs from the layout's category container, not from the bar: the selected row sits at the container's
    // place (Blackstorm, Midnight Black: the middle of the screen; Persona 3: turned with the bar, just above its left end),
    // the rows above and below it in a column through that place, and the bar is drawn over the rows that run under it
@@ -1386,7 +1549,7 @@ index c51796f..e900669 100644
    const hang = bar && bar.ix != null && bar.iy != null ? { x: W / 2 + bar.ix * nat, y: bar.tilt ? H - (136 + bar.iy) * nat : H / 2 - bar.iy * nat } : null;
    const itemX = hang ? hang.x : L.catX; // column centre
    // The "large" XMB family (Large Original, Midnight Black, Blue Neon, Large Black/White, Organ; console_themes sets catBar.big): the
-@@ -1160,12 +1532,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1160,12 +1536,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = pngDim(skinIcon(it.p3t));
      return d ? [d[0] * itemK, d[1] * itemK] : null;
    };
@@ -1414,7 +1577,7 @@ index c51796f..e900669 100644
    const selDrop = () => Math.max(L.selGapBelow, catLabelBottom + L.labelGap + (items[sel] ? cell(items[sel], true)[1] : L.iconSel[1]) / 2);
    const below = (i: number) =>
      (hang ? hang.y : catY + selDrop()) +
-@@ -1173,12 +1558,28 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1173,12 +1562,28 @@ export function XmbHome({ variant }: { variant: Variant }) {
        : lay.pitch // PSP-accurate: even rows, like the console (a selected game icon pushes them a little further)
          ? (items[sel]?.game ? L.iconSel[1] / 2 - L.icon[1] / 2 : 0) + (i - sel) * lay.pitch
          : L.iconSel[1] / 2 - L.icon[1] / 2 + 18 + (i - sel) * L.gap);
@@ -1447,7 +1610,7 @@ index c51796f..e900669 100644
  
    // live state under a row: a download's progress, the playing track's time
    const dlOf = (it: XItem) => {
-@@ -1190,8 +1591,8 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1190,8 +1595,8 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = dlOf(it);
      if (d) return downloadLine(d);
      if (it.key === "dl") {
@@ -1458,7 +1621,7 @@ index c51796f..e900669 100644
      }
      if (it.track && player.album?.id === it.track.album && player.index === it.track.index)
        return player.error || `${player.playing ? "▶" : "❚❚"} ${fmtClock(player.time)}${player.duration ? " / " + fmtClock(player.duration) : ""}${player.shuffle ? "  ⤨" : ""}${player.repeat === "all" ? "  ↻" : player.repeat === "one" ? "  ↻1" : ""}${player.crossfade ? `  ⇌${player.crossfade}s` : ""}`;
-@@ -1215,40 +1616,176 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1215,40 +1620,176 @@ export function XmbHome({ variant }: { variant: Variant }) {
        </div>
      );
    };
@@ -1644,7 +1807,7 @@ index c51796f..e900669 100644
        </div>
      );
    };
-@@ -1262,102 +1799,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1262,102 +1803,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // bigger words push the categories apart instead of running into each other
    const catGap = wordAspect > 1 ? Math.max(L.catGap, wordH * wordAspect * 1.08) : L.catGap;
  
@@ -1751,7 +1914,7 @@ index c51796f..e900669 100644
            // a turned bar (Persona 3): the rows below the selected one run down the left edge, under the bar's blue band and out past its
            // lower edge, where the console shows nothing (real shot: only the selected row's name, on the orange band)
            if (bar?.tilt && i > sel) return null;
-@@ -1389,7 +1839,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1389,7 +1843,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  style={{ position: "absolute", left: hang.x - iw / 2, top: y - ih / 2, width: iw, height: ih }}>
                  {pic && nm
                    ? <img src={pic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: iw, height: ih, clipPath: cut, WebkitClipPath: cut } as CSSProperties} />
@@ -1760,7 +1923,7 @@ index c51796f..e900669 100644
                  {nm?.fill && nm.x0 != null && nm.x1 != null && <div style={{ position: "absolute", left: nm.x0 * k, top: nm.top * k, width: (nm.x1 - nm.x0) * k, height: (nm.bottom - nm.top) * k, background: nm.fill }} />}
                  <div className="dht-xmb-label" style={{ position: "absolute", left: nm?.fill && nm.x0 != null && nm.x1 != null ? nm.x0 * k : "50%", width: nm?.fill && nm.x0 != null && nm.x1 != null ? (nm.x1 - nm.x0) * k : undefined, top: band.top, transform: nm?.fill ? undefined : "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
                    <span className="dht-xmb-title" style={{ fontFamily: tile ? "inherit" : "var(--dht-xmb-font, inherit)", color: ink ?? "var(--dht-xmb-text, #fff)", textShadow: ink ? undefined : "0 1px 2px rgba(0,0,0,0.65)", whiteSpace: "nowrap", overflow: tile ? "hidden" : undefined, textOverflow: tile ? "ellipsis" : undefined, maxWidth: tile ? "100%" : W * 0.7, fontSize: `calc(${fs}px * var(--dht-xmb-text-scale, 1))`, lineHeight: `${Math.max(band.bottom - band.top, fs)}px`, textTransform: tile ? "uppercase" : undefined, letterSpacing: tile ? "0.08em" : undefined }}>{it.label}</span>
-@@ -1407,18 +1857,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1407,18 +1861,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
                onClick={()=>{setSel(i);activate(it);}}
                style={{
                  position: "absolute",
@@ -1784,7 +1947,7 @@ index c51796f..e900669 100644
                {/* the theme's focus line under the selected row */}
                {selected && vis("focusLine") && <img src={vis("focusLine")} alt="" className="dht-xmb-focusline" style={{ position: "absolute", left: 0, top: ih + L.lineGap * 2, width: Math.min(W - (itemX - iw / 2) - 24, iw + L.textGap + 337 * (lay.box ? lay.box / 48 : 1)), height: Math.max(2, 4 * (lay.box ? lay.box / 48 : 1)), pointerEvents: "none" }} />}
                <div className="dht-xmb-label" style={{ opacity: variant === "psp" && !selected ? fx.textLevel / 100 : 1, boxShadow:"none",filter:"none",background:"transparent",display: "flex", flexDirection: "column", gap: L.lineGap, visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
-@@ -1431,10 +1882,138 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1431,10 +1886,138 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  {selected && it.game && <span style={{ ...label, fontSize: L.subFont - 2, opacity: 0.65 }}>Last played: {fmtLastPlayed(it.game.lastPlayed)}</span>}
                  {selected && it.game && <Badges g={it.game} size={L.subFont - 4} style={{ marginTop: 4 }} />}
                </div>
@@ -1924,7 +2087,7 @@ index c51796f..e900669 100644
          {items.length === 0 && (
            <div style={{ position: "absolute", left: itemX - 40, top: catY + L.selGapBelow - 14, color: "#fff", opacity: 0.7, fontSize: L.font }}>{localText("noItems")}</div>
          )}
-@@ -1443,8 +2022,33 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1443,8 +2026,33 @@ export function XmbHome({ variant }: { variant: Variant }) {
          {variant === "psp" && <XmbInfoBar W={W} H={H} message={infoMsg} art={art} text={fx.labels ? rawSkin?.text?.info : undefined} />}
          {variant === "ps3" && <Ps3Notifications W={W} message={infoMsg} art={skin?.visuals?.notice} />}
          {downloads.running && <XmbBusy W={W} H={H} art={art} />}
@@ -2772,7 +2935,7 @@ index 0000000..a1b0d3e
 +}
 diff --git a/src/themes/pspNews.ts b/src/themes/pspNews.ts
 new file mode 100644
-index 0000000..7ccfb99
+index 0000000..2d6a10f
 --- /dev/null
 +++ b/src/themes/pspNews.ts
 @@ -0,0 +1,41 @@
@@ -2781,7 +2944,7 @@ index 0000000..7ccfb99
 +import { fetchNoCors } from "@decky/api";
 +import type { Game } from "../library";
 +
-+export interface NewsItem { id: string; appid: number; game: string; title: string; text: string; date: number }
++export interface NewsItem { id: string; appid: number; game: string; title: string; /** without its markup */ text: string; /** as Steam sends it */ body?: string; date: number }
 +/** Steam's markup → plain text. */
 +export const plain = (s: string) => s
 +  .replace(/\{STEAM_CLAN_[A-Z_]*IMAGE\}\S*/g, "").replace(/\[img[^\]]*\][\s\S]*?\[\/img\]/gi, "").replace(/\[previewyoutube[^\]]*\][\s\S]*?\[\/previewyoutube\]/gi, "")
@@ -2793,7 +2956,7 @@ index 0000000..7ccfb99
 +async function one(game: Game): Promise<NewsItem[]> {
 +  const r = await fetchNoCors(`https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=${game.appid}&count=3&feeds=steam_community_announcements`, { method: "GET" } as any);
 +  if (!r.ok) return [];
-+  return ((await r.json())?.appnews?.newsitems ?? []).map((n: any): NewsItem => ({ id: String(n.gid), appid: game.appid, game: game.name, title: String(n.title ?? "").trim(), text: plain(String(n.contents ?? "")), date: Number(n.date) || 0 }));
++  return ((await r.json())?.appnews?.newsitems ?? []).map((n: any): NewsItem => ({ id: String(n.gid), appid: game.appid, game: game.name, title: String(n.title ?? "").trim(), text: plain(String(n.contents ?? "")), body: String(n.contents ?? ""), date: Number(n.date) || 0 }));
 +}
 +export async function loadNews(games: Game[]): Promise<NewsItem[]> {
 +  const test = (globalThis as any).__testNews;
@@ -2817,6 +2980,227 @@ index 0000000..7ccfb99
 +  return list;
 +}
 +export const newsDate = (n: NewsItem) => { const d = new Date(n.date * 1000); return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`; };
+diff --git a/src/themes/pspNewsBody.tsx b/src/themes/pspNewsBody.tsx
+new file mode 100644
+index 0000000..495b6ae
+--- /dev/null
++++ b/src/themes/pspNewsBody.tsx
+@@ -0,0 +1,215 @@
++// A Steam announcement as it was written: headings, lists, bold text, links, pictures and videos. Steam's markup is BBCode with a few
++// elements of its own; whatever is not known stays as text.
++import { CSSProperties, memo, ReactNode, useEffect, useMemo, useRef, useState } from "react";
++import { Navigation } from "@decky/ui";
++import { pushModalInput } from "../input";
++import { playSound } from "../steam";
++import { PadKey, pspText, Spinner } from "./pspScreens";
++
++type Node = string | { tag: string; at: Record<string, string>; kids: Node[] };
++/** What can be opened in an article, in reading order. */
++export type NewsMedia = { kind: "image"; url: string; at: number } | { kind: "video"; urls: string[]; poster?: string; loop: boolean } | { kind: "youtube"; id: string } | { kind: "link"; url: string };
++
++const CLAN = "https://clan.fastly.steamstatic.com/images";
++const NAMES = "p|br|h[1-6]|b|strong|i|em|u|strike|s|url|a|list|ul|olist|ol|\\*|li|img|previewyoutube|video|hr|quote|blockquote|code|table|tr|th|td|carousel|spoiler|dynamiclink|noparse|center|div|span";
++const TOKEN = new RegExp(`\\\\([\\[\\]])|\\[(/?)(${NAMES})(?=[\\s=\\]])((?:"[^"]*"|[^\\]"])*)\\]|<(/?)(${NAMES.replace("|\\*", "")})(?=[\\s/>])((?:"[^"]*"|[^>"])*)>`, "gi");
++const SAME: Record<string, string> = { strong: "b", em: "i", s: "strike", a: "url", ul: "list", ol: "olist", li: "*", blockquote: "quote", h4: "h3", h5: "h3", h6: "h3", div: "p" };
++const BLOCK = new Set(["p", "h1", "h2", "h3", "list", "olist", "img", "previewyoutube", "video", "hr", "quote", "table", "carousel", "dynamiclink", "center"]);
++
++const entities = (s: string) => s.replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#(\d{2,6});/g, (_, n) => String.fromCodePoint(Math.min(0x10ffff, Number(n)))).replace(/&amp;/g, "&");
++const attributes = (s: string): Record<string, string> => {
++  const out: Record<string, string> = {}, main = /^\s*=\s*(?:"([^"]*)"|(\S+))/.exec(s);
++  if (main) out[""] = entities(main[1] ?? main[2]);
++  for (const m of s.slice(main?.[0].length ?? 0).matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/g)) out[m[1].toLowerCase()] = entities(m[2] ?? m[3] ?? m[4] ?? "");
++  return out;
++};
++/** An address of Steam's markup; "" for anything that is not a web address. */
++const address = (s = "") => { const v = s.trim().replace(/^\{STEAM_CLAN_(?:LOC_)?IMAGE\}/, CLAN).replace(/^\/\//, "https://"); return /^https?:\/\//i.test(v) ? v.replace(/^http:/i, "https:") : ""; };
++
++function parse(raw: string): Node[] {
++  const root = { tag: "", at: {}, kids: [] as Node[] }, open: Exclude<Node, string>[] = [root];
++  const top = () => open[open.length - 1], say = (s: string) => { if (s) top().kids.push(entities(s)); };
++  const close = (tag: string) => { for (let i = open.length - 1; i > 0; i--) if (open[i].tag === tag) { open.length = i; return; } };
++  let from = 0;
++  for (const m of raw.matchAll(TOKEN)) {
++    say(raw.slice(from, m.index)); from = m.index! + m[0].length;
++    if (m[1]) { say(m[1]); continue; }
++    const name = (m[3] ?? m[6]).toLowerCase(), tag = SAME[name] ?? name, end = !!(m[2] ?? m[5]), at = attributes((m[4] ?? m[7] ?? "").replace(/\/$/, ""));
++    if (tag === "br") { if (!end) say("\n"); continue; }
++    if (tag === "span" || tag === "noparse") continue;
++    if (end) { close(tag); continue; }
++    if (tag === "*") { // a new entry ends the one before it, but not one of a list around this list
++      for (let i = open.length - 1; i > 0 && open[i].tag !== "list" && open[i].tag !== "olist"; i--) if (open[i].tag === "*") { open.length = i; break; }
++    }
++    const n = { tag, at, kids: [] as Node[] };
++    top().kids.push(n);
++    if (tag !== "hr" && !(tag === "img" && at.src !== undefined && m[6])) open.push(n); // (HTML's img has no end)
++  }
++  say(raw.slice(from));
++  return root.kids;
++}
++const words = (kids: Node[]): string => kids.map((k) => (typeof k === "string" ? k : words(k.kids))).join("");
++const isBlock = (n?: Node): boolean => typeof n === "object" && (BLOCK.has(n.tag) || n.kids.some(isBlock));
++/** "https://store.steampowered.com/app/435150/Divinity_Original_Sin_2/" → "Divinity Original Sin 2" and the site. */
++function linkText(url: string): [string, string] {
++  try {
++    const x = new URL(url), site = x.hostname.replace(/^www\./, ""), app = /\/app\/\d+\/([^/?#]+)/.exec(x.pathname);
++    const name = app ? decodeURIComponent(app[1]).replace(/_+/g, " ").trim() : "";
++    return name ? [name, site.includes("steam") ? "Steam Store" : site] : [site + (x.pathname.length > 1 ? decodeURIComponent(x.pathname).replace(/\/$/, "") : ""), site];
++  } catch { return [url, ""]; }
++}
++const tubeId = (v = "") => /^[\w-]{6,20}/.exec(v)?.[0] ?? "";
++
++function read(raw: string) {
++  const media: NewsMedia[] = [], images: string[] = [], where = new Map<Node, number>();
++  const picture = (n: Exclude<Node, string>) => address(n.at.src ?? n.at[""] ?? words(n.kids));
++  const add = (n: Node, m: NewsMedia) => { where.set(n, media.length); media.push(m); };
++  const walk = (n: Node) => {
++    if (typeof n === "string") return;
++    if (n.tag === "img") { const url = picture(n); if (url) { add(n, { kind: "image", url, at: images.length }); images.push(url); } return; }
++    if (n.tag === "carousel") { // one picture on the page, all of them in the viewer
++      const urls: string[] = [], find = (k: Node) => { if (typeof k === "string") return; if (k.tag === "img") { const url = picture(k); if (url) urls.push(url); } else k.kids.forEach(find); };
++      find(n); n.at.count = String(urls.length);
++      if (urls.length) { add(n, { kind: "image", url: urls[0], at: images.length }); images.push(...urls); }
++      return;
++    }
++    if (n.tag === "video") {
++      const urls = [n.at.webm, n.at.mp4, n.at.src ?? words(n.kids)].map(address).filter(Boolean);
++      if (urls.length) add(n, { kind: "video", urls, poster: address(n.at.poster) || undefined, loop: n.at.autoplay === "true" || n.at.controls === "false" });
++      return;
++    }
++    if (n.tag === "previewyoutube") { const id = tubeId(n.at[""] ?? words(n.kids)); if (id) add(n, { kind: "youtube", id }); return; }
++    if (n.tag === "dynamiclink") {
++      const url = address(n.at.href ?? n.at[""]), tube = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|live\/|shorts\/|embed\/))([\w-]{6,20})/.exec(url)?.[1];
++      if (tube) add(n, { kind: "youtube", id: tube }); else if (url) add(n, { kind: "link", url });
++      return;
++    }
++    n.kids.forEach(walk);
++  };
++  const nodes = parse(raw);
++  nodes.forEach(walk);
++  return { nodes, media, images, where };
++}
++export type Article = ReturnType<typeof read>;
++export const useArticle = (raw: string): Article => useMemo(() => read(raw), [raw]);
++
++/** The article. It is drawn once; which picture is in view is set on the element itself while scrolling (data-on). */
++export const NewsBody = memo(function NewsBody({ article, u, onSize, onOpen }: { article: Article; u: number; /** a picture has got its size */ onSize: () => void; onOpen: (i: number) => void }) {
++  const badge = (size: number) => <span style={{ position: "absolute", left: "50%", top: "50%", width: size, height: size, margin: `${-size / 2}px 0 0 ${-size / 2}px`, borderRadius: "50%", background: "rgba(4,16,52,0.72)", boxShadow: `0 0 0 ${1.1 * u}px rgba(233,245,255,0.95)` }}><span style={{ position: "absolute", left: "38%", top: "28%", width: "36%", height: "44%", background: "#fff", clipPath: "polygon(0 0, 100% 50%, 0 100%)" }} /></span>;
++  const frame = (i: number, key: number, kids: ReactNode, style: CSSProperties = {}) => (
++    <div key={key} role="button" className="dht-psp-news-media" data-media={i} data-kind={article.media[i].kind} onClick={() => onOpen(i)} style={{ position: "relative", width: "fit-content", maxWidth: "100%", margin: `${4 * u}px auto`, borderRadius: 2 * u, lineHeight: 0, ...style }}>{kids}</div>
++  );
++  const drop = (e: { currentTarget: HTMLElement }) => { const box = e.currentTarget.closest<HTMLElement>("[data-media]"); if (box) box.style.display = "none"; onSize(); };
++  const still = (url: string) => <img src={url} alt="" decoding="async" loading="lazy" onLoad={(e) => { e.currentTarget.style.minHeight = e.currentTarget.style.minWidth = ""; onSize(); }} onError={drop} style={{ display: "block", maxWidth: "100%", maxHeight: 172 * u, minHeight: 60 * u, minWidth: 106 * u, borderRadius: 2 * u, objectFit: "contain" }} />;
++  const wide: CSSProperties = { position: "relative", display: "block", width: 300 * u, maxWidth: "100%", aspectRatio: "16 / 9", objectFit: "cover", borderRadius: 2 * u, background: "#04113c" };
++
++  const draw = (kids: Node[], inside = ""): ReactNode[] => kids.map((n, k) => {
++    if (typeof n === "string") { // line breaks beside a block would double its margin
++      let s = inside === "list" ? n.trim() : n;
++      if (isBlock(kids[k - 1]) || (k === 0 && inside === "*")) s = s.replace(/^\s*\n+/, "").replace(/^\s+$/, "");
++      if (isBlock(kids[k + 1]) || (k === kids.length - 1 && (inside === "*" || inside === "p"))) s = s.replace(/\s*\n+\s*$/, "");
++      return s.replace(/\n{3,}/g, "\n\n") || null;
++    }
++    const all = () => draw(n.kids, n.tag === "olist" || n.tag === "tr" || n.tag === "table" ? "list" : n.tag), i = article.where.get(n);
++    switch (n.tag) {
++      case "p": return n.kids.length ? <div key={k} style={{ margin: inside === "*" || inside === "td" ? 0 : `0 0 ${3.5 * u}px`, textAlign: n.at.align === "center" ? "center" : undefined }}>{all()}</div> : <div key={k} style={{ height: 3 * u }} />;
++      case "center": return <div key={k} style={{ textAlign: "center" }}>{all()}</div>;
++      case "h1": case "h2": case "h3": { const size = n.tag === "h1" ? 15 : n.tag === "h2" ? 13.8 : 12.6; return <div key={k} className="dht-psp-news-head" style={{ fontSize: size * u, lineHeight: 1.25, color: "#7fc4f7", margin: `${6 * u}px 0 ${3 * u}px`, ...(n.tag === "h3" ? {} : { borderBottom: `${0.6 * u}px solid rgba(160,200,240,0.4)`, paddingBottom: 1.5 * u }) }}>{all()}</div>; }
++      case "b": return <b key={k} style={{ color: "#fff" }}>{all()}</b>;
++      case "i": return <i key={k}>{all()}</i>;
++      case "u": return <u key={k}>{all()}</u>;
++      case "strike": return <s key={k} style={{ opacity: 0.7 }}>{all()}</s>;
++      case "url": return n.kids.some(isBlock) ? <div key={k}>{all()}</div> : <span key={k} style={{ color: "#7fc4f7", textDecoration: "underline" }}>{n.kids.length && !/^\s*https?:\/\/\S+\s*$/i.test(words(n.kids)) ? all() : linkText(address(n.at[""] ?? n.at.href) || words(n.kids).trim())[0]}</span>;
++      case "spoiler": return <span key={k} style={{ background: "rgba(120,170,220,0.22)", borderRadius: 1.5 * u, padding: `0 ${2 * u}px` }}>{all()}</span>;
++      case "code": return <code key={k} style={{ fontFamily: "monospace", fontSize: "0.9em", background: "rgba(0,0,0,0.4)", borderRadius: 1.5 * u, padding: `0 ${2 * u}px` }}>{all()}</code>;
++      case "quote": return <div key={k} style={{ borderLeft: `${1.6 * u}px solid #57a6e6`, padding: `${1 * u}px 0 ${1 * u}px ${6 * u}px`, margin: `${3 * u}px 0`, opacity: 0.92 }}>{all()}</div>;
++      case "hr": return <div key={k} style={{ height: Math.max(1, 0.6 * u), background: "rgba(170,205,240,0.6)", margin: `${6 * u}px 0` }} />;
++      case "list": case "olist": { let no = 0; return <div key={k} className="dht-psp-news-list" style={{ margin: `${1.5 * u}px 0 ${4 * u}px` }}>{n.kids.map((x, j) => (typeof x === "string" ? x.trim() || null : x.tag !== "*" ? <div key={j} style={{ paddingLeft: 11 * u }}>{draw([x])}</div>
++        : <div key={j} style={{ position: "relative", padding: `0 0 ${1.2 * u}px ${(n.tag === "olist" ? 15 : 11) * u}px` }}><span style={{ position: "absolute", left: 2 * u, color: "#7fc4f7" }}>{n.tag === "olist" ? `${++no}.` : "•"}</span>{draw(x.kids, "*")}</div>))}</div>; }
++      case "*": return <div key={k}>• {all()}</div>;
++      case "table": return <table key={k} style={{ borderCollapse: "collapse", margin: `${4 * u}px 0`, maxWidth: "100%" }}><tbody>{n.kids.filter((x) => typeof x === "object").map((x, j) => draw([x], "list")[0] ?? <tr key={j} />)}</tbody></table>;
++      case "tr": return <tr key={k}>{n.kids.filter((x) => typeof x === "object").map((x, j) => { const c = x as Exclude<Node, string>, T = c.tag === "th" ? "th" : "td"; return <T key={j} style={{ border: `${Math.max(1, 0.5 * u)}px solid rgba(160,200,240,0.45)`, padding: `${1.5 * u}px ${4 * u}px`, textAlign: "left", verticalAlign: "top" }}>{draw(c.kids, "td")}</T>; })}</tr>;
++      case "img": return i === undefined ? null : frame(i, k, still((article.media[i] as { url: string }).url));
++      case "carousel": return i === undefined ? null : frame(i, k, <>{still((article.media[i] as { url: string }).url)}<span style={{ position: "absolute", right: 4 * u, bottom: 4 * u, padding: `0 ${4 * u}px`, lineHeight: `${12 * u}px`, fontSize: 10 * u, borderRadius: 6 * u, background: "rgba(4,16,52,0.8)", color: "#fff" }}>1/{n.at.count}</span></>);
++      case "previewyoutube": case "dynamiclink": case "video": {
++        if (i === undefined) return null;
++        const m = article.media[i];
++        if (m.kind === "youtube") return frame(i, k, <><img src={`https://img.youtube.com/vi/${m.id}/hqdefault.jpg`} alt="" decoding="async" loading="lazy" style={wide} />{badge(30 * u)}</>);
++        if (m.kind === "video") return frame(i, k, <><video muted loop playsInline preload="metadata" poster={m.poster} onLoadedMetadata={onSize} style={wide}>{m.urls.map((x) => <source key={x} src={x} />)}</video>{!m.loop && badge(30 * u)}</>);
++        if (m.kind !== "link") return null;
++        const [name, site] = linkText(m.url);
++        return frame(i, k, <><div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#eaf4ff" }}>{name}</div><div style={{ color: "#57a6e6", fontSize: 9.5 * u }}>{site}</div></>, { width: 260 * u, boxSizing: "border-box", margin: `${3 * u}px 0`, padding: `${3 * u}px ${6 * u}px`, lineHeight: `${13 * u}px`, background: "rgba(80,140,210,0.25)" });
++      }
++      default: return <span key={k}>{all()}</span>;
++    }
++  });
++  return <><style>{`.dht-psp-news-media[data-on=true]{box-shadow:0 0 0 ${1.6 * u}px #e9f5ff,0 0 ${7 * u}px ${2 * u}px rgba(150,215,255,.8)}`}</style>{draw(article.nodes)}</>;
++});
++
++/** Marks the picture, video or link in the middle of the view and lets its video run; -1: none in view. */
++export function pickMedia(view: HTMLElement): number {
++  const all = [...view.querySelectorAll<HTMLElement>("[data-media]")], h = view.clientHeight, box = view.getBoundingClientRect();
++  const last = view.scrollTop + h >= view.scrollHeight - 2, line = view.scrollTop < 2 ? 0.3 : last ? 0.7 : 0.5;
++  let best: HTMLElement | null = null, least = Infinity;
++  for (const e of all) {
++    const r = e.getBoundingClientRect(), top = r.top - box.top, bottom = r.bottom - box.top, seen = Math.min(bottom, h) - Math.max(top, 0);
++    if (!r.height || seen < Math.min(r.height * 0.6, h * 0.5)) continue;
++    const d = Math.abs((top + bottom) / 2 - h * line);
++    if (d < least) { least = d; best = e; }
++  }
++  for (const e of all) {
++    const on = e === best;
++    if ((e.dataset.on === "true") !== on) e.dataset.on = String(on);
++    const v = e.querySelector("video");
++    if (v) { if (on && v.paused && v.loop) void v.play().catch(() => {}); else if (!on && !v.paused) v.pause(); }
++  }
++  return best ? Number(best.dataset.media) : -1;
++}
++
++export const openWeb = (url: string) => { try { Navigation.NavigateToExternalWeb(url); } catch { /* no Steam around */ } };
++
++/** A video of an announcement over the whole screen: the file itself, or YouTube's player with the console's buttons. */
++export function NewsVideo({ media, W, H, u, onClose }: { media: Extract<NewsMedia, { kind: "video" | "youtube" }>; W: number; H: number; u: number; onClose: () => void }) {
++  const tube = media.kind === "youtube" ? media.id : "", frame = useRef<HTMLIFrameElement>(null), file = useRef<HTMLVideoElement>(null);
++  const [state, setState] = useState<"wait" | "play" | "pause" | "failed">("wait"), [hint, setHint] = useState(true), time = useRef(0);
++  const tell = (func: string, ...args: unknown[]) => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), "*");
++  useEffect(() => {
++    if (!tube) return;
++    const hear = (e: MessageEvent) => {
++      if (e.source !== frame.current?.contentWindow) return;
++      let d: any; try { d = typeof e.data === "string" ? JSON.parse(e.data) : e.data; } catch { return; }
++      if (d?.event === "onError") { setState("failed"); return; }
++      const i = d?.event === "onStateChange" ? { playerState: d.info } : d?.info;
++      if (typeof i?.currentTime === "number") time.current = i.currentTime;
++      if (i?.playerState === 1) setState("play"); else if (i?.playerState === 2) setState((s) => (s === "wait" ? s : "pause")); else if (i?.playerState === 0) onClose();
++    };
++    window.addEventListener("message", hear);
++    // the player only reports back once it has been spoken to
++    const t = setInterval(() => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), "*"), 500), late = setTimeout(() => setState((s) => (s === "wait" ? "failed" : s)), 15000);
++    return () => { window.removeEventListener("message", hear); clearInterval(t); clearTimeout(late); };
++  }, [tube]);
++  useEffect(() => { if (state === "wait" || !hint) return; const t = setTimeout(() => setHint(false), 3500); return () => clearTimeout(t); }, [state, hint]);
++  const input = useRef<(b: string) => boolean>(() => true);
++  input.current = (btn) => {
++    const v = file.current;
++    if (btn === "b") { playSound("back"); onClose(); }
++    else if (btn === "x" && tube) openWeb(`https://www.youtube.com/watch?v=${tube}`);
++    else if (state === "failed" || state === "wait") return true;
++    else if (btn === "a") { if (v) { if (v.paused) void v.play().catch(() => {}); else v.pause(); } else tell(state === "play" ? "pauseVideo" : "playVideo"); setHint(true); }
++    else if (btn === "left" || btn === "right") { const d = btn === "left" ? -10 : 10; if (v) v.currentTime = Math.max(0, Math.min((v.duration || 1e9) - 0.3, v.currentTime + d)); else tell("seekTo", Math.max(0, time.current + d), true); }
++    return true;
++  };
++  useEffect(() => pushModalInput((e) => input.current(e.btn)), []);
++  const show = hint || state !== "play";
++  return (
++    <div className="dht-psp-news-video" data-state={state} style={{ position: "absolute", inset: 0, zIndex: 45, background: "#000", overflow: "hidden" }}>
++      {media.kind === "video" ? <video ref={file} autoPlay playsInline loop={media.loop} poster={media.poster} onPlaying={() => setState("play")} onPause={() => setState("pause")} onEnded={onClose} onError={() => setState("failed")} style={{ width: W, height: H, objectFit: "contain" }}>{media.urls.map((x, i) => <source key={x} src={x} onError={i === media.urls.length - 1 ? () => setState("failed") : undefined} />)}</video>
++        : state !== "failed" && <iframe ref={frame} title="YouTube" tabIndex={-1} referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media" src={`https://www.youtube-nocookie.com/embed/${tube}?${new URLSearchParams({ autoplay: "1", controls: "0", rel: "0", playsinline: "1", iv_load_policy: "3", disablekb: "1", enablejsapi: "1", origin: location.origin })}`} style={{ position: "absolute", inset: 0, width: W, height: H, border: 0, pointerEvents: "none" }} />}
++      {state === "wait" && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}><Spinner size={26 * u} /></div>}
++      {state === "failed" && <div style={{ ...pspText, position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14 * u }}>This video cannot be played here.</div>}
++      <div style={{ ...pspText, position: "absolute", left: 0, right: 0, bottom: 5 * u, display: "flex", justifyContent: "center", gap: 14 * u, fontSize: 14 * u, opacity: show ? 1 : 0, transition: "opacity 300ms" }}>
++        {[...(state === "failed" || state === "wait" ? [] : [["A", state === "pause" ? "Play" : "Pause"]]), ["B", "Back"], ...(tube ? [["X", "YouTube"]] : [])].map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3 * u }}><PadKey k={k} u={u} plain />{l}</span>)}
++      </div>
++    </div>
++  );
++}
 diff --git a/src/themes/pspOrder.ts b/src/themes/pspOrder.ts
 new file mode 100644
 index 0000000..8d609c9
@@ -3917,14 +4301,14 @@ index 0000000..0a1c228
 +}
 diff --git a/src/themes/pspStore.tsx b/src/themes/pspStore.tsx
 new file mode 100644
-index 0000000..d3aa4eb
+index 0000000..99b3161
 --- /dev/null
 +++ b/src/themes/pspStore.tsx
-@@ -0,0 +1,397 @@
+@@ -0,0 +1,423 @@
 +// The PlayStation Store as it looked on the PSP (rebuilt from a recording of 2010, the service is gone), filled with the Steam
 +// Store: lists, wishlist, search, prices and descriptions are Steam's, and buying happens on Steam's own page.
 +// Drawn in the console's 480 × 272 units; every symbol is drawn here.
-+import { CSSProperties, ReactNode, useEffect, useRef, useState } from "react";
++import { CSSProperties, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 +import { Navigation } from "@decky/ui";
 +import { pushModalInput } from "../input";
 +import { Game, Library, openSteam } from "../library";
@@ -3935,12 +4319,19 @@ index 0000000..d3aa4eb
 +import { SmartArt } from "./pspArt";
 +import { PSP_FAMILY } from "./pspFont";
 +import { newsDate, NewsItem, useNews } from "./pspNews";
++import { NewsBody, NewsMedia, NewsVideo, openWeb, pickMedia, useArticle } from "./pspNewsBody";
 +
 +const web = (path: string) => { try { Navigation.NavigateToSteamWeb("https://store.steampowered.com/" + path); } catch { /* no Steam around */ } };
 +const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 +const text: CSSProperties = { fontFamily: `var(--dht-xmb-font, ${PSP_FAMILY})`, whiteSpace: "nowrap" };
 +const cut: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis" };
-+const priceOf = (it: StoreItem) => (it.soon ? "Coming Soon" : it.free ? "Free" : fmtPrice(it.price, it.currency));
++// written like Steam's own pages do: most of these without the hundredths, and the sign where the country puts it
++const MONEY: Record<string, (n: number) => string> = (() => {
++  const num = (n: number, group: string, point = "") => { const whole = !point || n % 100 === 0 ? String(Math.round(n / 100)) : String(Math.floor(n / 100)); return whole.replace(/\B(?=(\d{3})+$)/g, group) + (point && n % 100 ? point + String(n % 100).padStart(2, "0") : ""); };
++  return { UAH: (n) => `${num(n, " ")}₴`, KZT: (n) => `${num(n, " ")}₸`, VND: (n) => `${num(n, ".")}₫`, PLN: (n) => `${num(n, " ", ",")} zł`, EUR: (n) => `${num(n, ".", ",")}€`, INR: (n) => `₹ ${num(n, ",")}`, KRW: (n) => `₩ ${num(n, ",")}`, JPY: (n) => `¥ ${num(n, ",")}`, IDR: (n) => `Rp ${num(n, " ")}` };
++})();
++const money = (n?: number, currency = "") => (n && MONEY[currency] ? MONEY[currency](n) : fmtPrice(n, currency));
++const priceOf = (it: StoreItem) => (it.soon ? "Coming Soon" : it.free ? "Free" : money(it.price, it.currency));
 +
 +type Page =
 +  | { kind: "home" }
@@ -3991,11 +4382,25 @@ index 0000000..d3aa4eb
 +  const [ask, setAsk] = useState<null | 0 | 1>(null); // "Do you want to exit?": Yes / No
 +  const [search, setSearch] = useState(false);
 +  const [query, setQuery] = useState("");
-+  const [shots, setShots] = useState<string[] | null>(null);
++  const [shots, setShots] = useState<{ urls: string[]; at: number } | null>(null);
 +  const box = useRef<HTMLInputElement>(null), scrollBox = useRef<HTMLDivElement>(null), rowBox = useRef<HTMLDivElement>(null);
 +  const [bar, setBar] = useState([0, 1]); // position and length of the scroll bar's lit part
 +  const alive = useRef(true);
 +  const page = pages[pages.length - 1];
++  const article = useArticle(page.kind === "news" ? page.news.body ?? page.news.text : "");
++  const [inView, setInView] = useState(-1); // the picture, video or link of the article ✕ opens
++  const [film, setFilm] = useState<Extract<NewsMedia, { kind: "video" | "youtube" }> | null>(null);
++  const openMedia = (i: number) => {
++    const m = article.media[i];
++    if (!m) return;
++    playSound("select");
++    if (m.kind === "image") setShots({ urls: article.images, at: m.at });
++    else if (m.kind === "link") openWeb(m.url);
++    else { scrollBox.current?.querySelectorAll("video").forEach((v) => v.pause()); setFilm(m); }
++  };
++  const openLatest = useRef(openMedia);
++  openLatest.current = openMedia;
++  const openStable = useCallback((i: number) => openLatest.current(i), []);
 +
 +  useEffect(() => {
 +    alive.current = true;
@@ -4055,7 +4460,7 @@ index 0000000..d3aa4eb
 +  const buttons = page.kind !== "item" ? [] : [
 +    ...(owned ? [{ label: owned.installed ? "Start" : "Download", run: () => { onClose(); onLaunch(owned); } }] : []),
 +    { label: owned ? "Store Page" : page.it.soon ? "Store Page" : page.it.free || page.details?.free ? "Download" : "Purchase", run: () => web(`app/${page.it.id}/`) },
-+    ...(page.details?.screenshots.length ? [{ label: "Screenshots", run: () => setShots(page.details!.screenshots) }] : []),
++    ...(page.details?.screenshots.length ? [{ label: "Screenshots", run: () => setShots({ urls: page.details!.screenshots, at: 0 }) }] : []),
 +  ];
 +
 +  const input = useRef<(btn: string) => boolean>(() => true);
@@ -4113,7 +4518,8 @@ index 0000000..d3aa4eb
 +      return true;
 +    }
 +    if (page.kind === "news") {
-+      if (btn === "a") { playSound("select"); web(`news/app/${page.news.appid}/view/${page.news.id}`); }
++      if (btn === "x" || (btn === "a" && inView < 0)) { playSound("select"); web(`news/app/${page.news.appid}/view/${page.news.id}`); }
++      else if (btn === "a") openMedia(inView);
 +      else if (btn === "up" && !scrollBox.current?.scrollTop) go("head", 0);
 +      else if (btn === "up" || btn === "down" || btn === "l1" || btn === "r1") scrollBox.current?.scrollBy({ top: (btn === "up" ? -46 : btn === "down" ? 46 : btn === "l1" ? -110 : 110) * u, behavior: "smooth" });
 +      return true;
@@ -4134,7 +4540,10 @@ index 0000000..d3aa4eb
 +  useEffect(() => pushModalInput((e) => input.current(e.btn)), []);
 +
 +  // the list's selected row stays in sight; its bar shows where the view is
-+  const measure = (e: HTMLElement | null) => { if (e) setBar([e.scrollTop / Math.max(1, e.scrollHeight), Math.min(1, e.clientHeight / Math.max(1, e.scrollHeight))]); };
++  const measure = (e: HTMLElement | null) => { if (e) setBar([e.scrollTop / Math.max(1, e.scrollHeight), Math.min(1, e.clientHeight / Math.max(1, e.scrollHeight))]); if (e && page.kind === "news") setInView(pickMedia(e)); };
++  const measureLatest = useRef(() => {});
++  measureLatest.current = () => measure(scrollBox.current);
++  const resized = useCallback(() => measureLatest.current(), []);
 +  useEffect(() => {
 +    const list = rowBox.current, row = list?.querySelector<HTMLElement>("[data-selected=true]");
 +    if (list && row) { const y = row.offsetTop, h = row.offsetHeight; if (idx.rows === 0) list.scrollTop = 0; else if (y < list.scrollTop) list.scrollTop = y; else if (y + h > list.scrollTop + list.clientHeight) list.scrollTop = y + h - list.clientHeight; }
@@ -4245,7 +4654,7 @@ index 0000000..d3aa4eb
 +            <div style={{ position: "absolute", right: 12 * u, top: 14 * u, fontSize: 11 * u, color: "#4f9fe0" }}>{newsDate(page.news)}</div>
 +            <div style={{ position: "absolute", left: 5.5 * u, right: 5.5 * u, top: 39 * u, height: Math.max(1, 0.6 * u), background: "rgba(170,205,240,0.7)" }} />
 +            {scrollBar(6, 47, 160)}
-+            <div ref={scrollBox} onScroll={(e) => measure(e.currentTarget)} style={{ position: "absolute", left: 14 * u, right: 6 * u, top: 44 * u, bottom: 6 * u, overflow: "hidden", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11.5 * u, lineHeight: `${15.4 * u}px`, padding: `${3 * u}px ${5 * u}px` }}>{page.news.text || "Read this news on Steam."}</div>
++            <div ref={scrollBox} onScroll={(e) => measure(e.currentTarget)} style={{ position: "absolute", left: 14 * u, right: 6 * u, top: 44 * u, bottom: 6 * u, overflow: "hidden", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11.5 * u, lineHeight: `${15.4 * u}px`, padding: `${3 * u}px ${5 * u}px` }}>{article.nodes.length ? <NewsBody article={article} u={u} onSize={resized} onOpen={openStable} /> : "Read this news on Steam."}</div>
 +          </div>}
 +
 +          {page.kind === "item" && (() => {
@@ -4279,7 +4688,7 @@ index 0000000..d3aa4eb
 +        <div style={{ position: "absolute", left: 0, right: 0, top: oy + 251.6 * u, bottom: 0, background: "linear-gradient(#2b74c4, #0f58ac)" }} />
 +        <div style={{ position: "absolute", left: 0, right: 0, top: oy + 251.6 * u, height: 13.9 * u, background: "linear-gradient(90deg, rgba(150,195,235,0.85), #f2f9ff 50%, rgba(150,195,235,0.85))", boxShadow: "inset 0 1px 0 rgba(255,255,255,.7), 0 1px 3px rgba(0,20,70,.5)" }}>
 +          <div style={{ position: "absolute", left: ox + 11 * u, right: ox + 12 * u, top: 0, bottom: 0, display: "flex", alignItems: "center", gap: 12 * u, color: "#16335e", fontSize: 11 * u }}>
-+            {[["A", page.kind === "news" ? "Open in Steam" : "Enter"], ["B", pages.length > 1 ? "Back" : "Exit"], ["Y", "Search"]].map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 2.500 * u }}><PadKey k={k} u={u * 0.88} />{l}</span>)}
++            {[...(page.kind === "news" ? [...(inView >= 0 ? [["A", { image: "View", video: "Play", youtube: "Play", link: "Open" }[article.media[inView]?.kind ?? "image"]]] : []), ["X", "Open in Steam"]] : [["A", "Enter"]]), ["B", pages.length > 1 ? "Back" : "Exit"], ["Y", "Search"]].map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 2.500 * u }}><PadKey k={k} u={u * 0.88} />{l}</span>)}
 +            <span style={{ marginLeft: "auto", fontSize: 10 * u, opacity: 0.85 }}>Steam Store | {page.kind === "list" ? page.title : page.kind === "news" ? "News" : "Purchases open in Steam"}</span>
 +          </div>
 +        </div>
@@ -4301,7 +4710,8 @@ index 0000000..d3aa4eb
 +          </div>
 +        </div>
 +      </div>}
-+      {shots && <PspPhotoViewer list={shots.map((url) => ({ appid: 0, url, created: 0, caption: "", w: 0, h: 0 }))} index={0} W={W} H={H} u={u} onClose={() => setShots(null)} />}
++      {film && <NewsVideo media={film} W={W} H={H} u={u} onClose={() => { setFilm(null); if (scrollBox.current) measure(scrollBox.current); }} />}
++      {shots && <PspPhotoViewer list={shots.urls.map((url) => ({ appid: 0, url, created: 0, caption: "", w: 0, h: 0 }))} index={shots.at} W={W} H={H} u={u} onClose={() => setShots(null)} />}
 +    </div>
 +  );
 +}
@@ -4961,6 +5371,100 @@ index 0000000..6ecd94f
 +  })()]);
 +  console.log("PSP menus OK");
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
+diff --git a/tests/verify-psp-news.mjs b/tests/verify-psp-news.mjs
+new file mode 100644
+index 0000000..65a712b
+--- /dev/null
++++ b/tests/verify-psp-news.mjs
+@@ -0,0 +1,88 @@
++// PSP store: announcements with Steam's markup (headings, lists, pictures, videos, links) and prices of the account's own country.
++import assert from 'node:assert/strict';
++import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
++import { pathToFileURL } from 'node:url';
++import { resolve } from 'node:path';
++import { build } from 'esbuild';
++import { launch } from './browser.mjs';
++import { startPreviewServer } from '../preview/server.mjs';
++const shots = process.argv[2], real = process.argv[3]; // [pictures] [a saved answer of Steam's news service]
++
++// ── the country ──
++mkdirSync('out/store-country-test', { recursive: true });
++const file = resolve('out/store-country-test/country.mjs');
++await build({ entryPoints: ['src/storeCountry.ts'], bundle: true, platform: 'node', format: 'esm', outfile: file });
++let n = 0;
++const country = async ({ here = 'PL', wallet = '', currency, choice = '' }) => {
++  const asked = [], store = { 'themehub.storeCountry': choice };
++  globalThis.localStorage = { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } };
++  globalThis.App = { m_CurrentUser: { strSteamID: '1', strAccountBalance: wallet } };
++  globalThis.SteamClient = { User: { GetIPCountry: async () => here } };
++  globalThis.__testSignedInFetch = async (url, o) => { asked.push(o.credentials); if (!currency) throw Error('offline'); return { json: async () => ({ 1: { success: true, data: [] }, 2: { success: true, data: { price_overview: { currency } } } }) }; };
++  const api = await import(`${pathToFileURL(file)}?${n++}`);
++  return [await api.storeCountry(), asked.join()];
++};
++assert.deepEqual(await country({ wallet: '12,50₴' }), ['UA', ''], 'the wallet says it');
++assert.deepEqual(await country({ currency: 'UAH' }), ['UA', 'include'], 'an empty wallet: the price Steam shows this account');
++assert.deepEqual(await country({ wallet: '$5.00', here: 'AR' }), ['AR', ''], 'a dollar country keeps its own prices');
++assert.deepEqual(await country({ wallet: '$5.00' }), ['US', '']); assert.deepEqual(await country({ wallet: '3,20€', here: 'FR' }), ['FR', '']); assert.deepEqual(await country({ wallet: '3,20€' }), ['DE', '']);
++assert.deepEqual(await country({}), ['PL', 'include'], 'nothing known: the address'); assert.deepEqual(await country({ choice: 'UA', wallet: '3 zł' }), ['UA', ''], 'the setting wins');
++assert.deepEqual(await country({ here: undefined, currency: 'KZT' }), ['KZ', 'include']);
++
++// ── the article ──
++const img = (c) => `{STEAM_CLAN_IMAGE}/1/${c}.png`;
++const body = real ? '' : `[h2]Patch [b]1.5[/b][/h2][p align="start"]Hello &amp; welcome, [i]player[/i] [u]one[/u] [strike]two[/strike].[/p][p][/p][p][img src="${img('one')}"][/img][/p]
++[list][*][p]First \\[PC] thing[/p][/*][*][p]Second[/p][list][*][p]Inner[/p][/*][/list][/*][/list][olist][*]Uno\n[*]Dos[/olist]
++[p]See [url="https://example.com/x"]the page[/url] and [url=https://example.com/y]more[/url]. [PC] stays. <b>Old</b> style<br>line[/p][hr][/hr]
++[previewyoutube="abcDEF12345;full"][/previewyoutube][p]${'Some longer text of the update. '.repeat(40)}[/p]
++[carousel][img src="${img('two')}"][/img][img src="${img('three')}"][/img][/carousel]
++[p]${'More text of the update. '.repeat(40)}[/p][video webm="https://clan.fastly.steamstatic.com/images/1/v.webm" mp4="https://clan.fastly.steamstatic.com/images/1/v.mp4" poster="${img('four')}" autoplay="true" controls="false"][/video]
++[table][tr][th]Name[/th][th]Value[/th][/tr][tr][td]Speed[/td][td]+10%[/td][/tr][/table][p][dynamiclink href="https://store.steampowered.com/app/435150/Divinity_Original_Sin_2/"][/dynamiclink][/p][quote]Bye[/quote][img]javascript:alert(1)[/img]`;
++const { server, url } = await startPreviewServer(0), browser = await launch();
++try {
++  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } }), errors = [], asked = [];
++  p.setDefaultTimeout(8000); p.on('pageerror', (e) => errors.push(String(e)));
++  if (!real) {
++    await p.route(/steamstatic\.com\/images|img\.youtube\.com/, (r) => { asked.push(r.request().url()); return /\.(webm|mp4)$/.test(r.request().url()) ? r.abort() : r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450"><rect width="800" height="450" fill="#c43"/></svg>' }); });
++    await p.route(/youtube-nocookie\.com/, (r) => { asked.push(r.request().url()); return r.fulfill({ contentType: 'text/html', body: '<script>window.log=[];onmessage=(e)=>{const d=JSON.parse(e.data);if(d.event==="listening")parent.postMessage(JSON.stringify({event:"infoDelivery",info:{playerState:window.st??1,currentTime:30}}),"*");else{window.log.push(d.func+":"+d.args.join());window.st=d.func==="pauseVideo"?2:1;}}</script>' }); });
++  }
++  const items = real ? JSON.parse(readFileSync(real, 'utf8')).appnews.newsitems.map((x) => ({ id: x.gid, appid: x.appid, game: 'Game', title: x.title, text: '', body: x.contents, date: x.date })) : [{ id: 'a', appid: 1145360, game: 'Hades', title: 'Update', text: 'x', body, date: 1790000000 }];
++  await p.addInitScript((l) => { window.__testNews = l; }, items);
++  await p.goto(`${url}?theme=psp&h=800&still=1&embed=1`); await p.locator('.dht-xmb-item[data-selected="true"]').waitFor(); await p.waitForTimeout(500);
++  const key = async (k, ms = 80) => { await p.keyboard.press(k); await p.waitForTimeout(ms); };
++  for (let i = 0; i < 9; i++) await key('ArrowRight');
++  await key('Enter', 1700);
++  const open = async (i) => { await p.locator('.dht-psp-store-news').nth(i).click(); await p.waitForTimeout(700); };
++  const art = p.locator('.dht-psp-store-article'), on = () => p.evaluate(() => document.querySelector('.dht-psp-news-media[data-on=true]')?.dataset.kind ?? ''), foot = () => p.locator('.dht-psp-store').innerText();
++  if (real) { // only pictures, to look at
++    for (let i = 0; i < Math.min(items.length, 3); i++) { await open(i); await p.waitForTimeout(1800); for (let k = 0; k < 3; k++) { await p.screenshot({ path: `${shots}-${i}-${k}.png` }); for (let j = 0; j < 4; j++) await key('ArrowDown', 260); await p.waitForTimeout(900); } await key('Escape', 400); }
++  } else {
++    await open(0);
++    const text = await art.innerText();
++    for (const s of ['Patch 1.5', 'Hello & welcome, player one two.', 'First [PC] thing', 'Inner', 'See the page and more. [PC] stays. Old style\nline', 'Divinity Original Sin 2']) assert.ok(text.includes(s), s);
++    assert.doesNotMatch(text, /\[\/?(p|b|h2|list|url|img|\*)|STEAM_CLAN|&amp;/, 'no markup is left');
++    assert.deepEqual(await art.evaluate((e) => ['.dht-psp-news-head', '.dht-psp-news-list', 'b', 'i', 'u', 's', 'td', 'th'].map((s) => e.querySelectorAll(s).length)), [1, 3, 2, 1, 1, 1, 2, 2]);
++    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('.dht-psp-news-media')].map((e) => e.dataset.kind)), ['image', 'youtube', 'image', 'video', 'link'], 'nothing but web addresses');
++    assert.ok(asked.includes('https://clan.fastly.steamstatic.com/images/1/one.png'));
++    if (shots) await p.screenshot({ path: `${shots}-article.png` });
++    // the picture in view opens in the viewer, among all pictures of the article
++    assert.equal(await on(), 'image'); assert.match(await foot(), /View[\s\S]*Open in Steam/);
++    await key('Enter', 400); assert.equal(await p.locator('.dht-psp-photo').count(), 1); await key('Escape', 300); assert.equal(await p.locator('.dht-psp-photo').count(), 0); assert.equal(await art.count(), 1);
++    // the YouTube video plays here
++    for (let i = 0; i < 12 && (await on()) !== 'youtube'; i++) await key('ArrowDown', 350);
++    assert.equal(await on(), 'youtube'); assert.match(await foot(), /Play/);
++    await key('Enter', 1500); const film = p.locator('.dht-psp-news-video'); assert.equal(await film.getAttribute('data-state'), 'play');
++    assert.ok(asked.some((x) => x.includes('/embed/abcDEF12345?') && x.includes('autoplay=1')));
++    await key('ArrowRight', 200); await key('Enter', 900); assert.equal(await film.getAttribute('data-state'), 'pause');
++    assert.deepEqual(await p.frames().find((f) => f.url().includes('youtube')).evaluate(() => window.log), ['seekTo:40,true', 'pauseVideo:']);
++    if (shots) await p.screenshot({ path: `${shots}-video.png` });
++    await key('Escape', 300); assert.equal(await film.count(), 0); assert.equal(await art.count(), 1);
++    const seen = new Set(); for (let i = 0; i < 40; i++) { await key('ArrowDown', 230); seen.add(await on()); } assert.ok(seen.has('video') && seen.has('link'), [...seen].join());
++    // a file that does not play says so
++    for (let i = 0; i < 20 && (await on()) !== 'video'; i++) await key('ArrowUp', 300);
++    await key('Enter', 900); assert.equal(await film.getAttribute('data-state'), 'failed'); await key('Escape', 300);
++    await key('Escape', 400); assert.equal(await art.count(), 0);
++  }
++  assert.deepEqual(errors, []);
++  console.log('PASS PSP news and store country');
++} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-reinstall.mjs b/tests/verify-psp-reinstall.mjs
 new file mode 100644
 index 0000000..a76fa9c
@@ -4997,7 +5501,7 @@ index 0000000..a76fa9c
 +try { await Promise.all([run(false), run(true)]); console.log("PSP reinstall OK"); } finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-screens.mjs b/tests/verify-psp-screens.mjs
 new file mode 100644
-index 0000000..9aa3a63
+index 0000000..2ec02fc
 --- /dev/null
 +++ b/tests/verify-psp-screens.mjs
 @@ -0,0 +1,108 @@
@@ -5094,7 +5598,7 @@ index 0000000..9aa3a63
 +    await power({ eACState: 2, eBatteryState: 2, nSecondsRemaining: 0 }); await key('Enter', 600); assert.deepEqual(await lines(), ['Charge Level', '72%', 'Hours Left', '-', 'Power Source', 'External', 'Battery Status', 'Charging']); await key('Escape', 400);
 +    // L2 and R2 stay in the theme until they are allowed to change it
 +    const trigger = (button) => p.evaluate((button) => { const e = new CustomEvent('vgp_onbuttondown', { detail: { button }, bubbles: true, cancelable: true }); let on = 0; const f = () => on++; document.addEventListener('vgp_onbuttondown', f, true); document.querySelector('.dht-xmb-item').dispatchEvent(e); document.removeEventListener('vgp_onbuttondown', f, true); return on; }, button);
-+    assert.deepEqual([await trigger(7), await trigger(8), await trigger(5)], [0, 0, 1]); await key('ArrowUp', 250); await has(sel, 'Video Cache'); await key('ArrowUp', 250); await has(sel, 'L2 / R2 Buttons', 'Off'); await key('Enter', 400); await key('ArrowDown', 200); await key('Enter', 400); await has(sel, 'Switch Theme'); assert.deepEqual([await trigger(7), await trigger(8)], [1, 1]);
++    assert.deepEqual([await trigger(7), await trigger(8), await trigger(5)], [0, 0, 1]); await key('ArrowUp', 250); await has(sel, 'Video Cache'); await key('ArrowUp', 250); await has(sel, 'Store Country', 'Automatic'); await key('ArrowUp', 250); await has(sel, 'L2 / R2 Buttons', 'Off'); await key('Enter', 400); await key('ArrowDown', 200); await key('Enter', 400); await has(sel, 'Switch Theme'); assert.deepEqual([await trigger(7), await trigger(8)], [1, 1]);
 +    await p.evaluate(() => localStorage.removeItem('dht-psp-l2r2'));
 +    await key('Escape', 400); for (let i = 0; i < 9 && (await p.locator('.dht-xmb-cat[data-selected="true"]').getAttribute('data-name')) !== 'Video'; i++) await key('ArrowRight', 300); await key('Enter', 400); }
 +
