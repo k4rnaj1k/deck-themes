@@ -19,17 +19,28 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 
 - positions, icon sizes and text lines of the 480 × 272 screen; **Auto** draws them a little smaller, "Console size" fills the Deck
 - the 200 ms slide between categories, with the firmware's easing, and 20 rows a second while you hold a direction
-- games inside the **Memory Stick**, which opens to the right; a game shows its background in place of its name
+- games inside the **Memory Stick**, which opens to the right; a game shows its background in place of its name. The pictures
+  get smaller the further they are from the selected one; with "Console size" they stand edge to edge like the real ones
+- backgrounds for newer games too (Steam keeps them at addresses only its own data knows), and pictures cropped around their title and
+  characters instead of in the middle
 - the soft white glow behind the selected icon, 0.6 s in and 0.6 s out
-- **Photo**: screenshots by game, with thumbnails, a full-screen viewer and its control panel (Y): zoom, turn, slideshow
-- **Music**: albums and numbered tracks, and the console's player with its control panel (Y): shuffle, repeat, crossfade
+- **Photo**: screenshots by game, with thumbnails, a full-screen viewer and its control panel (△): zoom, turn, slideshow
+- **Music**: albums and numbered tracks, and the console's player with its control panel (△): shuffle, repeat, crossfade
 - **PlayStation Network → PlayStation Store**: the PSP's store page as it looked in 2010, filled with the Steam Store (new releases, top
-  sellers, offers, your wishlist, search, prices, screenshots); buying opens Steam's own page
-- **Video** with the console's list and player: Ⓐ pauses, left / right skip ten seconds, Ⓨ opens the control panel (screen mode, speed,
+  sellers, offers, your wishlist, search, prices, screenshots); **What's New** lists the news of the games you
+  play; buying opens Steam's own page
+- **PlayStation Network → Account**: a PlayStation-style profile with your picture, Steam level and your achievements as trophies
+- **Video** with the console's list and player: ✕ pauses, left / right skip ten seconds, △ opens the control panel (screen mode, speed,
   repeat, display)
 - **Settings** sorted like the console's, each with its value on the right; colours change while you move through them
-- **Information** (Ⓨ on a game) as the console's own page: play time, last played, size
-- the options panel (Y) on the right third of the screen
+- **Information** (△ on a game) as the console's own page: play time, last played, size
+- the options panel (△) on the right third of the screen, in the theme's colour, its first line beside the selected game
+- the console's ✕ ○ △ □ in every hint (they are the Deck's A B Y X by position)
+- **starting a game** fades to a black screen until the game's window is there, in place of Steam's pages
+- **the Steam button** while a game runs asks "Do you want to quit the game?"; △ in the question opens Steam's own menu, and
+  Settings → System Settings → PS Button brings that menu back for good
+- small trailers in the icons, kept on the Deck (300 MB at most) and fetched ahead of time, slowly, while the home is open and nothing
+  is downloading; Settings → Video Settings → Trailer Cache turns that off and empties it
 - the twelve month colours and the moving sheet of light
 - the three-bar battery, which empties from its tip
 
@@ -67,5 +78,6 @@ node test.mjs ../benderthemes    # runs the package in ThemeHub's own loader
 ## Credits
 
 The PSP home is ThemeHub's, by Kaal31 and contributors; see [its credits](https://github.com/Kaal31/benderthemes/blob/main/CREDITS.md).
+The store's lettering is [Archivo](https://github.com/Omnibus-Type/Archivo) (SIL Open Font License 1.1).
 No Sony firmware files, pictures or sounds are included. PSP and XMB are trademarks of Sony Interactive Entertainment; this is an
 unofficial fan project.

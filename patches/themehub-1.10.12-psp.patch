@@ -97,6 +97,81 @@ index 4c89c9b..144cced 100644
              {renderItem && !settingsMenu?renderItem(it,i===top.sel,i===touchIndex):<><span style={{...appearance?.text,minWidth:0,overflowWrap:"anywhere"}}>{localizeLabel(it.value!==undefined?it.label.split(":")[0]:it.label)}{it.scope&&<small style={{display:"block",fontSize:13,opacity:.75}}>{localizeLabel(it.scope)}</small>}{it.description&&<small style={{display:"block",fontSize:13,opacity:.75}}>{localizeLabel(it.description)}</small>}</span>{it.value!==undefined&&it.control?.kind!=="text"&&<span style={{marginLeft:"auto",textAlign:"right",fontSize:16,maxWidth:"48%"}}>{localizeLabel(String(it.value))}</span>}
              {settingsMenu&&it.control?.kind==="text"&&<input aria-label={it.label} key={it.label} defaultValue={it.control.get()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onBlur={e=>{if(it.control?.kind==="text")it.control.set(e.currentTarget.value);}} style={{width:"45%",minWidth:0,padding:8,font:"inherit",fontSize:17}}/>}
              <span style={{ opacity: 0.8 }}>{it.checked !== undefined ? it.checked ? "✓" : "○" : it.sub ? "›" : ""}</span></>}
+diff --git a/src/media.tsx b/src/media.tsx
+index 5c241a8..8e88743 100644
+--- a/src/media.tsx
++++ b/src/media.tsx
+@@ -2,6 +2,8 @@
+ // Steam store, streamed as DASH and played with Media Source Extensions — no
+ // external player library).
+ import { callable, fetchNoCors } from "@decky/api";
++import { cachedPiece, rememberTrailer, startTrailerJob, trailerInfo, trailerWanted } from "./trailerCache";
++import type { Game } from "./library";
+ import { CSSProperties, useEffect, useRef, useState } from "react";
+ import { useVideoAudio } from "./videoAudio";
+ 
+@@ -73,9 +75,11 @@ async function getBytes(url: string): Promise<ArrayBuffer> {
+   return await r.arrayBuffer();
+ }
+ 
+-export async function getTrailer(appid: number): Promise<Trailer | null> {
++export async function getTrailer(appid: number, strict = false): Promise<Trailer | null> {
+   if (previewTrailer) return previewTrailer(appid);
+   if (trailerCache.has(appid)) return trailerCache.get(appid)!;
++  const kept = trailerInfo<Trailer>(appid);
++  if (kept !== undefined) { trailerCache.set(appid, kept); return kept; }
+   let t: Trailer | null = null;
+   try {
+     const j = JSON.parse(await getText(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=movies`));
+@@ -83,7 +87,10 @@ export async function getTrailer(appid: number): Promise<Trailer | null> {
+     const m = movies.find((x) => x?.highlight) ?? movies[0];
+     const mpd = m?.dash_h264 || m?.dash_av1;
+     if (mpd) t = { name: m.name ?? "Trailer", thumb: m.thumbnail ?? "", mpd };
+-  } catch {
++    if (j?.[appid]) rememberTrailer(appid, t); // an answer, not a refusal
++    else if (strict) throw new Error("no answer");
++  } catch (e) {
++    if (strict) throw e;
+     t = null;
+   }
+   trailerCache.set(appid, t);
+@@ -158,13 +165,17 @@ export interface Plan {
+   sequence?: boolean; // ignore the segments' own timestamps (Steam recordings start mid-timeline)
+ }
+ 
+-async function trailerPlan(appid: number, sound: boolean, seconds: number | undefined, quality: "low" | "high"): Promise<Plan | null> {
+-  const t = await getTrailer(appid);
++async function trailerPlan(appid: number, sound: boolean, seconds: number | undefined, quality: "low" | "high", ahead = false): Promise<Plan | null> {
++  const t = await getTrailer(appid, ahead);
++  // the short ones in icons stay on the device; a whole trailer is only watched
++  const keep = quality === "low" && !!seconds && !previewTrailer;
++  const get = keep ? (url: string) => cachedPiece(appid, url, (u) => { if (!ahead) trailerWanted(); return getBytes(u); }) : getBytes;
+   if (!t) return null;
+   let mpd: Mpd | null = null;
+   try {
+-    mpd = parseMpd(await getText(t.mpd));
+-  } catch {
++    mpd = parseMpd(keep ? new TextDecoder().decode(await get(t.mpd)) : await getText(t.mpd));
++  } catch (e) {
++    if (ahead) throw e;
+     mpd = null;
+   }
+   if (!mpd) return null;
+@@ -175,7 +186,13 @@ async function trailerPlan(appid: number, sound: boolean, seconds: number | unde
+   const urls = (rep: Rep) => [base + fill(mpd!.init, rep.id) + q, ...Array.from({ length: count }, (_, i) => base + fill(mpd!.media, rep.id, mpd!.start + i) + q)];
+   const streams: PlanStream[] = [{ kind: "video", mime: "video/mp4", codecs: vrep.codecs, urls: urls(vrep) }];
+   if (sound && mpd.audio) streams.push({ kind: "audio", mime: "audio/mp4", codecs: mpd.audio.codecs, urls: urls(mpd.audio) });
+-  return { streams, fetch: getBytes };
++  return { streams, fetch: get };
++}
++
++/** Fetches the icons' trailers ahead of time, slowly, while `free()`. */
++export function cacheTrailers(games: Game[], sound: boolean, seconds: number, free: () => boolean): () => void {
++  if (previewTrailer) return () => {};
++  return startTrailerJob(games, free, async (appid) => (await trailerPlan(appid, sound, seconds, "low", true))?.streams.flatMap((s) => s.urls) ?? null, getBytes);
+ }
+ 
+ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 diff --git a/src/themeSettingsMenu.ts b/src/themeSettingsMenu.ts
 index 401e333..4cd8aee 100644
 --- a/src/themeSettingsMenu.ts
@@ -111,10 +186,10 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..cfa3dfb 100644
+index c51796f..7171ff4 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
-@@ -15,20 +15,23 @@ import { openDestination } from "../destinations";
+@@ -15,20 +15,28 @@ import { openDestination } from "../destinations";
  import { CSSProperties, ReactNode, useEffect, useMemo, useRef, useState } from "react";
  import { AnimCanvas } from "../canvas";
  import { useReportFocus } from "../focus";
@@ -137,13 +212,18 @@ index c51796f..cfa3dfb 100644
  /** "0.4" or "40" (percent) → 0…1; empty/invalid → 0 */
  const cssFraction = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? clamp(n > 1 ? n / 100 : n, 0, 1) : 0; };
 -import { fmtDuration, fmtSize, LocalVideo, LocalVideoView, TrailerVideo, useScreenshots, useVideos } from "../media";
-+import { fmtDuration, fmtSize, LocalVideo, LocalVideoView, Shot, TrailerVideo, useScreenshots, useVideos } from "../media";
-+import { FormatBadge, PspChoice, PspChoicePanel, PspInfoPage, PspMusicScreen, PspOptionsHint, PspPhotoViewer, PspVideoPlayer, TrackNumber, videoTime, Wrench } from "./pspScreens";
++import { setTrailerCache, trailerCacheOn, trailerCacheSize } from "../trailerCache";
++import { cacheTrailers, fmtDuration, fmtSize, LocalVideo, LocalVideoView, Shot, TrailerVideo, useScreenshots, useVideos } from "../media";
++import { FormatBadge, PspChoice, PspChoicePanel, PspInfoPage, PspMusicScreen, PspOptionsHint, PspOptionsMenu, PspPhotoViewer, PspVideoPlayer, TrackNumber, videoTime, Wrench } from "./pspScreens";
 +import { PspStore } from "./pspStore";
++import { PspProfile } from "./pspProfile";
++import { SmartArt, useFocus, usePspArt } from "./pspArt";
++import { artworkMode, artworkThemeKey, useSquareArtwork } from "../squareArtwork";
++import { DownloadBar } from "../downloadUi";
  import { applyPreset, currentPresetId, presetGroups } from "../presets";
  import { downloadLine, pauseDownload, removeDownload, resumeDownload, useDownloads } from "../downloads";
  import { fmtClock, MusicAlbum, musicPlaybackItems, musicPlayer, useMusic, usePlayer } from "../musicPlayer";
-@@ -80,14 +83,47 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
+@@ -80,14 +88,47 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
  
  type Variant = "ps3" | "psp";
  
@@ -194,7 +274,7 @@ index c51796f..cfa3dfb 100644
    if(variant==="psp" && name==="music") return <svg viewBox="0 0 64 64" style={style} aria-hidden="true"><defs><linearGradient id="pspNote" x2="0" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#bfc0c1"/></linearGradient></defs><path d="M28 5 L52 10 V45 C52 57 32 62 32 51 C32 45 40 41 47 42 V17 L33 13 V48 C33 60 12 65 12 54 C12 47 21 43 28 45 Z" fill="url(#pspNote)" stroke="#efefef" strokeWidth="1"/></svg>;
    if(variant==="psp" && (name==="globe"||name==="network")) return <svg data-icon-source="authored-fallback" viewBox="0 0 64 64" style={style} aria-hidden="true"><g fill="none" stroke="#eee" strokeWidth="3"><circle cx="32" cy="32" r="25"/><ellipse cx="32" cy="32" rx="11" ry="25"/><path d="M7 32h50M12 18h40M12 46h40"/></g></svg>;
    const recreated=PS3_ICONS[name];
-@@ -158,6 +194,14 @@ interface XItem {
+@@ -158,6 +199,14 @@ interface XItem {
    visual?: XmbVisual; // theme-supplied state picture (loading…), only when the theme has one
    game?: Game;
    image?: string; // picture icon (screenshots)
@@ -209,7 +289,7 @@ index c51796f..cfa3dfb 100644
    trailer?: boolean; // Video category: plays the game's trailer
    video?: LocalVideo; // Video category: a video stored on the Deck
    children?: () => XItem[];
-@@ -174,7 +218,7 @@ interface XCat {
+@@ -174,7 +223,7 @@ interface XCat {
    start?: number;
  }
  
@@ -218,7 +298,7 @@ index c51796f..cfa3dfb 100644
  const LAYOUT = {
    ps3: {
      catY: 0.27,
-@@ -232,33 +276,74 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
+@@ -232,33 +281,86 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
  
  /** The PSP's own proportions, measured on console screenshots (480 × 272) and fitted to the
   *  screen. TV mode's safe margins shrink the stage, so they are respected automatically; its
@@ -275,9 +355,9 @@ index c51796f..cfa3dfb 100644
 +/** Whether a game has a background picture: undefined until it is known (looked up once per game, after a short rest on it). */
 +const heroes = new Map<number, boolean>();
 +function useHasHero(g: Game | undefined, on: boolean): boolean | undefined {
-+  const [, seen] = useState(0);
++  const [, seen] = useState(0), found = g?.art.hero.join("|"); // more addresses may turn up while Steam answers
 +  useEffect(() => {
-+    if (!on || !g || heroes.has(g.appid)) return;
++    if (!on || !g || heroes.get(g.appid)) return;
 +    let alive = true;
 +    const tryNext = (k: number) => {
 +      const src = g.art.hero.filter((u) => u.trim())[k];
@@ -290,8 +370,20 @@ index c51796f..cfa3dfb 100644
 +    };
 +    const t = setTimeout(() => tryNext(0), 120);
 +    return () => { alive = false; clearTimeout(t); };
-+  }, [g?.appid, on]);
++  }, [g?.appid, found, on]);
 +  return g ? heroes.get(g.appid) : undefined;
++}
++
++/** A game's picture in the PSP's icon shape; the theme's per-game artwork settings keep working. */
++function PspGameIcon({ g }: { g: Game }) {
++  const mode = artworkMode(useHome().settings), custom = useSquareArtwork(artworkThemeKey(useHome().settings), g.appid), art = usePspArt(g);
++  if (mode !== "auto" || custom) return <GameArt g={g} kind="landscape" style={{ width: "100%", height: "100%", position: "relative" }} />;
++  return <><SmartArt srcs={art.icon} ratio={1.8} fallback={<GameArt g={{ ...g, art: { ...g.art, landscape: [], portrait: [] } }} kind="landscape" style={{ width: "100%", height: "100%", position: "relative" }} />} /><DownloadBar appid={g.appid} /></>;
++}
++/** The game's background, moved sideways so that its characters are on the screen. */
++function PspHero({ g, ratio }: { g: Game; ratio: number }) {
++  const art = usePspArt(g), game = art.game ?? g, at = useFocus(game.art.hero[0], ratio);
++  return <div style={{ position: "absolute", inset: 0, ["--dht-hero-position" as any]: at }}><GameHero g={game} theme="psp" /></div>;
 +}
 +
 +/** True for a moment after `key` changes: the names of the rows around the selected one only show while you scroll. */
@@ -307,7 +399,7 @@ index c51796f..cfa3dfb 100644
  // ───────────── background ─────────────
  function nightFactor(d: Date) {
    // Darker late at night, brightest mid-day (the PS3 dims through the day).
-@@ -267,7 +352,7 @@ function nightFactor(d: Date) {
+@@ -267,7 +369,7 @@ function nightFactor(d: Date) {
    return 0.18 + 0.82 * day;
  }
  
@@ -316,7 +408,7 @@ index c51796f..cfa3dfb 100644
    const surface = styleOf(useSettings(), "ps3");
    const themeBackground = surface<boolean>("themeBackground");
    const themeEffects = surface<boolean>("themeEffects");
-@@ -292,9 +377,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -292,9 +394,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
    const bg =
      variant === "ps3"
        ? `radial-gradient(ellipse at 30% 35%, ${rgb(lighten(mid, 0.12))} 0%, transparent 60%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(mid)} 55%, ${rgb(bot)} 100%)`
@@ -330,7 +422,7 @@ index c51796f..cfa3dfb 100644
    ) : null;
    return (
      <div style={{ position: "absolute", inset: 0 }}>
-@@ -317,9 +404,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -317,9 +421,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
            {/* your own wallpaper is dimmed for legibility; a theme's background is shown as the console shows it */}
            {userWall && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)" }} />}
          </>
@@ -341,7 +433,7 @@ index c51796f..cfa3dfb 100644
      </div>
    );
  }
-@@ -460,38 +545,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
+@@ -460,38 +562,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
    ctx.globalCompositeOperation = "source-over";
  }
  
@@ -380,7 +472,7 @@ index c51796f..cfa3dfb 100644
  /** A .ctf's own font (its .pgf, converted to TrueType by the backend) for the XMB's text. */
  const loadedFonts = new Map<string, Promise<string | null>>();
  function useThemeFont(font: { name: string; ttf: string } | null) {
-@@ -634,7 +687,22 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
+@@ -634,7 +704,22 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
    );
  }
  
@@ -404,7 +496,7 @@ index c51796f..cfa3dfb 100644
    const bat = useBattery();
    const { W, H } = useStage();
    const date = fmtDate(now);
-@@ -644,7 +712,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -644,7 +729,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
    const clockText = `${date} ${fmtTime(now, h24)}`;
    const spanRef = useRef<HTMLSpanElement>(null);
    const [{ fit, ls }, setFitting] = useState({ fit: 1, ls: 0 });
@@ -413,7 +505,7 @@ index c51796f..cfa3dfb 100644
    useEffect(() => {
      const measure = () => {
        const el = spanRef.current;
-@@ -655,7 +723,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -655,7 +740,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        if (!w) return;
        const n = clockText.length, natural = (w - ls * n) / fit; // the width at fit 1 without spacing
        const want = CLOCK_CHAR * n * clockU * clockK;
@@ -422,7 +514,7 @@ index c51796f..cfa3dfb 100644
        if (Math.abs(next.fit - fit) > 0.015 || Math.abs(next.ls - ls) > 0.25) setFitting(next);
      };
      measure();
-@@ -664,7 +732,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -664,7 +749,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      if (ro && spanRef.current) ro.observe(spanRef.current);
      const timers = [150, 500, 1200, 3000].map((ms) => setTimeout(measure, ms)); // …and a few more looks in case the observer misses it
      return () => { ro?.disconnect(); timers.forEach(clearTimeout); };
@@ -431,7 +523,7 @@ index c51796f..cfa3dfb 100644
    if (variant === "psp") {
      // a theme can move the clock (e.g. to the bottom of the screen)
      const u = clockU;
-@@ -672,7 +740,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -672,7 +757,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      // from the centre, y up), moved by a theme's module patch (console_themes reads them as "right" and "mid"; checked on 276 real
      // shots). The layout's own x/y are not used by the console.
      const place = clock as (ThemeText & { right?: number; mid?: number }) | undefined;
@@ -440,7 +532,7 @@ index c51796f..cfa3dfb 100644
      const cy = (136 - (place?.mid ?? CLOCK_HOME.y)) * u;
      const banner = battery?.banner;
      const level = bat ? (bat.charging ? 1 : bat.level) : 1;
-@@ -681,14 +749,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -681,14 +766,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        {battery && !banner && <BatterySprite src={battery.battery} frames={battery.frames} level={bat ? (bat.charging ? 1 : bat.level) : 1} h={u} band />}
        {banner && bat && <BatteryBannerView banner={banner} u={u} W={W} level={level} charging={!!bat.charging} animate={animate} />}
        {/* the text: its right end at the place (stock 443 of 480), its line's middle at the height (stock 13 from the top) */}
@@ -458,7 +550,7 @@ index c51796f..cfa3dfb 100644
          </div>
        )}
        </>
-@@ -724,10 +792,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -724,10 +809,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
    const s = api.settings;
    const { W, H } = useStage();
    const pspSkin = usePsp();
@@ -474,7 +566,7 @@ index c51796f..cfa3dfb 100644
    const now = useClock(15000);
    const menu = useMenu();
    const p3tSkin = useP3t();
-@@ -764,15 +833,24 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -764,15 +850,26 @@ export function XmbHome({ variant }: { variant: Variant }) {
    const colorIdx = variant === "ps3" ? s.xmb.ps3Color : s.xmb.pspColor;
    // a PS3 theme can set the XMB colour (1–12 = a month's colour; 0 = by month); your own choice wins
    const themeColor = variant === "ps3" && fx.labels ? rawSkin?.look?.color ?? 0 : 0;
@@ -487,12 +579,14 @@ index c51796f..cfa3dfb 100644
    const color = hex(cssColor || tint || (variant === "ps3" ? PS3_MONTHS : PSP_MONTHS)[month]);
 +  const ownColor = cssColor || tint;
 +  const palette = useMemo(() => (ownColor ? pspPaletteFrom(hex(ownColor)) : PSP_STOCK_MONTHS[month]), [ownColor, month]);
++  const glassTint = palette.grid[0].map((v) => Math.round(v * 0.58)).join(","); // the panels' colour
  
    const gameItem = (g: Game): XItem => ({ key: `g${g.appid}`, label: g.name, sub: fmtPlaytime(g.playtime, g.lastPlayed, true), game: g });
    const folderItems = (games: Game[]) => () => games.map(gameItem);
  
 +  const nestGames = accurate && api.lib.games.length > 0;
 +  const [storeOpen, setStoreOpen] = useState(false);
++  const [profile, setProfile] = useState(false);
 +  const [choice, setChoice] = useState<PspChoice | null>(null);
 +  const [infoPage, setInfoPage] = useState<{ image?: ReactNode; rows: [string, string][] } | null>(null);
 +  const [playing, setPlaying] = useState<{ list: LocalVideo[]; index: number } | null>(null);
@@ -500,7 +594,7 @@ index c51796f..cfa3dfb 100644
    const cats: XCat[] = useMemo(() => {
      const themeItems = (): XItem[] => presetGroups().map(group=>({key:group.name,label:group.name,icon:"folder",children:()=>group.presets.map(p=>({key:p.id,label:p.label,icon:"palette",sub:p.id===currentPresetId()?"Current preset":undefined,action:()=>applyPreset(p)}))}));
      const colorItems = (): XItem[] => [
-@@ -786,7 +864,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -786,7 +883,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
        for (const c of api.lib.collections) games.push({ key: `col-${c.id}`, label: c.name, icon: "folder", p3t: "icon_savedata", sub: `${c.games.length} items`, children: folderItems(c.games) });
      }
      const firstGame = games.length;
@@ -511,7 +605,7 @@ index c51796f..cfa3dfb 100644
      const settingsCat: XCat = {
        key: "settings",
        label: "Settings",
-@@ -803,6 +883,35 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -803,6 +902,38 @@ export function XmbHome({ variant }: { variant: Variant }) {
          { key: "steam", p3t: "icon_system_setting", label: "System Settings", icon: "steam", sub: "Steam settings", action: () => openSteam("settings") },
        ],
      };
@@ -523,6 +617,7 @@ index c51796f..cfa3dfb 100644
 +      settingsCat.items = [
 +        { key: "set-video", p3t: "icon_video_setting", label: "Video Settings", icon: "video", children: () => [
 +          { key: "tprev", label: "Animated Icons", icon, set: true, help: "Plays a game's trailer in its icon while you rest on it.", ...onOff(() => S().trailers.preview, (v) => updateSettings((p) => ({ trailers: { ...p.trailers, preview: v } }))) },
++          { key: "tcache", label: "Trailer Cache", icon, set: true, help: `Keeps the small trailers of game icons on this device (${fmtSize(trailerCacheSize()) || "empty"}).`, ...onOff(trailerCacheOn, setTrailerCache) },
 +          { key: "tvideo", label: "Game Trailers", icon, set: true, help: "Lists the store trailers of your games under Video.", ...onOff(() => S().trailers.video, (v) => updateSettings((p) => ({ trailers: { ...p.trailers, video: v } }))) },
 +        ] },
 +        { key: "set-theme", p3t: "icon_theme_setting", label: "Theme Settings", icon: "palette", children: () => [
@@ -540,6 +635,8 @@ index c51796f..cfa3dfb 100644
 +        ] },
 +        { key: "set-system", p3t: "icon_system_setting", label: "System Settings", icon: "steam", children: () => [
 +          { key: "steam", label: "Steam Settings", icon, set: true, help: "Opens the settings of SteamOS and Steam.", action: () => openSteam("settings") },
++          // only where the theme can take the button (installed as a ThemeHub native theme)
++          ...((globalThis as any).__pspXmbShell ? [{ key: "psbutton", label: "PS Button", icon, set: true, help: "Sets what the Steam button shows while a game runs.", value: () => ((globalThis as any).__pspXmbShell?.button === "steam" ? "Steam Menu" : "Quit Game"), choice: (): PspChoice => ({ options: [{ label: "Quit Game" }, { label: "Steam Menu" }], value: (globalThis as any).__pspXmbShell?.button === "steam" ? 1 : 0, pick: (i) => (globalThis as any).__pspXmbShell?.setButton(i ? "steam" : "quit") }) }] : []),
 +          { key: "sysinfo", label: "System Information", icon, set: true, action: () => setInfoPage({ rows: [["Nickname", api.user], ["Games", String(api.lib.games.length)], ["Installed", String(api.lib.games.filter((g) => g.installed).length)], ["Images", shots ? String(shots.length) : "-"], ["Videos", vids ? String(vids.length) : "-"], ["Albums", music ? String(music.length) : "-"], ["Date", new Date().toLocaleDateString()]] }) },
 +        ] },
 +      ];
@@ -547,7 +644,7 @@ index c51796f..cfa3dfb 100644
      // Steam's download queue as a list, each with its progress bar (the Steam page stays one entry away)
      const downloadItems = (): XItem[] => [
        ...downloadsRef.current.items.map((d): XItem => {
-@@ -856,6 +965,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -856,6 +987,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
          });
        }
      }
@@ -567,7 +664,7 @@ index c51796f..cfa3dfb 100644
      const photo: XCat = { key: "photo", label: "Photo", icon: "photo", p3t: "icon_photo", items: photoItems };
      // Video: videos stored on the Deck (Steam recordings, files); store trailers optional
      const videoItems: XItem[] = [];
-@@ -887,6 +1009,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -887,6 +1031,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
        }
        if (!vids.length) videoItems.push({ key: "vnone", label: "No videos", icon: "video", p3t: "icon_video", visual: "unknown", sub: "Steam game recordings and videos in Videos, Downloads or on an SD card show up here" });
      }
@@ -579,7 +676,7 @@ index c51796f..cfa3dfb 100644
      const video: XCat = { key: "video", label: "Video", icon: "video", p3t: "icon_video", items: videoItems };
      // PSP: Extras only exists when the theme has an Extras ("+") icon, like on firmware that shows it
      // …and only when that icon belongs to the theme's category row: a one-bar theme whose bar has no "+" (Large Original Midnight
-@@ -922,11 +1049,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -922,11 +1071,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
        if (!music.length) musicItems.push({ key: "m-none", label: "No music", icon: "music", p3t: "icon_music", visual: "unknown", sub: "Steam soundtracks and music in Music or on an SD card show up here" });
      }
      musicItems.push({ key: "player", label: "Music Player", icon: "music", p3t: "icon_music", sub: "Albums, queue, shuffle and repeat", action: () => openDestination({ place: "music" }) });
@@ -593,7 +690,7 @@ index c51796f..cfa3dfb 100644
 +    }
      const music_: XCat = { key: "music", label: "Music", icon: "music", p3t: "icon_music", items: musicItems };
 -    const psn: XCat = {key:"psn",label:"PlayStation Network",icon:"psn",p3t:"icon_psn",items:[{key:"store",label:"PlayStation Store",sub:"Steam Store catalog",icon:"store",p3t:"icon_store",action:()=>openSteam("store")},{key:"account",label:"Account",icon:"user",p3t:"icon_user",action:()=>openSteam("friends")}]};
-+    const psn: XCat = {key:"psn",label:"PlayStation Network",icon:"psn",p3t:"icon_psn",items:[{key:"store",label:"PlayStation Store",sub:stockLook?undefined:"Steam Store catalog",icon:"store",p3t:"icon_store",action:()=>stockLook?setStoreOpen(true):openSteam("store")},{key:"account",label:"Account",icon:"user",p3t:"icon_user",action:()=>openSteam("friends")}]};
++    const psn: XCat = {key:"psn",label:"PlayStation Network",icon:"psn",p3t:"icon_psn",items:[{key:"store",label:"PlayStation Store",sub:stockLook?undefined:"Steam Store catalog",icon:"store",p3t:"icon_store",action:()=>stockLook?setStoreOpen(true):openSteam("store")},{key:"account",label:"Account",icon:"user",p3t:"icon_user",action:()=>stockLook?setProfile(true):openSteam("friends")},...(stockLook?[{key:"friends",label:"Friends",icon:"friends" as IconName,p3t:"icon_friend",action:()=>openSteam("friends")}]:[])]};
      const tv: XCat = {key:"tv",label:"TV / Video Services",icon:"tv",p3t:"icon_tv",items:[{key:"trailers",label:"Game Trailers",icon:"video",p3t:"icon_video",children:()=>api.lib.games.filter(g=>!g.shortcut).map(g=>({key:`tr${g.appid}`,label:g.name,game:g,trailer:true}))},...api.lib.apps.map(g=>({key:`app${g.appid}`,label:g.name,game:g,icon:"apps" as IconName}))]};
      // a PSP opens every category on its top entry; the PS3 starts the Game column on the first game
 -    const game: XCat = { key: "game", label: "Game", icon: "game", p3t: "icon_game", items: games, start: variant === "psp" ? 0 : Math.min(firstGame, games.length - 1) };
@@ -601,7 +698,7 @@ index c51796f..cfa3dfb 100644
      if (variant === "psp") {
        // Extras (the "+" category of later PSP firmware): Steam's tools, non-Steam shortcuts and apps
        const shortcuts = api.lib.games.filter((g) => g.shortcut);
-@@ -959,12 +1094,17 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -959,12 +1116,17 @@ export function XmbHome({ variant }: { variant: Variant }) {
      };
      const friends: XCat = { key: "friends", label: "Friends", icon: "friends", p3t: "icon_friend", items: [{ key: "chat", p3t: "icon_chatroom", label: "Friends & Chat", icon: "friends", action: () => openSteam("friends") }] };
      return [users, settingsCat, photo, music_, video, tv, game, network, psn, friends];
@@ -621,7 +718,7 @@ index c51796f..cfa3dfb 100644
  
    const cat = cats[clamp(catIdx, 0, cats.length - 1)];
    const inFolder = stack.length > 0;
-@@ -984,19 +1124,24 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -984,19 +1146,30 @@ export function XmbHome({ variant }: { variant: Variant }) {
    useEffect(() => {
      setPreviewKey("");
      setBackdrop(null);
@@ -643,13 +740,19 @@ index c51796f..cfa3dfb 100644
  
 +  // as on the console, a game that brings its own background shows no name: only games without one do
 +  const pictures = stockLook;
-+  const hero = useHasHero(cur?.game, pictures);
++  // the icons' trailers are fetched ahead of time while nothing else needs the connection
++  const shown = useThemeActive(), quiet = useRef<() => boolean>(() => true);
++  quiet.current = () => shown && !api.busy && !downloads.running && document.visibilityState !== "hidden" && navigator.onLine !== false && !(globalThis as any).DFL?.Router?.MainRunningApp;
++  useEffect(() => (stockLook && s.trailers.preview ? cacheTrailers(api.lib.games, s.trailers.sound, 18, () => quiet.current()) : undefined), [stockLook, s.trailers.preview, s.trailers.sound, api.lib.games]);
++
++  const curArt = usePspArt(cur?.game, stockLook);
++  const hero = useHasHero(curArt.game, pictures);
 +  const nameless = pictures && !!cur?.game && (!!customBackground || hero !== false);
 +
    // PSP: the info bar drops down when a download starts or finishes
    const [infoMsg, setInfoMsg] = useState("");
    const seenDl = useRef<Map<number, { active: boolean; completed: boolean }> | null>(null);
-@@ -1029,8 +1174,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1029,8 +1202,11 @@ export function XmbHome({ variant }: { variant: Variant }) {
      if (!it) return;
      if (it.children) {
        const kids = it.children();
@@ -662,14 +765,14 @@ index c51796f..cfa3dfb 100644
      } else if (it.game && it.trailer) {
        api.playTrailer(it.game);
      } else if (it.game) {
-@@ -1044,6 +1192,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1044,6 +1220,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
      }
    };
  
 +  const gameInfo = (g: Game) => {
 +    const done = achievements(g), size = Number(g.overview?.size_on_disk);
 +    setInfoPage({
-+      image: <GameArt g={g} kind="landscape" style={{ width: "100%", height: "100%" }} />,
++      image: <PspGameIcon g={g} />,
 +      rows: [["Title", g.name], ["Play Time", g.playtime ? fmtPlaytime(g.playtime) : "-"], ["Last Played", g.lastPlayed ? fmtLastPlayed(g.lastPlayed) : "-"], ...(done ? [["Achievements", `${done.unlocked} / ${done.total}`] as [string, string]] : []), ["Installed", g.installed ? "Yes" : "No"], ...(size > 0 ? [["Size", fmtSize(size)] as [string, string]] : [])],
 +    });
 +  };
@@ -677,7 +780,7 @@ index c51796f..cfa3dfb 100644
    const options = () => {
      const extra: MenuItem[] = [
        { label: "Presets", sub: () => themeMenu(s.theme, api.switchTheme, THEMES) },
-@@ -1058,23 +1214,36 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1058,23 +1242,36 @@ export function XmbHome({ variant }: { variant: Variant }) {
      }
      if (cur?.game) {
        const g = cur.game;
@@ -721,7 +824,7 @@ index c51796f..cfa3dfb 100644
          return true;
        }
        case "l1":
-@@ -1139,7 +1308,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1139,7 +1336,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // …and the item list hangs from the layout's category container, not from the bar: the selected row sits at the container's
    // place (Blackstorm, Midnight Black: the middle of the screen; Persona 3: turned with the bar, just above its left end),
    // the rows above and below it in a column through that place, and the bar is drawn over the rows that run under it
@@ -730,7 +833,7 @@ index c51796f..cfa3dfb 100644
    const hang = bar && bar.ix != null && bar.iy != null ? { x: W / 2 + bar.ix * nat, y: bar.tilt ? H - (136 + bar.iy) * nat : H / 2 - bar.iy * nat } : null;
    const itemX = hang ? hang.x : L.catX; // column centre
    // The "large" XMB family (Large Original, Midnight Black, Blue Neon, Large Black/White, Organ; console_themes sets catBar.big): the
-@@ -1160,12 +1329,24 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1160,12 +1357,24 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = pngDim(skinIcon(it.p3t));
      return d ? [d[0] * itemK, d[1] * itemK] : null;
    };
@@ -757,7 +860,7 @@ index c51796f..cfa3dfb 100644
    const selDrop = () => Math.max(L.selGapBelow, catLabelBottom + L.labelGap + (items[sel] ? cell(items[sel], true)[1] : L.iconSel[1]) / 2);
    const below = (i: number) =>
      (hang ? hang.y : catY + selDrop()) +
-@@ -1173,12 +1354,18 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1173,12 +1382,28 @@ export function XmbHome({ variant }: { variant: Variant }) {
        : lay.pitch // PSP-accurate: even rows, like the console (a selected game icon pushes them a little further)
          ? (items[sel]?.game ? L.iconSel[1] / 2 - L.icon[1] / 2 : 0) + (i - sel) * lay.pitch
          : L.iconSel[1] / 2 - L.icon[1] / 2 + 18 + (i - sel) * L.gap);
@@ -769,7 +872,17 @@ index c51796f..cfa3dfb 100644
 -  const lo = Math.max(0, sel - 6);
 -  const hi = Math.min(items.length - 1, sel + 9);
 +  // inside a folder nothing crosses the list: even rows both ways from the selected one
++  // The console packs the games edge to edge, all of one size. Its exact proportions keep that; the usual, smaller size gives them
++  // room and lets them shrink with their distance from the selected one.
++  const airy = stockLook && !!nest && thumbs && !!items[sel]?.game && fit < 1;
++  const awaySize = (d: number) => (airy && d > 1 ? Math.max(0.4, 0.84 ** (d - 1)) : 1);
 +  const nestY = (i: number) => {
++    if (airy && i !== sel) {
++      const half = L.icon[1] / 2;
++      let d = L.iconSel[1] / 2 + 13 * nat + half;
++      for (let k = 2; k <= Math.abs(i - sel); k++) d += half * (awaySize(k - 1) + awaySize(k)) + 11 * nat * awaySize(k);
++      return catY + L.selGapBelow + Math.sign(i - sel) * d;
++    }
 +    const y = catY + L.selGapBelow;
 +    const [first, pitch] = photoList ? [67, 54] : plainList && !setList ? [60, 43] : [items[sel]?.game || items[sel]?.video || items[sel]?.image ? 73 : 55, 45];
 +    return i === sel ? y : y + Math.sign(i - sel) * (first + (Math.abs(i - sel) - 1) * pitch) * nat;
@@ -780,7 +893,7 @@ index c51796f..cfa3dfb 100644
  
    // live state under a row: a download's progress, the playing track's time
    const dlOf = (it: XItem) => {
-@@ -1215,12 +1402,30 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1215,40 +1440,140 @@ export function XmbHome({ variant }: { variant: Variant }) {
        </div>
      );
    };
@@ -798,9 +911,9 @@ index c51796f..cfa3dfb 100644
 +  // The console's rows are drawn at the selected size and scaled down, so that scrolling only moves finished pictures.
 +  // (without a theme file, only game and video pictures grow: everything else keeps one size, as on the console)
 +  const small = (it: XItem) => it.game || (it.video && !stockLook) ? L.icon[0] / L.iconSel[0] : stockLook ? 1 : it.image ? L.icon[0] / L.iconSel[0] : L.glyph / L.glyphSel;
-+  const placed = (it: XItem, selected: boolean, icon: ReactNode) => {
++  const placed = (it: XItem, selected: boolean, icon: ReactNode, away = 1) => {
 +    const [iw, ih] = cell(it, true);
-+    return <div className="dht-xmb-placed" style={{ position: "absolute", left: 0, top: 0, width: iw, height: ih, pointerEvents: "auto", transform: `scale(${selected ? 1 : small(it)})`, transition: move && `transform ${move}`, willChange: move && "transform" }}>{icon}</div>;
++    return <div className="dht-xmb-placed" style={{ position: "absolute", left: 0, top: 0, width: iw, height: ih, pointerEvents: "auto", transform: `scale(${selected ? 1 : small(it) * away})`, transition: move && `transform ${move}`, willChange: move && "transform" }}>{icon}</div>;
 +  };
    const renderIcon = (it: XItem, selected: boolean) => {
 -    const [iw, ih] = cell(it, selected);
@@ -811,9 +924,11 @@ index c51796f..cfa3dfb 100644
 -        <div className="dht-xmb-game-icon" data-preview={selected && previewKey === it.key} style={{ width: iw, height: ih, boxShadow: selected ? "0 6px 20px rgba(0,0,0,0.45)" : "0 3px 10px rgba(0,0,0,0.35)", overflow: "hidden", transition: "width 160ms, height 160ms", position: "relative" }}>
 +        <div className="dht-xmb-game-icon" data-preview={selected && previewKey === it.key} style={{ width: iw, height: ih, boxShadow: selected ? (native ? "0 5px 12px rgba(0,0,0,0.4)" : "0 6px 20px rgba(0,0,0,0.45)") : "0 3px 10px rgba(0,0,0,0.35)", overflow: "hidden", transition: native ? undefined : "width 160ms, height 160ms", position: "relative" }}>
            {vis("defaultThumb") && <img src={vis("defaultThumb")} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />}
-           <GameArt g={it.game} kind="landscape" style={{ width: "100%", height: "100%", position: "relative" }} />
+-          <GameArt g={it.game} kind="landscape" style={{ width: "100%", height: "100%", position: "relative" }} />
++          {stockLook ? <PspGameIcon g={it.game} /> : <GameArt g={it.game} kind="landscape" style={{ width: "100%", height: "100%", position: "relative" }} />}
            {/* like the console's animated icons: after resting on a game, its trailer plays inside the icon */}
-@@ -1229,26 +1434,108 @@ export function XmbHome({ variant }: { variant: Variant }) {
+           {selected && previewKey === it.key && <TrailerVideo appid={it.game.appid} seconds={18} sound={s.trailers.sound} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
+         </div>
        );
      if (it.video)
        return (
@@ -927,7 +1042,7 @@ index c51796f..cfa3dfb 100644
        </div>
      );
    };
-@@ -1262,102 +1549,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1262,102 +1587,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // bigger words push the categories apart instead of running into each other
    const catGap = wordAspect > 1 ? Math.max(L.catGap, wordH * wordAspect * 1.08) : L.catGap;
  
@@ -1033,7 +1148,7 @@ index c51796f..cfa3dfb 100644
            // a turned bar (Persona 3): the rows below the selected one run down the left edge, under the bar's blue band and out past its
            // lower edge, where the console shows nothing (real shot: only the selected row's name, on the orange band)
            if (bar?.tilt && i > sel) return null;
-@@ -1389,7 +1588,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1389,7 +1626,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  style={{ position: "absolute", left: hang.x - iw / 2, top: y - ih / 2, width: iw, height: ih }}>
                  {pic && nm
                    ? <img src={pic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: iw, height: ih, clipPath: cut, WebkitClipPath: cut } as CSSProperties} />
@@ -1042,7 +1157,7 @@ index c51796f..cfa3dfb 100644
                  {nm?.fill && nm.x0 != null && nm.x1 != null && <div style={{ position: "absolute", left: nm.x0 * k, top: nm.top * k, width: (nm.x1 - nm.x0) * k, height: (nm.bottom - nm.top) * k, background: nm.fill }} />}
                  <div className="dht-xmb-label" style={{ position: "absolute", left: nm?.fill && nm.x0 != null && nm.x1 != null ? nm.x0 * k : "50%", width: nm?.fill && nm.x0 != null && nm.x1 != null ? (nm.x1 - nm.x0) * k : undefined, top: band.top, transform: nm?.fill ? undefined : "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
                    <span className="dht-xmb-title" style={{ fontFamily: tile ? "inherit" : "var(--dht-xmb-font, inherit)", color: ink ?? "var(--dht-xmb-text, #fff)", textShadow: ink ? undefined : "0 1px 2px rgba(0,0,0,0.65)", whiteSpace: "nowrap", overflow: tile ? "hidden" : undefined, textOverflow: tile ? "ellipsis" : undefined, maxWidth: tile ? "100%" : W * 0.7, fontSize: `calc(${fs}px * var(--dht-xmb-text-scale, 1))`, lineHeight: `${Math.max(band.bottom - band.top, fs)}px`, textTransform: tile ? "uppercase" : undefined, letterSpacing: tile ? "0.08em" : undefined }}>{it.label}</span>
-@@ -1407,18 +1606,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1407,18 +1644,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
                onClick={()=>{setSel(i);activate(it);}}
                style={{
                  position: "absolute",
@@ -1060,13 +1175,13 @@ index c51796f..cfa3dfb 100644
                }}
              >
 -              {!selected && fx.iconLevel < 100 ? <div style={{ opacity: fx.iconLevel / 100 }}>{withShadow(it, selected, renderIcon(it, selected))}</div> : withShadow(it, selected, renderIcon(it, selected))}
-+              {native ? <div style={{ opacity: selected ? 1 : fx.iconLevel / 100 }}>{placed(it, selected, withShadow(it, true, pictureGlow(it, selected, renderIcon(it, selected))))}</div>
++              {native ? <div style={{ opacity: selected ? 1 : fx.iconLevel / 100 }}>{placed(it, selected, withShadow(it, true, pictureGlow(it, selected, renderIcon(it, selected))), awaySize(Math.abs(i - sel)))}</div>
 +                : !selected && fx.iconLevel < 100 ? <div style={{ opacity: fx.iconLevel / 100 }}>{withShadow(it, selected, pictureGlow(it, selected, renderIcon(it, selected)))}</div> : withShadow(it, selected, pictureGlow(it, selected, renderIcon(it, selected)))}
 +              {native ? nativeLabel(it, selected, iw, ih) : <>
                {/* the theme's focus line under the selected row */}
                {selected && vis("focusLine") && <img src={vis("focusLine")} alt="" className="dht-xmb-focusline" style={{ position: "absolute", left: 0, top: ih + L.lineGap * 2, width: Math.min(W - (itemX - iw / 2) - 24, iw + L.textGap + 337 * (lay.box ? lay.box / 48 : 1)), height: Math.max(2, 4 * (lay.box ? lay.box / 48 : 1)), pointerEvents: "none" }} />}
                <div className="dht-xmb-label" style={{ opacity: variant === "psp" && !selected ? fx.textLevel / 100 : 1, boxShadow:"none",filter:"none",background:"transparent",display: "flex", flexDirection: "column", gap: L.lineGap, visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
-@@ -1431,10 +1631,131 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1431,10 +1669,131 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  {selected && it.game && <span style={{ ...label, fontSize: L.subFont - 2, opacity: 0.65 }}>Last played: {fmtLastPlayed(it.game.lastPlayed)}</span>}
                  {selected && it.game && <Badges g={it.game} size={L.subFont - 4} style={{ marginTop: 4 }} />}
                </div>
@@ -1085,11 +1200,11 @@ index c51796f..cfa3dfb 100644
 +          <XmbBackground variant={variant} color={color} animate={s.animations && !storeOpen && !viewer && !playing} now={now} skin={skin} fx={fx} palette={palette} month={month} />
 +        </div>
 +        {/* the selected game's own backdrop fades in after a moment, like PIC1 on the console */}
-+        {backdrop && !infoPage && (
++        {backdrop && !infoPage && !profile && (
 +          <div className="dht-xmb-game-backdrop" key={backdrop.appid} style={{ position: "absolute", inset: 0, animation: `dhtPic1 ${stockLook ? 300 : 900}ms ease-out both` }}>
-+            <GameHero g={backdrop} theme={variant} />
++            {stockLook ? <PspHero g={backdrop} ratio={W / H} /> : <GameHero g={backdrop} theme={variant} />}
 +            {stockLook ? <div className="dht-xmb-pic0" style={{ position: "absolute", left: 172 * nat, right: 12 * nat, top: 96 * nat, bottom: 14 * nat, display: "flex", alignItems: "center", justifyContent: "center" }}>
-+              <Img srcs={backdrop.art.logo} fit="contain" style={{ width: "100%", height: "100%", maxWidth: 250 * nat, maxHeight: 110 * nat, objectFit: "contain", filter: `drop-shadow(0 ${nat}px ${2 * nat}px rgba(0,0,0,0.6))` }} fallback={null} />
++              <Img srcs={curArt.game?.appid === backdrop.appid ? curArt.game.art.logo : backdrop.art.logo} fit="contain" style={{ width: "100%", height: "100%", maxWidth: 250 * nat, maxHeight: 110 * nat, objectFit: "contain", filter: `drop-shadow(0 ${nat}px ${2 * nat}px rgba(0,0,0,0.6))` }} fallback={null} />
 +            </div> : <div style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(0,0,0,0.55), rgba(0,0,0,0.25) 60%, rgba(0,0,0,0.15))" }} />}
 +          </div>
 +        )}
@@ -1099,10 +1214,10 @@ index c51796f..cfa3dfb 100644
 +        <style>{".dht-xmb-shadowed > div > div{box-shadow:none!important}"}</style>
 +        <ThemeFontStyle font={fx.font ? skin?.font ?? null : null} />
 +        {variant === "ps3" && fx.font && PS3_FONT_STYLES[rawSkin?.look?.font ?? 0] && <style>{`.dht-root{--dht-xmb-font:${PS3_FONT_STYLES[rawSkin!.look!.font!]}}`}</style>}
-+        {!(stockLook && (musicOpen || viewer || storeOpen || playing || choice)) && <XmbStatus variant={variant} now={now} h24={s.clock24} k={s.tvMode ? 1.08 : 1} battery={fx.visuals ? rawSkin?.status : null} clock={fx.labels ? rawSkin?.text?.clock : undefined} animate={s.animations} size={fit} />}
++        {!(stockLook && (musicOpen || viewer || storeOpen || playing || choice || profile || (menu.isOpen && !menu.stack[menu.stack.length - 1]?.settingsMenu))) && <XmbStatus variant={variant} now={now} h24={s.clock24} k={s.tvMode ? 1.08 : 1} battery={fx.visuals ? rawSkin?.status : null} clock={fx.labels ? rawSkin?.text?.clock : undefined} animate={s.animations} size={fit} />}
 +
 +        {/* category bar */}
-+        <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, opacity: (inFolder && !nest) || musicOpen || infoPage ? 0 : 1, transition: "opacity 200ms", zIndex: bar ? 2 : undefined, pointerEvents: bar ? "none" : undefined }}>
++        <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, opacity: (inFolder && !nest) || musicOpen || infoPage || profile ? 0 : 1, transition: "opacity 200ms", zIndex: bar ? 2 : undefined, pointerEvents: bar ? "none" : undefined }}>
 +          {cats.map((c, i) => {
 +            const selected = i === catIdx;
 +            if (words) {
@@ -1160,7 +1275,7 @@ index c51796f..cfa3dfb 100644
 +        </div>
 +
 +        {/* the PSP's music player takes the place of the menus while it is open */}
-+        <div style={{ position: "absolute", inset: 0, opacity: musicOpen || infoPage ? 0 : 1, transition: "opacity 200ms", pointerEvents: musicOpen || infoPage ? "none" : undefined }}>
++        <div style={{ position: "absolute", inset: 0, opacity: musicOpen || infoPage || profile ? 0 : 1, transition: "opacity 200ms", pointerEvents: musicOpen || infoPage || profile ? "none" : undefined }}>
 +        {/* folder breadcrumb */}
 +        {nest && (() => {
 +          // the level the folder was opened from: its icons, the opened one lit, and the ◀ that leads back
@@ -1199,21 +1314,204 @@ index c51796f..cfa3dfb 100644
          {items.length === 0 && (
            <div style={{ position: "absolute", left: itemX - 40, top: catY + L.selGapBelow - 14, color: "#fff", opacity: 0.7, fontSize: L.font }}>{localText("noItems")}</div>
          )}
-@@ -1443,7 +1764,13 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1443,8 +1802,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
          {variant === "psp" && <XmbInfoBar W={W} H={H} message={infoMsg} art={art} text={fx.labels ? rawSkin?.text?.info : undefined} />}
          {variant === "ps3" && <Ps3Notifications W={W} message={infoMsg} art={skin?.visuals?.notice} />}
          {downloads.running && <XmbBusy W={W} H={H} art={art} />}
 -        {variant === "psp" && <XmbMusicScreen W={W} H={H} art={art} />}
+-        <MenuView menu={menu} variant={variant === "psp" ? "psp" : "xmb"} art={variant === "psp" && fx.visuals ? { panel: rawSkin?.visuals?.optionMenu, focus: rawSkin?.visuals?.menuFocus } : undefined} />
 +        {variant === "psp" && (stockLook ? <PspMusicScreen W={W} H={H} u={nat} badge={rgb(palette.grid[1])} /> : <XmbMusicScreen W={W} H={H} art={art} />)}
-+        {stockLook && !menu.isOpen && !musicOpen && !viewer && !storeOpen && !playing && !choice && !infoPage && <PspOptionsHint key={`${columnKey}/${sel}`} u={nat} on={!!cur?.game || !!cur?.track} />}
++        {stockLook && !menu.isOpen && !musicOpen && !viewer && !storeOpen && !playing && !choice && !infoPage && !profile && <PspOptionsHint key={`${columnKey}/${sel}`} u={nat} on={!!cur?.game || !!cur?.track} />}
++        {profile && <PspProfile user={api.user} lib={api.lib} W={W} H={H} u={nat} onClose={() => setProfile(false)} onFriends={() => openSteam("friends")} />}
 +        {storeOpen && <PspStore W={W} H={H} lib={api.lib} onClose={() => setStoreOpen(false)} onLaunch={(g) => api.launch(g)} />}
-+        {choice && <PspChoicePanel {...choice} u={nat} H={H} onClose={() => setChoice(null)} />}
++        {choice && <PspChoicePanel {...choice} tint={glassTint} u={nat} H={H} onClose={() => setChoice(null)} />}
 +        {infoPage && <PspInfoPage {...infoPage} u={nat} H={H} onClose={() => setInfoPage(null)} />}
 +        {playing && <PspVideoPlayer {...playing} nameOf={(v) => (v.kind === "file" ? v.name : (v.appid && api.lib.byId.get(v.appid)?.name) || "Steam")} W={W} H={H} u={nat} onClose={(i) => { setSel(clamp(sel + i - playing.index, 0, items.length - 1)); setPlaying(null); }} />}
 +        {viewer && <PspPhotoViewer {...viewer} W={W} H={H} u={nat} onClose={(i) => { setViewer(null); setSel(clamp(sel + i - viewer.index, 0, items.length - 1)); }} />}
-         <MenuView menu={menu} variant={variant === "psp" ? "psp" : "xmb"} art={variant === "psp" && fx.visuals ? { panel: rawSkin?.visuals?.optionMenu, focus: rawSkin?.visuals?.menuFocus } : undefined} />
++        <MenuView menu={menu} wrapPanel={stockLook && !menu.stack[menu.stack.length - 1]?.settingsMenu ? () => <PspOptionsMenu menu={menu} tint={glassTint} u={nat} W={W} H={H} /> : undefined} variant={variant === "psp" ? "psp" : "xmb"} art={variant === "psp" && fx.visuals ? { panel: rawSkin?.visuals?.optionMenu, focus: rawSkin?.visuals?.menuFocus } : undefined} />
          {gameBackgroundPicker.view}
        </Stage>
+     </ThemeRoot>
+diff --git a/src/themes/pspArt.tsx b/src/themes/pspArt.tsx
+new file mode 100644
+index 0000000..3e41070
+--- /dev/null
++++ b/src/themes/pspArt.tsx
+@@ -0,0 +1,174 @@
++// Game pictures for the PSP look: where Steam keeps them (newer games have them in folders with generated names, which only Steam's
++// own data knows) and how they are cropped (the part with the title and the characters stays in view).
++import { CSSProperties, ReactNode, useEffect, useMemo, useState } from "react";
++import { fetchNoCors } from "@decky/api";
++import type { Game } from "../library";
++
++const HOST = "https://shared.steamstatic.com/store_item_assets/steam/apps";
++const g = globalThis as any;
++
++// ───────────── addresses ─────────────
++/** capsule (616 × 353, nearly the shape of a PSP icon), background, header; "" = Steam has none */
++export interface StoreArt { c?: string; h?: string; l?: string; at: number }
++const KEY = "dht-psp-art-v1", MONTH = 30 * 86400_000;
++const known: Record<string, StoreArt> = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}") ?? {}; } catch { return {}; } })();
++const subs = new Set<() => void>(), queue = new Set<number>(), asked = new Set<number>();
++let timer: ReturnType<typeof setTimeout> | undefined;
++const changed = () => subs.forEach((f) => f());
++
++async function ask(ids: number[]) {
++  const q = { ids: ids.map((appid) => ({ appid })), context: { language: "english", country_code: "US" }, data_request: { include_assets: true } };
++  const url = `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(JSON.stringify(q))}`;
++  const r = g.__testArt ? { ok: true, json: async () => g.__testArt(ids) } : await fetchNoCors(url, { method: "GET" } as any);
++  if (!r.ok) throw new Error("no answer");
++  const items: any[] = (await r.json())?.response?.store_items ?? [];
++  for (const it of items) {
++    const a = it?.assets, id = Number(it?.appid ?? it?.id);
++    if (!id) continue;
++    // "steam/apps/<id>/${FILENAME}?t=…": the file name carries its generated folder
++    const stamp = /\?t=\d+$/.exec(String(a?.asset_url_format ?? ""))?.[0] ?? "";
++    const url = (f: unknown) => (typeof f === "string" && /^[\w./-]+$/.test(f) ? `${HOST}/${id}/${f}${stamp}` : "");
++    known[id] = { c: url(a?.main_capsule), h: url(a?.library_hero), l: url(a?.header), at: Date.now() };
++  }
++  try { localStorage.setItem(KEY, JSON.stringify(known)); } catch { /* full: looked up again next time */ }
++  changed();
++}
++function want(id: number) {
++  if (!(id > 0) || asked.has(id) || (known[id] && Date.now() - known[id].at < MONTH)) return;
++  if (!g.appStore && !g.__testArt) return; // no Steam around (the browser preview)
++  asked.add(id); queue.add(id);
++  clearTimeout(timer);
++  timer = setTimeout(() => {
++    const ids = [...queue]; queue.clear();
++    for (let i = 0; i < ids.length; i += 40) { const part = ids.slice(i, i + 40); ask(part).catch(() => setTimeout(() => part.forEach((x) => asked.delete(x)), 60_000)); }
++  }, 60);
++}
++
++/** The addresses Steam's own library page uses; its details are loaded on demand. */
++function steamHero(game: Game): string[] {
++  try {
++    const ds = g.appDetailsStore, u = ds?.GetHeroImage?.(game.overview)?.strHeroURL;
++    if (typeof u === "string" && u) return [u];
++    if (typeof ds?.RequestAppDetails === "function" && !details.has(game.appid)) {
++      details.add(game.appid);
++      Promise.resolve(ds.RequestAppDetails(game.appid)).then(changed, () => {});
++    }
++  } catch { /* another Steam version */ }
++  return [];
++}
++const details = new Set<number>();
++function steamLogo(game: Game): string[] {
++  try { const l = g.appDetailsStore?.GetLogoImages?.(game.overview)?.rgLogoImages; return Array.isArray(l) ? l.filter((x: unknown): x is string => typeof x === "string" && !!x) : []; } catch { return []; }
++}
++const own = (u: string) => /customimages|^(data|blob):/i.test(u); // a picture the user chose in Steam
++const uniq = (l: (string | undefined)[]) => [...new Set(l.filter((x): x is string => !!x && !!x.trim()))];
++
++/** The game with every known address of its pictures, best first. Redraws when Steam answers. */
++export function usePspArt(game: Game | null | undefined, on = true): { game?: Game; icon: string[] } {
++  const [n, tick] = useState(0);
++  useEffect(() => { if (!on || !game) return; const f = () => tick((x) => x + 1); subs.add(f); return () => { subs.delete(f); }; }, [on, game?.appid]);
++  useEffect(() => { if (on && game && !game.shortcut) want(game.appid); }, [on, game?.appid]);
++  return useMemo(() => {
++    if (!game) return { icon: [] };
++    if (!on) return { game, icon: game.art.landscape };
++    const a: Partial<StoreArt> = game.shortcut ? {} : known[game.appid] ?? {}, { hero, logo, landscape, portrait } = game.art;
++    return {
++      game: { ...game, art: { ...game.art, hero: uniq([...hero.filter(own), ...(game.shortcut ? [] : steamHero(game)), a.h, ...hero]), logo: uniq([...logo.filter(own), ...(game.shortcut ? [] : steamLogo(game)), ...logo]) } },
++      icon: uniq([...landscape.filter(own), a.c, ...landscape, a.l, ...portrait]),
++    };
++  }, [game, on, n]);
++}
++
++// ───────────── what matters in a picture ─────────────
++export interface Look { w: number; h: number; cols: number[]; rows: number[]; fill: string }
++const looks = new Map<string, Look | null>();
++const N = 96;
++/** Where the detail is: letters and faces have many strong edges, skies and gradients have none. */
++export function lookAt(img: HTMLImageElement): Look | null {
++  const src = img.currentSrc || img.src, hit = looks.get(src);
++  if (hit !== undefined) return hit;
++  let look: Look | null = null;
++  try {
++    const w = img.naturalWidth, h = img.naturalHeight, ch = Math.max(8, Math.round((N * h) / w)), c = document.createElement("canvas");
++    c.width = N; c.height = ch;
++    const x = c.getContext("2d", { willReadFrequently: true })!;
++    x.drawImage(img, 0, 0, N, ch);
++    const d = x.getImageData(0, 0, N, ch).data, lum = new Float32Array(N * ch), cols = new Array(N).fill(0), rows = new Array(ch).fill(0);
++    for (let i = 0; i < lum.length; i++) lum[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2];
++    for (let y = 1; y < ch - 1; y++) for (let k = 1; k < N - 1; k++) {
++      const i = y * N + k, e = Math.abs(lum[i + 1] - lum[i - 1]) + Math.abs(lum[i + N] - lum[i - N]);
++      const v = e < 28 ? 0 : (e - 28) ** 1.3; // soft shading does not count, hard edges count more
++      cols[k] += v; rows[y] += v;
++    }
++    const s = document.createElement("canvas"); s.width = 8; s.height = 5; // a tiny copy: stretched, it is a soft backing for the picture
++    const sx = s.getContext("2d")!; sx.drawImage(c, 0, 0, 8, 5); sx.fillStyle = "rgba(0,0,0,.22)"; sx.fillRect(0, 0, 8, 5);
++    look = { w, h, cols, rows, fill: s.toDataURL() };
++  } catch { /* a picture whose pixels may not be read is centred */ }
++  if (looks.size > 600) looks.delete(looks.keys().next().value!);
++  looks.set(src, look);
++  return look;
++}
++
++/** Which part (0…1 wide) of the detail along one axis to show: where it starts, and how much of the detail it holds. */
++export function bestWindow(v: number[], part: number): { start: number; kept: number; span: number } {
++  const n = v.length, k = Math.max(1, Math.min(n, Math.round(n * part))), total = v.reduce((a, b) => a + b, 0);
++  if (!total || k >= n) return { start: (n - k) / 2 / n, kept: 1, span: k / n };
++  let sum = 0, best = -1, at = 0, kept = 0;
++  for (let i = 0; i < k; i++) sum += v[i];
++  for (let i = 0; i + k <= n; i++) {
++    if (i) sum += v[i + k - 1] - v[i - 1];
++    const off = Math.abs(i + k / 2 - n / 2) / n, score = sum / total - 0.12 * off; // near ties go to the middle
++    if (score > best + 1e-9) { best = score; at = i; kept = sum / total; }
++  }
++  return { start: at / n, kept, span: k / n };
++}
++
++export interface Crop { /** CSS object-position */ position: string; /** 1 = fills the box; less = shown smaller so that nothing important is cut */ scale: number }
++/** The crop for a box of this shape. `whole`: rather show a tile's picture smaller, on a soft backing, than cut its title. */
++export function cropFor(look: Look | null, ratio: number, whole: boolean): Crop {
++  if (!look) return { position: "50% 50%", scale: 1 };
++  const r = look.w / look.h, wide = r > ratio, part = wide ? ratio / r : r / ratio, v = wide ? look.cols : look.rows;
++  if (part > 0.985) return { position: "50% 50%", scale: 1 };
++  let p = part, win = bestWindow(v, p);
++  if (whole) while (win.kept < 0.985 && p < 1) { p = Math.min(1, p + 0.03); win = bestWindow(v, p); }
++  const pos = win.span >= 1 ? 50 : Math.round((win.start / (1 - win.span)) * 1000) / 10;
++  const at = Math.max(0, Math.min(100, pos));
++  return { position: wide ? `${at}% 50%` : `50% ${at}%`, scale: part / p };
++}
++
++/** A picture in a box, cropped around its title and characters. */
++export function SmartArt({ srcs, ratio, whole = true, fallback = null, onReady, style }: { srcs: string[]; ratio: number; whole?: boolean; fallback?: ReactNode; onReady?: () => void; style?: CSSProperties }) {
++  const key = srcs.join("|");
++  const [st, setSt] = useState<{ key: string; i: number; plain: boolean; look?: Look | null }>({ key, i: 0, plain: false });
++  const cur = st.key === key ? st : { key, i: 0, plain: false, look: undefined };
++  const src = srcs[cur.i];
++  if (!src) return <>{fallback}</>;
++  const look = cur.look !== undefined ? cur.look : looks.get(src), crop = cropFor(look ?? null, ratio, whole), part = crop.scale;
++  // shown smaller, the picture keeps the full width (or height) of what is left after cropping the rest
++  const wide = look ? look.w / look.h > ratio : true;
++  const box: CSSProperties = part >= 0.995 ? { inset: 0, width: "100%", height: "100%" } : wide ? { left: 0, width: "100%", top: `${(1 - part) * 50}%`, height: `${part * 100}%` } : { top: 0, height: "100%", left: `${(1 - part) * 50}%`, width: `${part * 100}%` };
++  return (
++    <div className="dht-smart-art" data-crop={look ? crop.position : undefined} data-scale={look ? part.toFixed(2) : undefined} style={{ position: "absolute", inset: 0, overflow: "hidden", background: part < 0.995 && look ? `url(${look.fill}) center / 100% 100%` : undefined, ...style }}>
++      <img key={`${src}${cur.plain}`} src={src} {...(cur.plain ? {} : { crossOrigin: "anonymous" })} alt="" draggable={false} decoding="async"
++        onLoad={(e) => { setSt({ ...cur, look: lookAt(e.currentTarget) }); onReady?.(); }}
++        onError={() => setSt(cur.plain ? { key, i: cur.i + 1, plain: false } : { ...cur, plain: true })}
++        style={{ position: "absolute", ...box, objectFit: "cover", objectPosition: crop.position, opacity: look === undefined ? 0 : 1, display: "block" }} />
++    </div>
++  );
++}
++
++/** Where the middle of a wide background should be for a screen of this shape ("37% 50%"); undefined until it is known. */
++export function useFocus(src: string | undefined, ratio: number): string | undefined {
++  const [, tick] = useState(0);
++  useEffect(() => {
++    if (!src || looks.has(src)) return;
++    let on = true;
++    const img = new Image(); img.crossOrigin = "anonymous";
++    img.onload = () => { const l = lookAt(img); looks.set(src, l); if (on) tick((n) => n + 1); };
++    img.onerror = () => { looks.set(src, null); if (on) tick((n) => n + 1); };
++    img.src = src;
++    return () => { on = false; };
++  }, [src]);
++  const l = src ? looks.get(src) : undefined;
++  return l === undefined ? undefined : cropFor(l, ratio, false).position;
++}
 diff --git a/src/themes/pspFallbackIcons.ts b/src/themes/pspFallbackIcons.ts
 index 322402b..94bbbb6 100644
 --- a/src/themes/pspFallbackIcons.ts
@@ -1243,12 +1541,180 @@ index 322402b..94bbbb6 100644
 + const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><defs><linearGradient id="silver" x2="0" y2="1">${plain?'<stop stop-color="#e4e6ee"/><stop offset="1" stop-color="#d6d9e4"/>':'<stop stop-color="#fff"/><stop offset=".46" stop-color="#e7edf1"/><stop offset="1" stop-color="#a4b1ba"/>'}</linearGradient></defs><g fill="${fill}" stroke="${style==='outline'?'#f4f7fa':style==='flat'?'#627783':'#687884'}" stroke-width="${style==='outline'?2.7:1.6}" stroke-opacity="${plain?0.28:style==='classic'?0.5:1}" stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`;
   return 'data:image/svg+xml;base64,'+btoa(svg);
  }
+diff --git a/src/themes/pspNews.ts b/src/themes/pspNews.ts
+new file mode 100644
+index 0000000..7ccfb99
+--- /dev/null
++++ b/src/themes/pspNews.ts
+@@ -0,0 +1,41 @@
++// News of the games you play, from Steam's public news feed (what Steam's own home shows under "What's New").
++import { useEffect, useState } from "react";
++import { fetchNoCors } from "@decky/api";
++import type { Game } from "../library";
++
++export interface NewsItem { id: string; appid: number; game: string; title: string; text: string; date: number }
++/** Steam's markup → plain text. */
++export const plain = (s: string) => s
++  .replace(/\{STEAM_CLAN_[A-Z_]*IMAGE\}\S*/g, "").replace(/\[img[^\]]*\][\s\S]*?\[\/img\]/gi, "").replace(/\[previewyoutube[^\]]*\][\s\S]*?\[\/previewyoutube\]/gi, "")
++  .replace(/\[\*\]|\[li\]|<li>/gi, "\n• ").replace(/\[\/?(p|h\d|list|olist|tr|table|quote|hr)[^\]]*\]|<\/?(p|br|h\d|ul|ol|div)[^>]*>/gi, "\n").replace(/\[\/?[a-z][^\]]*\]/gi, "").replace(/<[^>]+>/g, "")
++  .replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\\\[/g, "[")
++  .replace(/[ \t]+\n/g, "\n").replace(/•\s*\n+/g, "• ").replace(/\n{3,}/g, "\n\n").trim();
++
++let cache: { at: number; key: string; list: NewsItem[] } | null = null, running: Promise<NewsItem[]> | null = null;
++async function one(game: Game): Promise<NewsItem[]> {
++  const r = await fetchNoCors(`https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=${game.appid}&count=3&feeds=steam_community_announcements`, { method: "GET" } as any);
++  if (!r.ok) return [];
++  return ((await r.json())?.appnews?.newsitems ?? []).map((n: any): NewsItem => ({ id: String(n.gid), appid: game.appid, game: game.name, title: String(n.title ?? "").trim(), text: plain(String(n.contents ?? "")), date: Number(n.date) || 0 }));
++}
++export async function loadNews(games: Game[]): Promise<NewsItem[]> {
++  const test = (globalThis as any).__testNews;
++  if (test) return test;
++  if (!(globalThis as any).appStore) return []; // no Steam around (the browser preview)
++  const mine = games.filter((x) => !x.shortcut && (x.lastPlayed || x.installed)).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 15), key = mine.map((x) => x.appid).join();
++  if (cache?.key === key && Date.now() - cache.at < 15 * 60_000) return cache.list;
++  running ??= (async () => {
++    const out: NewsItem[] = [], rest = [...mine];
++    await Promise.all(Array.from({ length: 5 }, async () => { for (let x = rest.shift(); x; x = rest.shift()) out.push(...(await one(x).catch(() => []))); }));
++    out.sort((a, b) => b.date - a.date);
++    if (out.length) cache = { at: Date.now(), key, list: out.slice(0, 30) };
++    return out.slice(0, 30);
++  })().finally(() => { running = null; });
++  return running;
++}
++/** null while it loads. */
++export function useNews(games: Game[], on: boolean): NewsItem[] | null {
++  const [list, setList] = useState<NewsItem[] | null>(null);
++  useEffect(() => { if (!on) return; let alive = true; loadNews(games).then((l) => alive && setList(l), () => alive && setList([])); return () => { alive = false; }; }, [on, games]);
++  return list;
++}
++export const newsDate = (n: NewsItem) => { const d = new Date(n.date * 1000); return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`; };
+diff --git a/src/themes/pspProfile.tsx b/src/themes/pspProfile.tsx
+new file mode 100644
+index 0000000..4d7476a
+--- /dev/null
++++ b/src/themes/pspProfile.tsx
+@@ -0,0 +1,115 @@
++// PlayStation Network → Account: a PlayStation-style profile filled with your Steam account. Trophies are Steam achievements;
++// a game with all of them counts as a platinum trophy, a single one is gold, silver or bronze by how few players have it.
++import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
++import { fetchNoCors } from "@decky/api";
++import { Ach, useAchievementList } from "../activity";
++import { achievements, Game, Library } from "../library";
++import { pushModalInput } from "../input";
++import { playSound, useSteamStatus } from "../steam";
++import { storeAccountKey } from "../store";
++import { PadKey, pspText } from "./pspScreens";
++import { SmartArt, usePspArt } from "./pspArt";
++
++const cut: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis" };
++const CUP = { platinum: ["#f4fbff", "#a9c4d8"], gold: ["#ffe58a", "#d79a16"], silver: ["#f3f3f3", "#9a9ca2"], bronze: ["#f0b98a", "#a85f2c"] } as const;
++export type Grade = keyof typeof CUP;
++export const gradeOf = (a: Ach): Grade => { const p = a.percent; return p === undefined || !(p > 0) ? "bronze" : p < 5 ? "gold" : p < 20 ? "silver" : "bronze"; };
++let ids = 0;
++export function Cup({ grade, size }: { grade: Grade; size: number }) {
++  const [id] = useState(() => `dht-cup-${ids++}`), [a, b] = CUP[grade];
++  return <svg viewBox="0 0 24 24" width={size} height={size} style={{ display: "block", flex: "none", filter: "drop-shadow(0 1px 1px rgba(0,0,0,.45))" }}><defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={a} /><stop offset="1" stopColor={b} /></linearGradient></defs>
++    <path d="M7 5H3.500q0 6 5 7M17 5h3.500q0 6-5 7" fill="none" stroke={b} strokeWidth="1.800" /><path d="M6.500 2.500h11q0 9-3.800 11.500v3H16l1.500 4.500h-11L8 17h2.300v-3Q6.500 11.500 6.500 2.500z" fill={`url(#${id})`} /></svg>;
++}
++
++let levels: { id: string; level: number } | null = null;
++/** Steam level: from Steam's own data, otherwise from the public mini profile. */
++function useLevel(): number | undefined {
++  const [level, set] = useState<number | undefined>(() => {
++    const g = globalThis as any, self = g.friendStore?.m_FriendsUIFriendStore?.m_self ?? g.App?.m_CurrentUser, v = self?.player_level ?? self?.m_communityData?.level ?? g.__testLevel;
++    return Number(v) > 0 ? Number(v) : undefined;
++  });
++  useEffect(() => {
++    const id = storeAccountKey();
++    if (level || !id) return;
++    if (levels?.id === id) { set(levels.level); return; }
++    let on = true;
++    (async () => {
++      const account = String(BigInt(id) - BigInt("76561197960265728"));
++      const r = await fetchNoCors(`https://steamcommunity.com/miniprofile/${account}/json`, { method: "GET" } as any), v = Number((await r.json())?.level);
++      if (v > 0) { levels = { id, level: v }; if (on) set(v); }
++    })().catch(() => {});
++    return () => { on = false; };
++  }, []);
++  return level;
++}
++
++function GamePic({ g, style }: { g: Game; style: CSSProperties }) {
++  const art = usePspArt(g);
++  return <div style={{ position: "relative", overflow: "hidden", flex: "none", ...style }}><SmartArt srcs={art.icon} ratio={1.8} fallback={<div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.35)" }} />} /></div>;
++}
++
++export function PspProfile({ user, lib, W, H, u, onClose, onFriends }: { user: string; lib: Library; W: number; H: number; u: number; onClose: () => void; onFriends: () => void }) {
++  const status = useSteamStatus(), level = useLevel();
++  const games = useMemo(() => lib.games.filter((g) => !g.shortcut).map((g) => ({ g, a: achievements(g) })).filter((x): x is { g: Game; a: { unlocked: number; total: number } } => !!x.a && x.a.unlocked > 0).sort((a, b) => b.g.lastPlayed - a.g.lastPlayed), [lib]);
++  const total = games.reduce((n, x) => n + x.a.unlocked, 0), platinum = games.filter((x) => x.a.unlocked >= x.a.total).length;
++  const [sel, setSel] = useState(0), [open, setOpen] = useState<Game | null>(null), [ach, setAch] = useState(0);
++  const list = useAchievementList(open ?? undefined, 0);
++  const trophies = useMemo(() => [...list.items].sort((a, b) => Number(b.achieved) - Number(a.achieved) || b.time - a.time), [list.items.length, open?.appid]);
++  const ox = Math.max(0, (W - 480 * u) / 2), y0 = 6 * u, top = 78, pitch = open ? 34 : 38, rows = Math.max(2, Math.floor((H / u - top - y0 / u - 22) / pitch));
++  const n = open ? trophies.length : games.length, at = open ? ach : sel, from = Math.max(0, Math.min(at - 1, n - rows));
++  const input = useRef<(b: string) => boolean>(() => true);
++  input.current = (btn) => {
++    const to = (i: number) => { const x = Math.max(0, Math.min(n - 1, i)); if (n && x !== at) { (open ? setAch : setSel)(x); playSound("move"); } };
++    if (btn === "up") to(at - 1); else if (btn === "down") to(at + 1); else if (btn === "l1") to(at - rows); else if (btn === "r1") to(at + rows);
++    else if (btn === "a" && !open && games[sel]) { playSound("select"); setAch(0); setOpen(games[sel].g); }
++    else if (btn === "y") { playSound("select"); onClose(); onFriends(); }
++    else if (btn === "b" || btn === "left") { playSound("back"); if (open) setOpen(null); else if (btn === "b") onClose(); }
++    return true;
++  };
++  useEffect(() => pushModalInput((e) => input.current(e.btn)), []);
++  const row = (on: boolean): CSSProperties => ({ position: "relative", display: "flex", alignItems: "center", gap: 9 * u, height: (pitch - 4) * u, marginBottom: 4 * u, padding: `0 ${8 * u}px`, boxSizing: "border-box", borderRadius: 3 * u, background: on ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.22)", boxShadow: on ? `0 0 0 ${1.2 * u}px rgba(255,255,255,0.9), 0 0 ${7 * u}px rgba(255,255,255,0.45)` : undefined });
++  const bar = (p: number, w: number) => <div style={{ width: w * u, height: 4 * u, background: "rgba(255,255,255,0.28)", borderRadius: 2 * u, overflow: "hidden", flex: "none" }}><div style={{ width: `${Math.round(p * 100)}%`, height: "100%", background: "linear-gradient(#cfeaff, #4aa6ee)" }} /></div>;
++  const small: CSSProperties = { ...pspText, fontSize: 11 * u, opacity: 0.85 };
++  const counts = (["gold", "silver", "bronze"] as Grade[]).map((k) => [k, trophies.filter((a) => a.achieved && gradeOf(a) === k).length] as const);
++  const oa = open ? achievements(open) : null;
++  return (
++    <div className="dht-psp-profile" data-open={!!open} style={{ position: "absolute", inset: 0, zIndex: 30, background: "linear-gradient(rgba(0,34,104,0.94), rgba(0,82,176,0.86))", animation: "dhtPspPanel 200ms ease-out both" }}>
++      <style>{"@keyframes dhtPspPanel{from{opacity:0}}"}</style>
++      <div style={{ position: "absolute", left: ox + 14 * u, right: ox + 14 * u, top: y0 + 22 * u, height: 50 * u, display: "flex", alignItems: "center", gap: 10 * u }}>
++        {open ? <GamePic g={open} style={{ width: 79 * u, height: 44 * u, borderRadius: 3 * u }} />
++          : <div style={{ width: 46 * u, height: 46 * u, flex: "none", borderRadius: 4 * u, overflow: "hidden", border: `${1.2 * u}px solid rgba(255,255,255,0.9)`, boxSizing: "border-box", background: "linear-gradient(135deg,#5c9fdc,#123d7a)", boxShadow: "0 2px 6px rgba(0,0,0,.4)" }}>{status.avatar && <img src={status.avatar} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}</div>}
++        <div style={{ flex: 1, minWidth: 0 }}>
++          <div className="dht-psp-profile-name" style={{ ...pspText, ...cut, fontSize: 17 * u, lineHeight: 1.25 }}>{open ? open.name : user}</div>
++          <div style={{ display: "flex", alignItems: "center", gap: 8 * u, marginTop: 3 * u }}>
++            {open ? <>{bar(oa ? oa.unlocked / oa.total : 0, 90)}<span style={small}>{oa ? `${Math.floor((oa.unlocked / oa.total) * 100)}%   ${oa.unlocked} / ${oa.total}` : ""}</span></>
++              : <><span style={{ width: 6 * u, height: 6 * u, borderRadius: "50%", background: status.online ? "#7be04a" : "#aaa" }} /><span style={small}>{status.online ? "Online" : "Offline"}{status.friendsOnline ? `   ${status.friendsOnline} friends online` : ""}</span></>}
++          </div>
++        </div>
++        {!open && level !== undefined && <div className="dht-psp-profile-level" style={{ textAlign: "center" }}><div style={{ position: "relative", width: 32 * u, height: 32 * u }}><svg viewBox="0 0 24 24" width="100%" height="100%" style={{ position: "absolute", inset: 0 }}><path d="M12 1l3.300 7 7.700.900-5.700 5.200 1.500 7.600L12 17.900l-6.800 3.800 1.500-7.600L1 8.900 8.700 8z" fill="#ffd84d" stroke="#c98f10" strokeWidth=".8" /></svg><span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", paddingTop: 2 * u, fontWeight: 800, fontSize: (level > 99 ? 8.5 : 11) * u, color: "#4b3200", fontFamily: "var(--dht-xmb-font, inherit)" }}>{level}</span></div><div style={{ ...small, fontSize: 9 * u }}>Level</div></div>}
++        <div style={{ display: "flex", gap: 10 * u }}>
++          {(open ? counts : [["platinum", platinum], ["gold", total]] as const).map(([k, v]) => <div key={k} style={{ textAlign: "center" }}><div style={{ display: "flex", alignItems: "center", gap: 3 * u }}><Cup grade={k as Grade} size={19 * u} /><span style={{ ...pspText, fontSize: 15 * u }}>{v}</span></div>{!open && <div style={{ ...small, fontSize: 9 * u }}>{k === "platinum" ? "Completed" : "Trophies"}</div>}</div>)}
++        </div>
++      </div>
++      <div style={{ position: "absolute", left: ox + 14 * u, right: ox + 14 * u, top: y0 + (top + 2) * u }}>
++        {!n && <div style={{ ...pspText, fontSize: 13 * u, padding: 10 * u }}>{open && !list.loaded ? "Please wait..." : "There are no trophies."}</div>}
++        {!open && games.slice(from, from + rows).map(({ g, a }, k) => { const i = from + k; return (
++          <div key={g.appid} role="button" className="dht-psp-profile-row" data-selected={i === sel} onClick={() => { setSel(i); setAch(0); setOpen(g); }} style={row(i === sel)}>
++            <GamePic g={g} style={{ width: 50 * u, height: 28 * u, borderRadius: 2 * u }} />
++            <span style={{ ...pspText, ...cut, flex: 1, fontSize: 13 * u }}>{g.name}</span>
++            {a.unlocked >= a.total && <Cup grade="platinum" size={16 * u} />}{bar(a.unlocked / a.total, 60)}
++            <span style={{ ...small, width: 56 * u, textAlign: "right" }}>{a.unlocked} / {a.total}</span>
++          </div>); })}
++        {open && trophies.slice(from, from + rows).map((a, k) => { const i = from + k; return (
++          <div key={a.id} role="button" className="dht-psp-profile-trophy" data-selected={i === ach} onClick={() => setAch(i)} style={{ ...row(i === ach), opacity: a.achieved || i === ach ? 1 : 0.6 }}>
++            <div style={{ width: 24 * u, height: 24 * u, flex: "none", borderRadius: 2 * u, overflow: "hidden", background: "rgba(0,0,0,.35)", filter: a.achieved ? undefined : "grayscale(1) brightness(.7)" }}>{a.image && <img src={a.image} alt="" style={{ width: "100%", height: "100%", display: "block" }} />}</div>
++            <Cup grade={gradeOf(a)} size={15 * u} />
++            <div style={{ flex: 1, minWidth: 0 }}><div style={{ ...pspText, ...cut, fontSize: 12.5 * u, lineHeight: 1.2 }}>{a.name}</div><div style={{ ...small, ...cut, fontSize: 9.5 * u }}>{a.desc}</div></div>
++            <span style={small}>{a.achieved ? (a.time ? new Date(a.time * 1000).toLocaleDateString() : "") : "Not earned"}</span>
++          </div>); })}
++      </div>
++      <div style={{ ...pspText, position: "absolute", left: 0, right: 0, bottom: 5 * u, display: "flex", justifyContent: "center", gap: 14 * u, fontSize: 13 * u }}>
++        {[...(open ? [] : [["A", "Trophies"]]), ["B", "Back"], ["Y", "Friends"]].map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3 * u }}><PadKey k={k} u={u} plain />{l}</span>)}
++      </div>
++    </div>
++  );
++}
 diff --git a/src/themes/pspScreens.tsx b/src/themes/pspScreens.tsx
 new file mode 100644
-index 0000000..6919262
+index 0000000..1080d2f
 --- /dev/null
 +++ b/src/themes/pspScreens.tsx
-@@ -0,0 +1,413 @@
+@@ -0,0 +1,456 @@
 +// The PSP's own full-screen pages, drawn after firmware 6.61 (photo viewer, music player, their control panels) in the console's
 +// 480 × 272 units. No firmware pictures: every symbol here is drawn as a path.
 +import { CSSProperties, ReactNode, useEffect, useRef, useState } from "react";
@@ -1256,7 +1722,9 @@ index 0000000..6919262
 +import { LocalVideo, LocalVideoView, Shot } from "../media";
 +import { crossfadeName, CROSSFADE_MAX, fmtClock, musicPlayer, REPEAT_NAMES, useFullMusicPlayer, useMusic, usePlayer } from "../musicPlayer";
 +import { playSound } from "../steam";
-+import { useSettings } from "../settings";
++import { getSettings, useSettings } from "../settings";
++import { localizeLabel } from "../i18n";
++import type { useMenu } from "../common";
 +
 +export const pspText: CSSProperties = { fontFamily: "var(--dht-xmb-font, inherit)", color: "var(--dht-xmb-text, #fff)", textShadow: "var(--dht-xmb-text-shadow, 0 1px 2px rgba(0,0,0,0.55))", whiteSpace: "nowrap" };
 +const cut: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis" };
@@ -1276,8 +1744,13 @@ index 0000000..6919262
 +  return <div style={{ ...pspText, width: 32 * u, height: 32 * u, boxSizing: "border-box", border: `${1.6 * u}px solid #fff`, borderRadius: 5 * u, display: "flex", alignItems: "center", justifyContent: "center", fontSize: (n > 99 ? 11 : 14.5) * u, background: "rgba(0,0,0,0.1)", boxShadow: "0 1px 3px rgba(0,0,0,0.35), inset 0 1px 3px rgba(0,0,0,0.25)" }}>{n}</div>;
 +}
 +
-+export function PadKey({ k, u }: { k: string; u: number }) {
-+  return <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 12.5 * u, height: 12.5 * u, borderRadius: 7 * u, boxSizing: "border-box", padding: k.length > 1 ? `0 ${3 * u}px` : 0, background: "#1a1a1a", border: `${0.8 * u}px solid rgba(255,255,255,0.65)`, color: "#fff", fontSize: 8.5 * u, fontWeight: 700, lineHeight: 1, textShadow: "none" }}>{k}</span>;
++/** The console's button symbols, by where the button sits: Ⓐ = ✕, Ⓑ = ○, Ⓧ = □, Ⓨ = △. */
++const PAD: Record<string, string> = { A: "M7 7l10 10M17 7 7 17", B: "M12 5.500a6.500 6.500 0 1 0 .01 0z", X: "M6.500 6.500h11v11h-11z", Y: "M12 5.500l7.200 12.200H4.800z" };
++const PAD_NAME: Record<string, string> = { A: "Cross", B: "Circle", X: "Square", Y: "Triangle" };
++export function PadKey({ k, u, plain = false }: { k: string; u: number; plain?: boolean }) {
++  const d = PAD[k], ring: CSSProperties = plain ? {} : { borderRadius: "50%", background: "radial-gradient(circle at 50% 35%, #3a3a3c, #0c0c0d 70%)", boxShadow: `0 0 0 ${0.9 * u}px rgba(190,190,195,0.8)` };
++  if (d) return <span className="dht-psp-pad" role="img" aria-label={PAD_NAME[k]} style={{ display: "inline-flex", flex: "none", width: 12 * u, height: 12 * u, margin: plain ? 0 : `0 ${0.9 * u}px`, ...ring }}><svg viewBox={plain ? "3 3 18 18" : "0 0 24 24"} width="100%" height="100%" style={plain ? { filter: "drop-shadow(0 1px 1px rgba(0,0,0,.6))" } : undefined}><path d={d} fill="none" stroke="#fff" strokeWidth={plain ? 2.2 : 2.6} strokeLinejoin="round" strokeLinecap="round" /></svg></span>;
++  return <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 12.5 * u, height: 12.5 * u, borderRadius: 7 * u, boxSizing: "border-box", padding: `0 ${3 * u}px`, background: "#1a1a1a", border: `${0.8 * u}px solid rgba(255,255,255,0.65)`, color: "#fff", fontSize: 8.5 * u, fontWeight: 700, lineHeight: 1, textShadow: "none" }}>{k}</span>;
 +}
 +
 +const hintBox = (u: number): CSSProperties => ({ ...pspText, position: "absolute", right: 3 * u, background: "linear-gradient(rgba(70,60,55,0.75), rgba(20,16,14,0.85))", borderRadius: 2.5 * u, padding: `${2 * u}px ${5 * u}px`, fontSize: 13 * u, lineHeight: 1.35, pointerEvents: "none" });
@@ -1306,8 +1779,9 @@ index 0000000..6919262
 +  play: P("M5 3.500v17L21 12z"), pause: P("M6 4h4.500v16H6zM13.500 4H18v16h-4.500z"), stop: P("M4.500 4.500h15v15h-15z"),
 +  repeat: P("M6 17.500H5a4 4 0 0 1-4-4v-2a4 4 0 0 1 4-4h14a4 4 0 0 1 4 4v2a4 4 0 0 1-4 4h-7M15 14l-3.500 3.500L15 21", true), shuffle: word("SHUF"), clear: word("CLEAR"),
 +  clock: P("M12 2.500a9.500 9.500 0 1 0 .01 0M12 6.500V12l4 2.500", true), info: P("M3 4h18v16H3zM12 10.500V16M12 7.500v.01", true),
-+  viewMode: P("M2 5h20v14H2zM6.500 5v14M17.500 5v14", true), zoomOut: P("M10 3.500a6.500 6.500 0 1 0 .01 0M15 15l6 6M7 10h6", true), zoomIn: P("M10 3.500a6.500 6.500 0 1 0 .01 0M15 15l6 6M7 10h6M10 7v6", true), zoomOne: P("M10 3.500a6.500 6.500 0 1 0 .01 0M15 15l6 6M7 8.500h6M7 11.500h6", true),
-+  left: P("M15 21c-7-1-9-6-7-13M3.500 11 8 7l4 4.500", true), right: P("M9 21c7-1 9-6 7-13M20.500 11 16 7l-4 4.500", true),
++  viewMode: P("M2 5h20v14H2zM6.500 5v14M17.500 5v14", true), zoomOut: <svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M15 15l6 6" stroke="currentColor" strokeWidth="4.200" strokeLinecap="round" /><path fillRule="evenodd" fill="currentColor" d="M9.500 2a7.500 7.500 0 1 0 .01 0zM5.500 8.300h8v2.400h-8z" /></svg>, zoomIn: <svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M15 15l6 6" stroke="currentColor" strokeWidth="4.200" strokeLinecap="round" /><path fillRule="evenodd" fill="currentColor" d="M9.500 2a7.500 7.500 0 1 0 .01 0zM5.500 8.300h2.800V5.500h2.400v2.800h2.800v2.400h-2.800v2.800H8.300v-2.800H5.500z" /></svg>, zoomOne: <svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M15 15l6 6" stroke="currentColor" strokeWidth="4.200" strokeLinecap="round" /><path fillRule="evenodd" fill="currentColor" d="M9.500 2a7.500 7.500 0 1 0 .01 0zM5.800 6.500h7.400v2.100H5.800zM5.800 10.400h7.400v2.100H5.800z" /></svg>,
++  // short, thick arrows that curl down to their side, as on the console
++  left: <svg viewBox="0 0 24 24" width="100%" height="100%"><g><path d="M18.500 2.600C12.500 3.400 9.800 8 10.600 15.500" fill="none" stroke="currentColor" strokeWidth="4.400" /><path d="M4.200 15.600 17.400 12.800 14.600 23.200z" fill="currentColor" /></g></svg>, right: <svg viewBox="0 0 24 24" width="100%" height="100%"><g transform="matrix(-1 0 0 1 24 0)"><path d="M18.500 2.600C12.500 3.400 9.800 8 10.600 15.500" fill="none" stroke="currentColor" strokeWidth="4.400" /><path d="M4.200 15.600 17.400 12.800 14.600 23.200z" fill="currentColor" /></g></svg>,
 +  arrowUp: P("M12 2.500 21 12h-5.500v9.500h-7V12H3z"), arrowDown: P("M12 21.500 3 12h5.500V2.500h7V12H21z"), arrowLeft: P("M2.500 12 12 3v5.500h9.500v7H12V21z"), arrowRight: P("M21.500 12 12 21v-5.500H2.500v-7H12V3z"),
 +};
 +
@@ -1361,6 +1835,7 @@ index 0000000..6919262
 +  const [show, setShow] = useState(false);
 +  const [info, setInfo] = useState(false);
 +  const [loaded, setLoaded] = useState("");
++  const [size, setSize] = useState([0, 0]);
 +  const shot = list[i];
 +  const go = (d: number) => {
 +    const next = i + d;
@@ -1414,11 +1889,13 @@ index 0000000..6919262
 +  };
 +  useEffect(() => pushModalInput((e) => input.current(e.btn)), []);
 +  const side = Math.abs(turn / 90) % 2 === 1;
-+  const fit: CSSProperties = mode === 2 ? { width: "auto", height: "auto", maxWidth: "none", maxHeight: "none" } : { width: side ? H : W, height: side ? W : H, objectFit: mode === 1 ? "cover" : "contain" };
++  const fit: CSSProperties = mode === 2 ? { width: "auto", height: "auto", maxWidth: "none", maxHeight: "none" } : { width: W, height: H, objectFit: mode === 1 ? "cover" : "contain" };
++  // turned on its side, the picture is scaled to the screen again: it turns in one movement, without changing shape on the way
++  const fits = (a: number, b: number) => (mode === 1 ? Math.max(W / a, H / b) : Math.min(W / a, H / b)), turned = side && mode !== 2 && size[0] ? fits(size[1], size[0]) / fits(size[0], size[1]) : 1;
 +  return (
 +    <div className="dht-psp-photo" style={{ position: "absolute", inset: 0, zIndex: 40, background: "#000", overflow: "hidden", animation: "dhtPspPanel 250ms ease-out both" }}>
 +      <style>{"@keyframes dhtPspPanel{from{opacity:0}}"}</style>
-+      {shot && <img key={shot.url} src={shot.url} alt="" onLoad={() => setLoaded(shot.url)} style={{ position: "absolute", left: "50%", top: "50%", ...fit, transform: `translate(-50%,-50%) translate(${at[0] * W * zoom}px, ${at[1] * H * zoom}px) rotate(${turn}deg) scale(${zoom})`, transition: "transform 160ms ease-out, opacity 200ms", opacity: loaded === shot.url ? 1 : 0 }} />}
++      {shot && <img key={shot.url} src={shot.url} alt="" onLoad={(e) => { setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight]); setLoaded(shot.url); }} style={{ position: "absolute", left: "50%", top: "50%", ...fit, transform: `translate(-50%,-50%) translate(${at[0] * W * zoom}px, ${at[1] * H * zoom}px) rotate(${turn}deg) scale(${zoom * turned})`, transition: "transform 160ms ease-out, opacity 200ms", opacity: loaded === shot.url ? 1 : 0 }} />}
 +      {shot && loaded !== shot.url && <div style={{ ...pspText, position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14 * u }}>Please wait...</div>}
 +      {info && shot && <div style={{ ...pspText, position: "absolute", left: 0, right: 0, bottom: 0, padding: `${5 * u}px ${10 * u}px`, display: "flex", justifyContent: "space-between", background: "rgba(0,0,0,0.45)", fontSize: 12 * u }}><span>{shot.created ? new Date(shot.created * 1000).toLocaleString() : ""}</span><span>{i + 1}/{list.length}</span></div>}
 +      <div className="dht-psp-photohint" style={{ ...hintBox(u), bottom: 30 * u, opacity: hint && !panel ? 1 : 0, transition: "opacity 400ms" }}><div style={hintRow(u)}><PadKey k="B" u={u} />XMB™</div><div style={hintRow(u)}><PadKey k="Y" u={u} />Control Panel</div></div>
@@ -1527,9 +2004,40 @@ index 0000000..6919262
 +  <svg viewBox="0 0 24 24" width={24 * u} height={24 * u}><circle cx="12" cy="12" r="11" fill="#f1eceb" /><path d="M17.800 9.600a4.200 4.200 0 0 1-5.500 3.300l-4.700 4.700a1.700 1.700 0 0 1-2.400-2.400l4.700-4.700a4.200 4.200 0 0 1 5.300-5.400l-2.600 2.600.5 2.100 2.100.5z" fill="#6d5a58" /></svg>
 +);
 +
++/** The panels' glass: the theme's own colour, darkened, solid at the left edge (measured on 6.61). */
++export const panelGlass = (c: string) => `linear-gradient(90deg, rgb(${c}) 0, rgb(${c}) 5%, rgba(${c},0.62) 20%)`;
++const rowGlow = "@keyframes dhtPspRow{50%{opacity:.45}}";
++/** The bar behind the chosen line: brighter at its rim, slowly pulsing. */
++const RowBar = ({ u, h }: { u: number; h: number }) => <span className="dht-psp-rowbar" style={{ position: "absolute", left: 0, right: 0, top: "50%", height: h, marginTop: -h / 2, background: "rgba(255,255,255,0.15)", boxShadow: `inset 0 0 ${2.5 * u}px ${0.8 * u}px rgba(255,255,255,0.3)`, animation: "dhtPspRow 1.2s ease-in-out infinite" }} />;
++
++// ───────────── options (△) ─────────────
++/** The console's options menu: a third of the screen, in the theme's colour; its first line stands beside the selected item. */
++export function PspOptionsMenu({ menu, tint, u, W, H }: { menu: ReturnType<typeof useMenu>; tint: string; u: number; W: number; H: number }) {
++  const top = menu.stack[menu.stack.length - 1], box = useRef<HTMLDivElement>(null);
++  const pitch = 20 * u, all = (top?.items.length ?? 0) * pitch, y = Math.max(8 * u, Math.min(H / 2 - 19.5 * u, H - 8 * u - all));
++  useEffect(() => { const b = box.current, r = b?.children[top?.sel ?? 0] as HTMLElement | undefined; if (b && r) b.scrollTop = Math.max(Math.min(b.scrollTop, r.offsetTop), r.offsetTop + r.offsetHeight - b.clientHeight); }, [top?.sel, menu.stack.length]);
++  if (!top) return null;
++  return (
++    <div className="dht-psp-options" style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: W / 3, background: panelGlass(tint), animation: getSettings().animations ? "dhtPspChoice 200ms cubic-bezier(.21,1,.54,.95) both" : undefined }}>
++      <style>{"@keyframes dhtPspChoice{from{transform:translateX(100%)}}" + rowGlow}</style>
++      <div ref={box} style={{ position: "absolute", left: 0, right: 0, top: y, maxHeight: H - y - 8 * u, overflow: "hidden" }}>
++        {top.items.map((it, i) => (
++          <div key={i} role="button" className="dht-menu-item" data-selected={i === top.sel} aria-disabled={it.disabled || undefined} onClick={() => menu.clickItem(i)}
++            style={{ position: "relative", height: pitch, display: "flex", alignItems: "center", gap: 5 * u, padding: `0 ${5 * u}px`, boxSizing: "border-box", opacity: it.disabled ? 0.45 : 1 }}>
++            {i === top.sel && <RowBar u={u} h={16 * u} />}
++            <span style={{ ...pspText, ...cut, position: "relative", flex: 1, fontSize: 14 * u, lineHeight: 1.25, textShadow: `${0.8 * u}px ${1 * u}px ${1.8 * u}px rgba(0,0,0,0.85)` }}>{localizeLabel(it.label)}</span>
++            {it.checked && <span style={{ ...pspText, position: "relative", fontSize: 12 * u }}>✓</span>}
++            {it.sub && <span style={{ position: "relative", flex: "none", width: 7 * u, height: 10 * u, background: "linear-gradient(90deg, rgba(255,255,255,0.1), #fff 85%)", clipPath: "polygon(0 0, 100% 50%, 0 100%)" }} />}
++          </div>
++        ))}
++      </div>
++    </div>
++  );
++}
++
 +export interface PspChoice { options: { label: string; swatch?: string }[]; value: number; /** shown live while moving through the list; undefined = the old value again */ preview?: (i: number | undefined) => void; pick: (i: number) => void }
 +/** The console's list of values: a panel on the right quarter, the marked value beside the setting it belongs to. */
-+export function PspChoicePanel({ options, value, preview, pick, u, H, onClose }: PspChoice & { u: number; H: number; onClose: () => void }) {
++export function PspChoicePanel({ options, value, preview, pick, u, H, tint, onClose }: PspChoice & { u: number; H: number; tint: string; onClose: () => void }) {
 +  const [sel, setSel] = useState(Math.max(0, value));
 +  const moved = useRef(false);
 +  const list = useRef<HTMLDivElement>(null);
@@ -1552,12 +2060,13 @@ index 0000000..6919262
 +  }, [sel]);
 +  return (
 +    <div className="dht-psp-choice" style={{ position: "absolute", inset: 0, zIndex: 45 }} onClick={(e) => { if (e.target === e.currentTarget) input.current("b"); }}>
-+      <style>{"@keyframes dhtPspChoice{from{transform:translateX(100%)}}"}</style>
-+      <div style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 140 * u, background: "linear-gradient(90deg, rgba(0,0,0,0.34), rgba(0,0,0,0.2) 18%, rgba(0,0,0,0.2))", animation: "dhtPspChoice 200ms cubic-bezier(.21,1,.54,.95) both" }}>
++      <style>{"@keyframes dhtPspChoice{from{transform:translateX(100%)}}" + rowGlow}</style>
++      <div style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 140 * u, background: panelGlass(tint), animation: "dhtPspChoice 200ms cubic-bezier(.21,1,.54,.95) both" }}>
 +        <div ref={list} style={{ position: "absolute", left: 0, right: 0, top, maxHeight: Math.min(room, H - top - 12 * u), overflow: "hidden" }}>
 +          {options.map((o, i) => (
-+            <div key={i} role="button" data-selected={i === sel} onClick={() => { pick(i); onClose(); }} style={{ ...pspText, ...cut, height: pitch, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 6 * u, padding: `0 ${6 * u}px`, fontSize: 14 * u, opacity: i === sel ? 1 : 0.8, background: i === sel ? "linear-gradient(90deg, rgba(255,255,255,0.32), rgba(255,255,255,0.18))" : undefined, borderTop: i === sel ? "1px solid rgba(255,255,255,0.35)" : "1px solid transparent", borderBottom: i === sel ? "1px solid rgba(255,255,255,0.35)" : "1px solid transparent" }}>
-+              {o.swatch && <span style={{ width: 13 * u, height: 13 * u, flex: "none", background: o.swatch, boxShadow: "0 1px 2px rgba(0,0,0,0.4)" }} />}<span style={cut}>{o.label}</span>
++            <div key={i} role="button" data-selected={i === sel} onClick={() => { pick(i); onClose(); }} style={{ ...pspText, ...cut, height: pitch, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 6 * u, padding: `0 ${6 * u}px`, fontSize: 14 * u, position: "relative" }}>
++              {i === sel && <RowBar u={u} h={16 * u} />}
++              {o.swatch && <span style={{ width: 13 * u, height: 13 * u, flex: "none", background: o.swatch, boxShadow: "0 1px 2px rgba(0,0,0,0.4)", position: "relative" }} />}<span style={{ ...cut, position: "relative" }}>{o.label}</span>
 +            </div>
 +          ))}
 +        </div>
@@ -1581,7 +2090,7 @@ index 0000000..6919262
 +          <span style={{ ...pspText, ...cut, position: "absolute", left: 165 * u, right: 0, transform: "translateY(-50%)" }}>{v}</span>
 +        </div>
 +      ))}
-+      <div style={{ ...pspText, position: "absolute", left: 0, right: 0, bottom: 5 * u, display: "flex", justifyContent: "center", alignItems: "center", gap: 3 * u, fontSize: 13.5 * u }}><PadKey k="B" u={u} />Back</div>
++      <div style={{ ...pspText, position: "absolute", left: 0, right: 0, bottom: 5 * u, display: "flex", justifyContent: "center", alignItems: "center", gap: 3 * u, fontSize: 13.5 * u }}><PadKey k="B" u={u} plain />Back</div>
 +    </div>
 +  );
 +}
@@ -1768,10 +2277,10 @@ index 0000000..d88a222
 +};
 diff --git a/src/themes/pspStore.tsx b/src/themes/pspStore.tsx
 new file mode 100644
-index 0000000..ab5f0aa
+index 0000000..cdcf637
 --- /dev/null
 +++ b/src/themes/pspStore.tsx
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,397 @@
 +// The PlayStation Store as it looked on the PSP (rebuilt from a recording of 2010, the service is gone), filled with the Steam
 +// Store: lists, wishlist, search, prices and descriptions are Steam's, and buying happens on Steam's own page.
 +// Drawn in the console's 480 × 272 units; every symbol is drawn here.
@@ -1783,16 +2292,20 @@ index 0000000..ab5f0aa
 +import { showSteamKeyboard, opensKeyboardOnTap } from "../steamKeyboard";
 +import { fmtPrice, loadStoreDetails, loadStoreLists, loadStoreWishlist, searchStore, StoreDetails, StoreItem } from "../store";
 +import { PadKey, PspPhotoViewer } from "./pspScreens";
++import { SmartArt } from "./pspArt";
++import { PSP_STORE_FONT } from "./pspStoreFont";
++import { newsDate, NewsItem, useNews } from "./pspNews";
 +
 +const web = (path: string) => { try { Navigation.NavigateToSteamWeb("https://store.steampowered.com/" + path); } catch { /* no Steam around */ } };
 +const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-+const text: CSSProperties = { fontFamily: "var(--dht-xmb-font, inherit)", whiteSpace: "nowrap" };
++const text: CSSProperties = { fontFamily: "var(--dht-xmb-font, \"PSP Store\", \"Motiva Sans\", system-ui, sans-serif)", whiteSpace: "nowrap" };
 +const cut: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis" };
 +const priceOf = (it: StoreItem) => (it.soon ? "Coming Soon" : it.free ? "Free" : fmtPrice(it.price, it.currency));
 +
 +type Page =
 +  | { kind: "home" }
 +  | { kind: "list"; title: string; tab: 0 | 1; items: StoreItem[] | null; error?: string; sel: number }
++  | { kind: "news"; news: NewsItem }
 +  | { kind: "item"; it: StoreItem; details: StoreDetails | null; btn: number; scroll: number; reading: boolean };
 +type Zone = "head" | "side" | "ban" | "rows";
 +
@@ -1816,12 +2329,12 @@ index 0000000..ab5f0aa
 +  { label: "Shopping Cart", icon: sym("M2 4h4l3 11h10l3-8H7M10 20h.01M18 20h.01"), x: 445, w: 22 },
 +];
 +
-+function Pic({ src, style }: { src?: string; style: CSSProperties }) {
++function Pic({ src, style, ratio = 1 }: { src?: string; style: CSSProperties; ratio?: number }) {
 +  const [ok, setOk] = useState("");
 +  return (
 +    <div style={{ position: "relative", overflow: "hidden", background: "linear-gradient(135deg, #9fcbf2, #5c9fdc)", ...style }}>
 +      {ok !== src && <Shapes />}
-+      {src && <img src={src} alt="" decoding="async" onLoad={() => setOk(src)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: ok === src ? 1 : 0, transition: "opacity 200ms" }} />}
++      {src && <SmartArt srcs={[src]} ratio={ratio} onReady={() => setOk(src)} />}
 +    </div>
 +  );
 +}
@@ -1829,6 +2342,7 @@ index 0000000..ab5f0aa
 +export function PspStore({ W, H, lib, onClose, onLaunch }: { W: number; H: number; lib: Library; onClose: () => void; onLaunch: (g: Game) => void }) {
 +  const u = Math.min(W / 480, H / 272), ox = (W - 480 * u) / 2, oy = (H - 272 * u) / 2;
 +  const [booting, setBooting] = useState(true);
++  const news = useNews(lib.games, true);
 +  const [lists, setLists] = useState<Record<string, StoreItem[]> | null>(null);
 +  const [error, setError] = useState("");
 +  const [pages, setPages] = useState<Page[]>([{ kind: "home" }]);
@@ -1869,7 +2383,8 @@ index 0000000..ab5f0aa
 +  };
 +  const all = () => { const seen = new Set<number>(); return Object.values(lists ?? {}).flat().filter((x) => !seen.has(x.id) && !!seen.add(x.id)); };
 +  const banners = (lists?.featured ?? []).slice(0, 3);
-+  const fresh = (lists?.new ?? []).slice(0, 5), top = (lists?.top ?? []).slice(0, 10), rows = [...fresh, ...top];
++  const mine = (news ?? []).slice(0, 12), fresh = mine.length || !news ? [] : (lists?.new ?? []).slice(0, 5), top = (lists?.top ?? []).slice(0, 10), rows: (StoreItem | NewsItem)[] = [...mine, ...fresh, ...top], lead = mine.length + fresh.length;
++  const openRow = (x?: StoreItem | NewsItem) => { if (x && "appid" in x) { homeZone.current = "rows"; push({ kind: "news", news: x }); } else openItem(x); };
 +
 +  const runHead = (i: number) => {
 +    playSound("select");
@@ -1941,9 +2456,9 @@ index 0000000..ab5f0aa
 +        if (btn === "up") idx.rows ? go("rows", idx.rows - 1) : go("ban", 1);
 +        else if (btn === "down" && idx.rows < rows.length - 1) go("rows", idx.rows + 1);
 +        else if (btn === "l1") go("rows", 0);
-+        else if (btn === "r1") go("rows", clamp(fresh.length, 0, rows.length - 1));
++        else if (btn === "r1") go("rows", clamp(lead, 0, rows.length - 1));
 +        else if (btn === "left") go("side", 4);
-+        else if (btn === "a") { playSound("select"); openItem(rows[idx.rows]); }
++        else if (btn === "a") { playSound("select"); openRow(rows[idx.rows]); }
 +      }
 +      return true;
 +    }
@@ -1955,6 +2470,12 @@ index 0000000..ab5f0aa
 +      else if (btn === "l1") to(page.sel - 4);
 +      else if (btn === "r1") to(page.sel + 4);
 +      else if (btn === "a" && n) { playSound("select"); openItem(page.items![page.sel]); }
++      return true;
++    }
++    if (page.kind === "news") {
++      if (btn === "a") { playSound("select"); web(`news/app/${page.news.appid}/view/${page.news.id}`); }
++      else if (btn === "up" && !scrollBox.current?.scrollTop) go("head", 0);
++      else if (btn === "up" || btn === "down" || btn === "l1" || btn === "r1") scrollBox.current?.scrollBy({ top: (btn === "up" ? -46 : btn === "down" ? 46 : btn === "l1" ? -110 : 110) * u, behavior: "smooth" });
 +      return true;
 +    }
 +    // an item: its buttons on the left, the text on the right scrolls
@@ -1977,8 +2498,8 @@ index 0000000..ab5f0aa
 +  useEffect(() => {
 +    const list = rowBox.current, row = list?.querySelector<HTMLElement>("[data-selected=true]");
 +    if (list && row) { const y = row.offsetTop, h = row.offsetHeight; if (idx.rows === 0) list.scrollTop = 0; else if (y < list.scrollTop) list.scrollTop = y; else if (y + h > list.scrollTop + list.clientHeight) list.scrollTop = y + h - list.clientHeight; }
-+    measure(page.kind === "item" ? scrollBox.current : list);
-+  }, [idx.rows, zone, page, lists, booting]);
++    measure(page.kind === "item" || page.kind === "news" ? scrollBox.current : list);
++  }, [idx.rows, zone, page, lists, news, booting]);
 +
 +  // ───── view ─────
 +  const at = (x: number, y: number, w: number, h: number): CSSProperties => ({ position: "absolute", left: x * u, top: y * u, width: w * u, height: h * u, boxSizing: "border-box" });
@@ -1989,9 +2510,10 @@ index 0000000..ab5f0aa
 +  const scrollBar = (x: number, y: number, h: number) => (
 +    <div style={{ ...at(x, y, 4, h), background: "#f1f6ff", borderRadius: 1 * u }}><div style={{ position: "absolute", left: 0, right: 0, top: `${bar[0] * 100}%`, height: `${bar[1] * 100}%`, background: "#4258c8", borderRadius: 1 * u }} /></div>
 +  );
++  const lineStyle = (i: number): CSSProperties => ({ position: "relative", display: "flex", height: 12 * u, alignItems: "center", fontSize: 10.2 * u, padding: `0 ${2 * u}px`, borderRadius: 2.5 * u, ...(zone === "rows" && idx.rows === i ? { boxShadow: `inset 0 0 0 ${1.2 * u}px #e9f5ff`, background: "rgba(80,140,210,0.35)" } : {}) });
 +  const row = (it: StoreItem, i: number, lead: string) => (
 +    <div key={`${i}-${it.id}`} data-selected={zone === "rows" && idx.rows === i} onClick={() => { setZone("rows"); setIdx((x) => ({ ...x, rows: i })); openItem(it); }}
-+      style={{ position: "relative", display: "flex", height: 12 * u, alignItems: "center", fontSize: 10.2 * u, padding: `0 ${2 * u}px`, borderRadius: 2.5 * u, ...(zone === "rows" && idx.rows === i ? { boxShadow: `inset 0 0 0 ${1.2 * u}px #e9f5ff`, background: "rgba(80,140,210,0.35)" } : {}) }}>
++      style={lineStyle(i)}>
 +      <span style={{ width: 45 * u, flex: "none", color: "#4f9fe0" }}>{lead}</span>
 +      <span style={{ ...cut, color: "#dcebfa", flex: 1 }}>{it.name}{priceOf(it) ? ` (${priceOf(it)})` : ""}</span>
 +    </div>
@@ -2004,7 +2526,7 @@ index 0000000..ab5f0aa
 +
 +  return (
 +    <div className="dht-psp-store" data-page={page.kind} style={{ position: "absolute", inset: 0, zIndex: 40, overflow: "hidden", ...text, background: "radial-gradient(ellipse 62% 17% at 50% 88%, rgba(150,203,255,0.95), rgba(70,140,220,0.55) 45%, transparent 100%), linear-gradient(#01205a, #012867 45%, #0c4ba0 80%, #1a63bb)", animation: "dhtStoreIn 300ms ease-out both" }}>
-+      <style>{"@keyframes dhtStoreIn{from{opacity:0}}@keyframes dhtStoreRing{50%{opacity:.35}}"}</style>
++      <style>{`@font-face{font-family:"PSP Store";src:${PSP_STORE_FONT};font-weight:400 700;font-display:block}` + "@keyframes dhtStoreIn{from{opacity:0}}@keyframes dhtStoreRing{50%{opacity:.35}}"}</style>
 +      {!booting && <div style={{ position: "absolute", inset: 0, background: "linear-gradient(#012057, #01296a 40%, #0a4796 84%, #0f59ad)", animation: "dhtStoreIn 250ms ease-out both" }} />}
 +      <div style={{ position: "absolute", left: ox, top: oy, width: 480 * u, height: 272 * u }}>
 +        {(booting || (page.kind === "list" && !page.items)) && <div className="dht-psp-store-busy" style={{ ...at(446, 222, 13, 13), border: `${2.6 * u}px solid #cfe4f8`, borderRadius: "50%", boxShadow: "0 1px 3px rgba(0,0,0,.5), inset 0 1px 2px rgba(0,0,0,.4)", animation: "dhtStoreRing 1s linear infinite" }} />}
@@ -2025,15 +2547,21 @@ index 0000000..ab5f0aa
 +            ))}
 +            {[[141.6, 152.9], [306, 76], [391, 77]].map(([x, w], i) => (
 +              <div key={i} role="button" aria-label={banners[i]?.name} className="dht-psp-store-banner" data-selected={zone === "ban" && idx.ban === i} onClick={() => { setZone("ban"); setIdx((k) => ({ ...k, ban: i })); openItem(banners[i]); }}
-+                style={{ ...at(x, 29.8, w, 72.2), borderRadius: 4 * u, ...ring(zone === "ban" && idx.ban === i) }}><Pic src={banners[i]?.header} style={{ width: "100%", height: "100%", borderRadius: 4 * u, border: `${0.8 * u}px solid rgba(190,222,250,0.8)`, boxSizing: "border-box" }} /></div>
++                style={{ ...at(x, 29.8, w, 72.2), borderRadius: 4 * u, ...ring(zone === "ban" && idx.ban === i) }}><Pic src={banners[i]?.header} ratio={w / 72.2} style={{ width: "100%", height: "100%", borderRadius: 4 * u, border: `${0.8 * u}px solid rgba(190,222,250,0.8)`, boxSizing: "border-box" }} /></div>
 +            ))}
 +            <div style={{ ...at(140, 107, 329, 134), ...panel }}>
 +              <div style={{ position: "absolute", left: 13 * u, right: 5 * u, top: 5 * u, bottom: 5 * u, overflow: "hidden", color: "#dcebfa" }} ref={rowBox} onScroll={(e) => measure(e.currentTarget)}>
 +                {error ? <div style={{ whiteSpace: "normal", fontSize: 11 * u, padding: 8 * u, lineHeight: 1.4 }}>{error}</div> : lists && <div style={{ position: "relative" }}>
 +                  {heading("WHAT'S NEW", true)}
++        {!news && !fresh.length && <div style={{ fontSize: 10.2 * u, padding: `0 ${2 * u}px` }}>Please wait...</div>}
++                  {mine.map((n, i) => (
++                    <div key={n.id} className="dht-psp-store-news" data-selected={zone === "rows" && idx.rows === i} onClick={() => { setZone("rows"); setIdx((x) => ({ ...x, rows: i })); openRow(n); }} style={lineStyle(i)}>
++                      <span style={{ width: 45 * u, flex: "none", color: "#4f9fe0" }}>{newsDate(n)}</span><span style={{ ...cut, color: "#dcebfa", flex: 1 }}>{n.game}: {n.title}</span>
++                    </div>
++                  ))}
 +                  {fresh.map((it, i) => row(it, i, it.discount ? `-${it.discount}%` : "NEW"))}
 +                  {heading("TOP 10")}
-+                  {top.map((it, i) => row(it, fresh.length + i, `${i + 1}.`))}
++                  {top.map((it, i) => row(it, lead + i, `${i + 1}.`))}
 +                </div>}
 +              </div>
 +              {scrollBar(5, 20, 92)}
@@ -2071,6 +2599,15 @@ index 0000000..ab5f0aa
 +            })()}
 +          </>}
 +
++          {page.kind === "news" && <div className="dht-psp-store-article" style={{ ...at(11, 26, 458, 218), ...panel, color: "#dcebfa" }}>
++            <div style={{ ...cut, position: "absolute", left: 12 * u, right: 62 * u, top: 8 * u, fontSize: 12.5 * u, color: "#eaf4ff" }}>{page.news.title}</div>
++            <div style={{ ...cut, position: "absolute", left: 12 * u, right: 62 * u, top: 23 * u, fontSize: 11 * u, color: "#57a6e6" }}>{page.news.game}</div>
++            <div style={{ position: "absolute", right: 12 * u, top: 14 * u, fontSize: 11 * u, color: "#4f9fe0" }}>{newsDate(page.news)}</div>
++            <div style={{ position: "absolute", left: 5.5 * u, right: 5.5 * u, top: 39 * u, height: Math.max(1, 0.6 * u), background: "rgba(170,205,240,0.7)" }} />
++            {scrollBar(6, 47, 160)}
++            <div ref={scrollBox} onScroll={(e) => measure(e.currentTarget)} style={{ position: "absolute", left: 14 * u, right: 6 * u, top: 44 * u, bottom: 6 * u, overflow: "hidden", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11.5 * u, lineHeight: `${15.4 * u}px`, padding: `${3 * u}px ${5 * u}px` }}>{page.news.text || "Read this news on Steam."}</div>
++          </div>}
++
 +          {page.kind === "item" && (() => {
 +            const d = page.details, price = owned ? "Owned" : d?.free ? "Free" : d?.priceText || priceOf(page.it);
 +            const line: CSSProperties = { position: "absolute", left: 5.5 * u, right: 5.5 * u, height: Math.max(1, 0.6 * u), background: "rgba(170,205,240,0.7)" };
@@ -2102,8 +2639,8 @@ index 0000000..ab5f0aa
 +        <div style={{ position: "absolute", left: 0, right: 0, top: oy + 251.6 * u, bottom: 0, background: "linear-gradient(#2b74c4, #0f58ac)" }} />
 +        <div style={{ position: "absolute", left: 0, right: 0, top: oy + 251.6 * u, height: 13.9 * u, background: "linear-gradient(90deg, rgba(150,195,235,0.85), #f2f9ff 50%, rgba(150,195,235,0.85))", boxShadow: "inset 0 1px 0 rgba(255,255,255,.7), 0 1px 3px rgba(0,20,70,.5)" }}>
 +          <div style={{ position: "absolute", left: ox + 11 * u, right: ox + 12 * u, top: 0, bottom: 0, display: "flex", alignItems: "center", gap: 12 * u, color: "#16335e", fontSize: 11 * u }}>
-+            {[["A", "Enter"], ["B", pages.length > 1 ? "Back" : "Exit"], ["Y", "Search"]].map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 2.500 * u }}><PadKey k={k} u={u * 0.88} />{l}</span>)}
-+            <span style={{ marginLeft: "auto", fontSize: 10 * u, opacity: 0.85 }}>Steam Store | {page.kind === "list" ? page.title : "Purchases open in Steam"}</span>
++            {[["A", page.kind === "news" ? "Open in Steam" : "Enter"], ["B", pages.length > 1 ? "Back" : "Exit"], ["Y", "Search"]].map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 2.500 * u }}><PadKey k={k} u={u * 0.88} />{l}</span>)}
++            <span style={{ marginLeft: "auto", fontSize: 10 * u, opacity: 0.85 }}>Steam Store | {page.kind === "list" ? page.title : page.kind === "news" ? "News" : "Purchases open in Steam"}</span>
 +          </div>
 +        </div>
 +      </>}
@@ -2120,7 +2657,7 @@ index 0000000..ab5f0aa
 +            <form onSubmit={(e) => { e.preventDefault(); doSearch(); }}><input ref={box} value={query} onChange={(e) => setQuery(e.target.value)} {...opensKeyboardOnTap} aria-label="Search" autoFocus style={{ position: "absolute", left: 120 * u, width: 240 * u, top: 134 * u, height: 22 * u, boxSizing: "border-box", border: `${1 * u}px solid #fff`, borderRadius: 2 * u, background: "rgba(255,255,255,0.92)", color: "#22314d", fontSize: 13 * u, padding: `0 ${6 * u}px`, fontFamily: "inherit" }} /></form>
 +          </>}
 +          <div style={{ ...dialogText, top: 242 * u, display: "flex", justifyContent: "center", gap: 14 * u, fontSize: 12.5 * u }}>
-+            {(search ? [["A", "Keyboard"], ["Y", "Search"], ["B", "Back"]] : [["A", "Enter"], ["B", "Back"]]).map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3 * u }}><PadKey k={k} u={u} />{l}</span>)}
++            {(search ? [["A", "Keyboard"], ["Y", "Search"], ["B", "Back"]] : [["A", "Enter"], ["B", "Back"]]).map(([k, l]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3 * u }}><PadKey k={k} u={u} plain />{l}</span>)}
 +          </div>
 +        </div>
 +      </div>}
@@ -2141,6 +2678,211 @@ index 0000000..ab5f0aa
 +  }, [it?.id]);
 +  return d;
 +}
+diff --git a/src/themes/pspStoreFont.ts b/src/themes/pspStoreFont.ts
+new file mode 100644
+index 0000000..ee01b13
+--- /dev/null
++++ b/src/themes/pspStoreFont.ts
+@@ -0,0 +1,3 @@
++// Archivo by The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo), SIL Open Font License 1.1.
++// Latin only, at 121 % width: the proportions of the lettering the PSP's own pages and store use.
++export const PSP_STORE_FONT = "url(data:font/woff2;base64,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) format('woff2')";
+diff --git a/src/trailerCache.ts b/src/trailerCache.ts
+new file mode 100644
+index 0000000..2e88b37
+--- /dev/null
++++ b/src/trailerCache.ts
+@@ -0,0 +1,96 @@
++// Keeps the short, small trailers that play inside game icons on the device, so that they start at once and are downloaded only once.
++// A quiet background job fetches them ahead of time: one small piece after another, with pauses, only while the home is on the screen.
++import type { Game } from "./library";
++
++const STORE = "dht-trailers-v1", INDEX = "dht-trailer-index-v1", INFO = "dht-trailer-info-v1";
++const LIMIT = 300 * 1024 * 1024, AHEAD = 200 * 1024 * 1024; // all of it / what the background job may fill
++const DAY = 86400_000;
++const g = globalThis as any;
++interface Entry { size: number; used: number; full?: boolean; none?: number }
++const read = <T,>(k: string): Record<string, T> => { try { return JSON.parse(localStorage.getItem(k) ?? "{}") ?? {}; } catch { return {}; } };
++const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full: only the speed is lost */ } };
++let index = read<Entry>(INDEX);
++const infos = read<{ at: number; v: unknown }>(INFO);
++const name = (appid: number, url: string) => `https://dht.invalid/${appid}/${encodeURIComponent(url.replace(/\?.*$/, ""))}`;
++const box = () => (typeof caches === "undefined" ? Promise.reject(new Error("no storage")) : caches.open(STORE));
++export const trailerCacheOn = () => { try { return localStorage.getItem("dht-trailer-cache") !== "off"; } catch { return false; } };
++export function setTrailerCache(on: boolean) {
++  try { if (on) localStorage.removeItem("dht-trailer-cache"); else localStorage.setItem("dht-trailer-cache", "off"); } catch { /* stays as it is */ }
++  if (!on) { index = {}; write(INDEX, index); if (typeof caches !== "undefined") void caches.delete(STORE).catch(() => {}); }
++}
++export const trailerCacheSize = () => Object.values(index).reduce((n, e) => n + (e.size || 0), 0);
++
++/** What Steam said about a game's trailer (its address, or that there is none), remembered for a while. */
++export function trailerInfo<T>(appid: number): T | null | undefined {
++  const i = infos[appid];
++  return i && Date.now() - i.at < (i.v ? 30 : 7) * DAY ? (i.v as T | null) : undefined;
++}
++export function rememberTrailer(appid: number, v: unknown) { infos[appid] = { at: Date.now(), v }; write(INFO, infos); }
++
++async function room(keep: number) {
++  while (trailerCacheSize() > LIMIT) { // the one not seen for the longest time goes first
++    const old = Object.entries(index).filter(([k, e]) => +k !== keep && e.size).sort((a, b) => a[1].used - b[1].used)[0];
++    if (!old) return;
++    const c = await box();
++    for (const r of await c.keys()) if (r.url.startsWith(`https://dht.invalid/${old[0]}/`)) await c.delete(r);
++    delete index[old[0]];
++  }
++}
++/** A piece of a trailer: from the device, otherwise from Steam (and then kept). */
++export async function cachedPiece(appid: number, url: string, get: (url: string) => Promise<ArrayBuffer>): Promise<ArrayBuffer> {
++  if (!trailerCacheOn()) return get(url);
++  const key = name(appid, url);
++  try {
++    const hit = await (await box()).match(key);
++    if (hit) { if (index[appid]) index[appid].used = Date.now(); return await hit.arrayBuffer(); }
++  } catch { return get(url); }
++  const data = await get(url);
++  if (!trailerCacheOn()) return data;
++  try {
++    await (await box()).put(key, new Response(data.slice(0)));
++    const e = (index[appid] ??= { size: 0, used: 0 });
++    e.size += data.byteLength; e.used = Date.now();
++    await room(appid);
++    write(INDEX, index);
++  } catch { /* no space left on the device: play it anyway */ }
++  return data;
++}
++
++let foreground = 0; // when a trailer last needed the connection itself
++export const trailerWanted = () => { foreground = Date.now(); };
++const speed = () => (g.__testTrailerPace ?? 1) as number;
++const wait = (ms: number) => new Promise((r) => setTimeout(r, ms * speed()));
++/**
++ * The background job. `pieces` lists a game's addresses (it asks Steam for them, at most once every 20 seconds: a small part of what
++ * the store allows). Returns the function that stops it.
++ */
++export function startTrailerJob(games: Game[], free: () => boolean, pieces: (appid: number) => Promise<string[] | null>, get: (url: string) => Promise<ArrayBuffer>): () => void {
++  let on = true;
++  const calm = async () => { while (on && (!free() || !trailerCacheOn() || Date.now() - foreground < 8000 * speed())) await wait(5000); return on; };
++  void (async () => {
++    await wait(20_000); // the home comes first
++    const line = games.filter((x) => !x.shortcut).sort((a, b) => Number(b.installed) - Number(a.installed) || b.lastPlayed - a.lastPlayed).slice(0, 100);
++    let errors = 0;
++    for (const game of line) {
++      const known = index[game.appid];
++      if (known?.full || (known?.none && Date.now() - known.none < 7 * DAY)) continue;
++      if (trailerCacheSize() > AHEAD || !(await calm())) return;
++      try {
++        const urls = await pieces(game.appid);
++        if (!urls) { index[game.appid] = { size: 0, used: 0, none: Date.now() }; write(INDEX, index); }
++        else {
++          for (const u of urls) { if (!(await calm())) return; await cachedPiece(game.appid, u, get); await wait(1500); }
++          if (index[game.appid]) { index[game.appid].full = true; write(INDEX, index); }
++        }
++        errors = 0;
++      } catch {
++        // Steam (or the connection) wants a break: a longer one each time, then no more until the home opens again
++        if (++errors > 4) return;
++        await wait(5 * 60_000 * 2 ** (errors - 1));
++      }
++      await wait(20_000);
++      if (!on) return;
++    }
++  })().catch(() => {});
++  return () => { on = false; };
++}
+diff --git a/tests/verify-psp-extras.mjs b/tests/verify-psp-extras.mjs
+new file mode 100644
+index 0000000..ca3079f
+--- /dev/null
++++ b/tests/verify-psp-extras.mjs
+@@ -0,0 +1,88 @@
++// PSP look: options menu, game list, news in the store, profile, turning a photo, and pictures that keep their title.
++import assert from "node:assert/strict";
++import { build } from "esbuild";
++import { chromium } from "playwright";
++import { startPreviewServer } from "../preview/server.mjs";
++const { server, url } = await startPreviewServer(0), browser = await chromium.launch();
++const open = async () => {
++  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } }); p.setDefaultTimeout(8000);
++  p.errors = []; p.on("pageerror", (e) => p.errors.push(e.message));
++  await p.addInitScript(() => { window.__testLevel = 27; window.__testNews = [0, 1, 2].map((i) => ({ id: `n${i}`, appid: 1145360, game: "Hades", title: `Update ${i}`, text: "Line\n".repeat(60), date: 1790000000 - i * 86400 })); });
++  await p.goto(`${url}?theme=psp&h=800&embed=1&consoleArt=1`); await p.locator(".dht-xmb-item").first().waitFor(); await p.waitForTimeout(700);
++  p.key = async (k, ms = 300) => { await p.keyboard.press(k); await p.waitForTimeout(ms); };
++  p.cat = async (n, dir) => { for (let i = 0; i < 10 && (await p.locator('.dht-xmb-cat[data-selected="true"]').getAttribute("data-name")) !== n; i++) await p.key(dir, 230); await p.waitForTimeout(300); };
++  await p.key("ArrowLeft", 250); await p.key("ArrowRight", 400);
++  return p;
++};
++const box = (l) => l.boundingBox();
++try {
++  await Promise.all([(async () => {
++    const p = await open(); await p.cat("Game", "ArrowRight");
++    if (!(await p.locator(".dht-xmb-game-icon").count())) await p.key("Enter", 700);
++    for (let i = 0; i < 3; i++) await p.key("ArrowDown", 250);
++    await p.waitForTimeout(400);
++    // the list: room between the pictures, smaller with their distance
++    const r = await p.locator(".dht-xmb-item .dht-xmb-game-icon").evaluateAll((e) => e.map((x) => { const b = x.getBoundingClientRect(); return [b.top, b.bottom, b.width, !!x.closest('[data-selected="true"]')]; }).sort((a, b) => a[0] - b[0]));
++    const s = r.findIndex((x) => x[3]), below = r.slice(s);
++    assert.ok(below.length >= 4); for (let i = 1; i < 4; i++) { assert.ok(below[i][0] - below[i - 1][1] >= 8, `space ${i}`); assert.ok(below[i][2] < below[i - 1][2] - 3, `smaller ${i}`); }
++    assert.ok(r[s][0] - r[s - 1][1] >= 8);
++    await p.key("y", 500);
++    const m = await box(p.locator(".dht-psp-options"));
++    assert.ok(Math.abs(m.width - 1280 / 3) < 2 && Math.abs(m.x + m.width - 1280) < 1 && m.height === 800, "a third of the screen");
++    assert.equal(await p.locator(".dht-xmb-clock").count(), 0, "no clock beside the menu");
++    const rows = p.locator(".dht-psp-options .dht-menu-item"), first = await box(rows.first()), icon = r[s];
++    assert.ok(first.y + first.height / 2 > icon[0] && first.y < icon[1], "the first line stands beside the game");
++    assert.equal(await p.locator('.dht-psp-options [data-selected="true"]').count(), 1);
++    // no button letters anywhere
++    assert.equal(await p.locator('.dht-psp-options >> text=/^[ABXY]$/').count(), 0);
++    const names = await rows.allInnerTexts(); for (let i = 0; i < names.findIndex((n) => /Settings/.test(n)); i++) await p.key("ArrowDown", 90);
++    await p.key("Enter", 500); assert.ok(await p.locator(".dht-menu-item").count(), "a submenu opens");
++    assert.deepEqual(p.errors, []);
++  })(), (async () => {
++    const p = await open(); await p.cat("PlayStation Network", "ArrowRight");
++    assert.equal(await p.locator('.dht-xmb-item[data-name="What\'s New"]').count(), 0, "the news is in the store only");
++    await p.key("Enter", 2600);
++    assert.equal(await p.locator(".dht-psp-store-news").count(), 3); assert.ok(await p.evaluate(() => document.fonts.check('16px "PSP Store"')), "the store's font is loaded");
++    await p.key("ArrowRight"); for (let i = 0; i < 5 && !(await p.locator('.dht-psp-store-news[data-selected="true"]').count()); i++) await p.key("ArrowDown", 150);
++    await p.key("Enter", 600); assert.match(await p.locator(".dht-psp-store-article").innerText(), /Update \d[\s\S]*Hades[\s\S]*Line/);
++    await p.key("ArrowDown", 500); assert.ok(await p.locator(".dht-psp-store-article").evaluate((e) => [...e.children].some((c) => c.scrollTop > 10)), "it scrolls");
++    await p.key("ArrowUp", 500); await p.key("Escape", 500); assert.equal(await p.locator(".dht-psp-store-article").count(), 0);
++    await p.key("Escape", 300); await p.key("Enter", 500); assert.equal(await p.locator(".dht-psp-store").count(), 0);
++    await p.key("ArrowDown", 400); assert.equal(await p.locator('.dht-xmb-item[data-selected="true"]').getAttribute("data-name"), "Account");
++    await p.key("Enter", 700);
++    assert.match(await p.locator(".dht-psp-profile-level").innerText(), /27/); assert.ok(await p.locator(".dht-psp-profile-row").count() >= 3);
++    await p.key("ArrowDown"); const g = (await p.locator('.dht-psp-profile-row[data-selected="true"]').innerText()).split("\n")[0]; await p.key("Enter", 600);
++    assert.equal(await p.locator(".dht-psp-profile-name").innerText(), g); assert.ok(await p.locator(".dht-psp-profile-trophy").count() >= 3);
++    await p.key("Escape"); assert.ok(await p.locator(".dht-psp-profile-row").count()); await p.key("Escape", 400); assert.equal(await p.locator(".dht-psp-profile").count(), 0);
++    assert.deepEqual(p.errors, []);
++  })(), (async () => {
++    const p = await open(); await p.cat("Photo", "ArrowLeft"); for (let i = 0; i < 3 && !(await p.locator(".dht-psp-photo").count()); i++) await p.key("Enter", 700);
++    await p.key("y", 400); await p.key("ArrowDown"); for (let i = 0; i < 9 && !/Rotate Right/.test(await p.locator(".dht-psp-panel-name").innerText()); i++) await p.key("ArrowRight", 130);
++    const img = p.locator(".dht-psp-photo > img"), at = () => img.evaluate((e) => [e.style.width, e.style.height]), before = await at(), flat = await box(img);
++    for (let i = 1; i <= 4; i++) {
++      await p.key("Enter", 400); assert.deepEqual(await at(), before, "the picture keeps its shape while it turns");
++      const b = await box(img); if (i % 2 === 0) assert.ok(Math.abs(b.width - flat.width) < 1);
++      assert.match(await img.evaluate((e) => e.style.transform), new RegExp(`rotate\\(${i * 90}deg\\)`));
++    }
++    assert.deepEqual(p.errors, []);
++  })(), (async () => {
++    const code = (await build({ stdin: { contents: 'export * from "./src/themes/pspArt"; export { plain } from "./src/themes/pspNews"; import { usePspArt } from "./src/themes/pspArt"; import * as React from "react"; import { createRoot } from "react-dom/client"; export function art(g) { const d = document.createElement("div"); createRoot(d).render(React.createElement(() => { window.__art = usePspArt(g); return null; })); }', resolveDir: process.cwd(), loader: "tsx" }, bundle: true, write: false, format: "iife", globalName: "A", define: { "process.env.NODE_ENV": '"production"' }, alias: { "@decky/api": "./preview/stubs/api.ts", "@decky/ui": "./preview/stubs/ui.tsx" } })).outputFiles[0].text;
++    const p = await browser.newPage(); await p.goto(`${url}?embed=1`); await p.addScriptTag({ content: code });
++    const r = await p.evaluate(async () => {
++      const pic = async (w, h, draw) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); x.fillStyle = "#246"; x.fillRect(0, 0, w, h); x.fillStyle = "#fff"; draw(x); const i = new Image(); i.src = c.toDataURL(); await i.decode(); return A.lookAt(i); };
++      const text = (t, x, y, s) => (c) => { c.font = `900 ${s}px sans-serif`; c.fillText(t, x, y); };
++      const right = await pic(920, 430, text("TITLE", 620, 240, 80)), wide = await pic(920, 430, text("A VERY LONG TITLE", 20, 240, 95)), tall = await pic(600, 900, text("NAME", 150, 820, 110)), empty = await pic(920, 430, () => {});
++      window.__testArt = (ids) => ({ response: { store_items: ids.map((appid) => ({ appid, assets: { asset_url_format: `steam/apps/${appid}/\${FILENAME}?t=12`, main_capsule: "abc/capsule_616x353.jpg", library_hero: "def/library_hero.jpg", header: "ghi/header.jpg" } })) } });
++      A.art({ appid: 4084710, gameid: "4084710", name: "New", art: { hero: ["https://old/library_hero.jpg"], logo: [], landscape: ["https://old/header.jpg"], portrait: [] } });
++      await new Promise((f) => setTimeout(f, 500));
++      return { right: A.cropFor(right, 1.8, true), square: A.cropFor(right, 1, true), wide: A.cropFor(wide, 1.8, true), cover: A.cropFor(wide, 1.8, false), tall: A.cropFor(tall, 1.8, true), empty: A.cropFor(empty, 1.8, true), art: window.__art,
++        text: A.plain("[h1]Hi[/h1][p]a &amp; b[/p][list][*]one[/list][img]{STEAM_CLAN_IMAGE}/1/x.png[/img]") };
++    });
++    assert.equal(r.right.scale, 1); assert.ok(parseFloat(r.right.position) > 60, "moves towards a title on the right"); assert.equal(r.square.scale, 1); assert.ok(parseFloat(r.square.position) > 85);
++    assert.ok(r.wide.scale < 0.95 && r.wide.scale > 0.8, "a title as wide as the picture is shown whole"); assert.equal(r.cover.scale, 1);
++    assert.ok(parseFloat(r.tall.position.split(" ")[1]) > 80, "a cover's title at the bottom"); assert.equal(r.empty.position, "50% 50%");
++    assert.equal(r.art.game.art.hero[0], "https://shared.steamstatic.com/store_item_assets/steam/apps/4084710/def/library_hero.jpg?t=12", "newer games' backgrounds are found"); assert.match(r.art.icon[0], /abc\/capsule_616x353/);
++    assert.equal(r.text, "Hi\n\na & b\n\n• one");
++  })()]);
++  console.log("PASS PSP extras");
++} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-screens.mjs b/tests/verify-psp-screens.mjs
 new file mode 100644
 index 0000000..1bf2f38
@@ -2225,7 +2967,7 @@ index 0000000..1bf2f38
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-stock-look.mjs b/tests/verify-psp-stock-look.mjs
 new file mode 100644
-index 0000000..9eb61f3
+index 0000000..eb54df1
 --- /dev/null
 +++ b/tests/verify-psp-stock-look.mjs
 @@ -0,0 +1,122 @@
@@ -2301,7 +3043,7 @@ index 0000000..9eb61f3
 +  assert.equal(await p.locator('.dht-xmb-leaving').count(), 0, 'the old column is gone after the switch');
 +  await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(400);
 +  await p.keyboard.press('y'); await p.waitForTimeout(500);
-+  const box = await p.locator('.dht-menu').boundingBox(), screen = await p.locator('.dht-root').boundingBox();
++  const box = await p.locator('.dht-psp-options').boundingBox(), screen = await p.locator('.dht-root').boundingBox();
 +  near(box.x + box.width, screen.x + screen.width, 'panel at the right edge'); near(box.width, screen.width / 3, 'panel is a third wide', 8); near(box.height, screen.height, 'panel is full height');
 +  assert.equal(await p.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.scrollLeft).length), 0, 'the menu leaves the screen in place');
 +  await p.keyboard.press('Escape'); await p.waitForTimeout(400);
@@ -2403,6 +3145,53 @@ index 0000000..4e1df97
 +  assert.deepEqual(errors, []);
 +  console.log('PASS PSP store: loading, banners, game page, screenshots, categories, search, exit dialog');
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
+diff --git a/tests/verify-trailer-cache.mjs b/tests/verify-trailer-cache.mjs
+new file mode 100644
+index 0000000..e2419a2
+--- /dev/null
++++ b/tests/verify-trailer-cache.mjs
+@@ -0,0 +1,41 @@
++// The trailer cache in a real browser: pieces are fetched once, the background job is slow, waits for the home, and stops when told no.
++import assert from "node:assert/strict";
++import { build } from "esbuild";
++import { createServer } from "node:http";
++import { chromium } from "playwright";
++const js = (await build({ entryPoints: ["src/trailerCache.ts"], bundle: true, write: false, format: "iife", globalName: "T" })).outputFiles[0].text;
++const server = createServer((q, r) => { r.setHeader("content-type", "text/html"); r.end("<p>"); }).listen(0);
++await new Promise((r) => server.once("listening", r));
++const b = await chromium.launch();
++try {
++  const p = await b.newPage(); await p.goto(`http://localhost:${server.address().port}/`); await p.addScriptTag({ content: js });
++  const r = await p.evaluate(async () => {
++    const out = {}, sleep = (ms) => new Promise((f) => setTimeout(f, ms)); let calls = [];
++    const get = async (u) => { calls.push([u, performance.now()]); return new Uint8Array(1000).fill(7).buffer; };
++    window.__testTrailerPace = 0.004; // 20 s → 80 ms
++    const a = await T.cachedPiece(5, "https://x/a.m4s?t=1", get), b = await T.cachedPiece(5, "https://x/a.m4s?t=2", get);
++    out.once = calls.length; out.same = a.byteLength === 1000 && new Uint8Array(b)[9] === 7; out.size = T.trailerCacheSize();
++    calls = []; let free = false; const asked = [];
++    const games = [{ appid: 1, lastPlayed: 1, installed: false }, { appid: 2, lastPlayed: 5, installed: true }, { appid: 3, lastPlayed: 9, installed: false }, { appid: 9, shortcut: true, lastPlayed: 99, installed: true }];
++    const pieces = async (id) => { asked.push([id, performance.now()]); return id === 3 ? null : [`https://x/${id}/0`, `https://x/${id}/1`]; };
++    let stop = T.startTrailerJob(games, () => free, pieces, get);
++    await sleep(400); out.waits = asked.length; free = true;
++    await sleep(1200); stop(); out.order = asked.map((x) => x[0]); out.gap = Math.min(...asked.slice(1).map((x, i) => x[1] - asked[i][1])); out.fetched = calls.length;
++    calls = []; asked.length = 0; stop = T.startTrailerJob(games, () => true, pieces, get); await sleep(600); stop(); out.again = asked.length;
++    // refused by Steam: longer and longer breaks, then it gives up
++    window.__testTrailerPace = 0.00002; let bad = 0;
++    stop = T.startTrailerJob(Array.from({ length: 30 }, (_, i) => ({ appid: 100 + i, lastPlayed: 1, installed: true })), () => true, async () => { bad++; throw new Error("429"); }, get);
++    await sleep(900); stop(); out.bad = bad;
++    T.rememberTrailer(5, { mpd: "m" }); T.rememberTrailer(6, null); out.info = [T.trailerInfo(5)?.mpd, T.trailerInfo(6), T.trailerInfo(7) === undefined];
++    T.setTrailerCache(false); out.off = [T.trailerCacheOn(), T.trailerCacheSize()]; calls = []; await T.cachedPiece(5, "https://x/a.m4s", get); await T.cachedPiece(5, "https://x/a.m4s", get); out.offCalls = calls.length;
++    return out;
++  });
++  assert.deepEqual([r.once, r.same, r.size], [1, true, 1000], "a piece is fetched once");
++  assert.equal(r.waits, 0, "nothing is fetched while the home is busy");
++  assert.deepEqual(r.order, [2, 3, 1], "installed games first, then the last played; no shortcuts");
++  assert.ok(r.gap >= 75, `20 seconds between games (${r.gap})`);
++  assert.equal(r.fetched, 4); assert.equal(r.again, 0, "finished games are not asked for again");
++  assert.equal(r.bad, 5, "gives up after repeated refusals");
++  assert.deepEqual(r.info, ["m", null, true]); assert.deepEqual(r.off, [false, 0]); assert.equal(r.offCalls, 2);
++  console.log("PASS trailer cache");
++} finally { await b.close(); server.close(); }
 diff --git a/tests/verify-ui-refinements.mjs b/tests/verify-ui-refinements.mjs
 index a089d8d..64fd9d2 100644
 --- a/tests/verify-ui-refinements.mjs

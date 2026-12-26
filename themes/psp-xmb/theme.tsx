@@ -12,6 +12,7 @@ import { refreshPresets } from "themehub-src/presets";
 import { refreshPacks } from "themehub-src/steam";
 import { XmbHome } from "themehub-src/themes/Xmb";
 import { host, localModal, syncSettings } from "host-bridge";
+import { startShell } from "./shell.js";
 
 setDestinationOpener((d: any) => { host.openDestination(d); });
 let started = false;
@@ -30,9 +31,17 @@ function Home({ home }: { home: any }) {
   const menu = useMenu();
   const items = () => settingsMenuItems();
   const openSettings = () => menu.open(items(), "Settings", { page: true, refresh: items });
-  const api = { ...home, settings, openSettings };
+  const shell = useRef<any>(null);
+  const launch = (g: any) => { shell.current?.launching(g); return home.launch(g); };
+  const api = { ...home, settings, openSettings, launch };
 
   useEffect(start, []);
+  useEffect(() => { // the start screen and the PS button's question live on after the home is gone
+    const at = box.current!, view = at.ownerDocument.defaultView!;
+    shell.current = startShell({ settings: () => host.getSettings() });
+    shell.current.mount(at.ownerDocument, view.getComputedStyle(at).fontFamily);
+    return () => shell.current?.unmount();
+  }, []);
   useEffect(() => { setThemeSettingsOpener(openSettings); return () => setThemeSettingsOpener(null); });
   useEffect(() => (menu.isOpen ? localModal((p: any) => menu.handle(p)) : undefined), [menu.isOpen]);
 
