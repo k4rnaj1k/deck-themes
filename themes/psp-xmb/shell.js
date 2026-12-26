@@ -11,7 +11,7 @@ const glyph = (k, s) => `<svg viewBox="3 3 18 18" width="${s}" height="${s}" sty
 
 export const psButton = () => (attempt(() => localStorage.getItem(KEY), "") === "steam" ? "steam" : "quit");
 
-export function startShell({ settings, face = "" }) {
+export function startShell({ settings, face = "", toasts }) {
   const left = attempt(() => g[NAME]?.handOver()); // a cover that is still up stays for the new home
   attempt(() => g[NAME]?.stop());
   const mine = attempt(() => { const s = settings(); return `${s.theme}/${s.activeTheme}`; }, "");
@@ -19,6 +19,7 @@ export function startShell({ settings, face = "" }) {
   let doc = null, mounted = false, stopped = false, font = "";
   const regs = [], client = () => g.SteamClient;
   const listen = (owner, name, cb) => { const r = attempt(() => owner?.[name]?.((...a) => attempt(() => cb(...a)))); if (r) regs.push(r); };
+  const plainToasts = attempt(() => toasts?.(chosen)); // new trophies, also while a game runs
   const running = () => attempt(() => (g.DFL?.Router ?? g.Router)?.MainRunningApp);
 
   // ───────────── start screen ─────────────
@@ -276,7 +277,7 @@ export function startShell({ settings, face = "" }) {
     if (ask?.quitting && menuOpen()) attempt(() => (bound.original.CloseSideMenus ? native("CloseSideMenus") : g.DFL?.Navigation?.CloseSideMenus?.()));
     clearTimeout(seek); mounted = false; stopped = true; endAsk(); lift(); disarm(true); start && endStart();
     if (going) keepHidden(going.menu, going.opacity, 1200);
-    clearInterval(beat); unbind(); regs.forEach((r) => attempt(() => r.unregister?.()));
+    attempt(() => plainToasts?.()); clearInterval(beat); unbind(); regs.forEach((r) => attempt(() => r.unregister?.()));
     if (g[NAME] === shell) delete g[NAME];
   }
   const shell = {

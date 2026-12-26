@@ -14,6 +14,7 @@ import { setUiDocument } from "themehub-src/cssvars";
 import { XmbHome } from "themehub-src/themes/Xmb";
 import { host, localModal, syncSettings } from "host-bridge";
 import { PSP_FAMILY, PSP_FONT_FACE } from "themehub-src/themes/psp/font";
+import { pspToasts } from "themehub-src/themes/psp/trophyToast";
 import { startShell } from "./shell.js";
 
 setDestinationOpener((d: any) => { host.openDestination(d); });
@@ -41,7 +42,7 @@ function Home({ home }: { home: any }) {
   useEffect(() => { // the start screen and the PS button's question live on after the home is gone
     const at = box.current!;
     setUiDocument(at.ownerDocument); // --dht- variables, sounds and timers belong to the window the home is drawn in
-    shell.current = startShell({ settings: () => host.getSettings(), face: PSP_FONT_FACE });
+    shell.current = startShell({ settings: () => host.getSettings(), face: PSP_FONT_FACE, toasts: pspToasts });
     shell.current.mount(at.ownerDocument, PSP_FAMILY);
     return () => shell.current?.unmount();
   }, []);

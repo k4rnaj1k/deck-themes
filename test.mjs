@@ -25,7 +25,7 @@ const stubs = await build({ stdin: { contents: `export * as ui from "./preview/s
     b.onLoad({ filter: /.*/, namespace: "r" }, (a) => ({ contents: a.path === "react" ? "module.exports=host.React" : a.path === "react/jsx-runtime" ? "const j=(t,p,k)=>host.React.createElement(t,k===undefined?p:{...p,key:k});module.exports={Fragment:host.React.Fragment,jsx:j,jsxs:j}" : "module.exports={createRoot(){}}" }));
   } }] });
 // the released file, untouched, after the stand-ins
-const code = `if(!window.__noDecky){${stubs.outputFiles[0].text};window.DFL=S.ui;window.__calls=[];window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit={connect:(v,n)=>{window.__connected=[v,n];return {_version:v,...S.api}}};}else{window.DFL={GamepadButton:{},Focusable:"div",Navigation:{},findModuleExport(){},findModule(){}};}\n` + files["native.js"].toString();
+const code = `if(!window.__noDecky){${stubs.outputFiles[0].text};window.DFL=S.ui;window.__calls=[];window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit={connect:(v,n)=>{window.__connected=[v,n];return {_version:v,...S.api,toaster:window.__toaster??={toast(d){(window.__toasts??=[]).push(d);return{dismiss(){}}}}}}};}else{window.DFL={GamepadButton:{},Focusable:"div",Navigation:{},findModuleExport(){},findModule(){}};}\n` + files["native.js"].toString();
 const sha = createHash("sha256").update(code).digest("hex");
 const { startPreviewServer } = await import(pathToFileURL(join(hub, "preview/server.mjs")).href);
 const { server, url } = await startPreviewServer(0), browser = await chromium.launch();
@@ -199,9 +199,13 @@ try {
       await page.evaluate(() => window.__updateTheme({ theme: "switch" })); await page.waitForTimeout(100); await page.evaluate((a) => window.__updateTheme({ theme: "native", activeTheme: a }), native); await page.locator("[data-psp-xmb] .dht-xmb-item").first().waitFor(); await page.waitForTimeout(500);
     }
     await page.waitForTimeout(4000); const engines = await page.evaluate(() => window.__audio.map((a) => a.state)); assert.ok(engines.filter((x) => x === "closed").length >= 2 && engines.filter((x) => x !== "closed").length <= 2, `old sound engines are closed: ${engines}`);
+    // a new trophy is shown in this look, whoever loaded the theme last; any other notice is left alone
+    const toast = () => page.evaluate(() => { window.__toasts = []; const body = { type: "old", props: { unlock: { id: "a", name: "First" }, game: "Hades" } }; window.__toaster.toast({ className: "dht-achievement-toast", body, duration: 5 }); window.__toaster.toast({ title: "x", body }); return window.__toasts.map((d) => [d.body.type !== "old", d.body.props.unlock.name, d.duration]); });
+    assert.deepEqual(await toast(), [[true, "First", 5], [false, "First", null]].map((x, i) => (i ? [x[0], x[1], undefined] : x)));
     // leaving the theme takes everything away again
     await page.evaluate(() => window.__updateTheme({ theme: "ps3" })); await page.waitForTimeout(2300);
     assert.deepEqual(await page.evaluate(() => [!!window.__pspXmbShell, Object.keys(window.__menu).join(), Object.values(window.__steam.on).reduce((n, s) => n + s.size, 0)]), [false, "m", 0]);
+    assert.equal((await toast())[0][0], false, "another theme has ThemeHub's own notice");
     assert.deepEqual(errors, []);
     console.log("PASS start screen and PS button");
   })()]);
