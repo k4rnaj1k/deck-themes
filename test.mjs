@@ -65,12 +65,12 @@ try {
     await key(page, "y", 500); await shot(page, "native-options");
     await key(page, "Escape", 400); await key(page, "Escape", 500);
     assert.equal(await page.locator(".dht-xmb-parents").count(), 0, "back closes it");
-    // the library is a list of the menu, not a page of ThemeHub
-    await key(page, "ArrowUp", 300); await key(page, "Enter", 600); assert.match(await page.locator('.dht-xmb-item[data-selected="true"]').innerText(), /All Games/); assert.equal(await page.locator(".dht-destination").count(), 0);
-    await key(page, "ArrowLeft", 500); await key(page, "ArrowDown", 300);
+    // the library is the theme's own page, not ThemeHub's
+    await key(page, "ArrowUp", 300); await key(page, "Enter", 600); assert.equal(await page.locator(".dht-psp-library").getAttribute("data-zone"), "filter"); assert.equal(await page.locator(".dht-destination").count(), 0); await key(page, "Enter", 400); await shot(page, "native-library"); assert.ok(await page.locator(".dht-psp-library-name").count(), "the covers");
+    await key(page, "Escape", 300); await key(page, "Escape", 500); assert.equal(await page.locator(".dht-psp-library").count(), 0); await key(page, "ArrowDown", 300);
     // SELECT on the Memory Stick chooses the folders in it
     await page.locator(".dht-xmb-item").first().evaluate((e) => e.dispatchEvent(new CustomEvent("vgp_onbuttondown", { detail: { button: 13 }, bubbles: true, cancelable: true }))); await page.waitForTimeout(400);
-    assert.equal(await page.locator(".dht-psp-choice [aria-checked]").count(), 1, "SELECT: the switch and the submenu"); await key(page, "ArrowDown", 150); await key(page, "Enter");
+    assert.equal(await page.locator(".dht-psp-choice [aria-checked]").count(), 2, "SELECT: the switches and the submenu"); await key(page, "ArrowDown", 150); await key(page, "Enter");
     const n = await page.locator(".dht-psp-choice [aria-checked]").count(); assert.ok(n > 1, "the submenu lists the folders"); await key(page, "ArrowDown", 150); await key(page, "Enter"); await shot(page, "native-folders"); await key(page, "Escape", 400); await key(page, "Escape", 400);
     const inside = async () => { await key(page, "Enter", 600); const c = await page.locator(".dht-xmb-item .dht-xmb-photofolder").count(); await key(page, "ArrowLeft", 500); return c; };
     assert.equal(await inside(), n - 2); await page.evaluate(() => localStorage.removeItem("dht-psp-hidden-folders"));

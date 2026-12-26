@@ -627,7 +627,7 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..133c591 100644
+index c51796f..a4accca 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
 @@ -1,3 +1,4 @@
@@ -635,7 +635,7 @@ index c51796f..133c591 100644
  import { t as localText } from "../i18n";
  import {useGameBackgroundPicker,useGameBackground,GameBackgroundLayer} from "../gameBackgrounds";
  import {pspFallbackIcon} from "./pspFallbackIcons";
-@@ -12,25 +13,57 @@ import { frameLoop, useThemeActive } from "../performance";
+@@ -12,25 +13,58 @@ import { frameLoop, useThemeActive } from "../performance";
  import { openDestination } from "../destinations";
  // XrossMediaBar for the PS3 and PSP themes: a horizontal category bar
  // crossing a vertical item list, over a month-coloured gradient and wave.
@@ -669,7 +669,7 @@ index c51796f..133c591 100644
 +import { friendItems, friendPicture, friendRows, openChat, useFriendNews } from "./psp/friends";
 +import type { Friend } from "../activity";
 +import { isComplete, readyLabel, readyOf } from "./psp/ready";
-+import { PspChoice, PspChoicePanel, PspOptionsMenu } from "./psp/menus";
++import { PspChoice, PspChoicePanel, PspOptionsMenu, sortPanels } from "./psp/menus";
 +import { PspMusicScreen } from "./psp/music";
 +import { PspPhotoViewer } from "./psp/photo";
 +import { PspVideoPlayer, trailerEntry } from "./psp/video";
@@ -681,16 +681,17 @@ index c51796f..133c591 100644
 +import { triggersSwitch } from "./psp/triggers";
 +import { PspStore } from "./psp/store";
 +import { PSP_FONT_CSS } from "./psp/font";
-+import { FOUND, Level, openAgain, placeNow, rowIn, savePlace } from "./psp/place";
++import { Level, openAgain, placeNow, rowIn, savePlace } from "./psp/place";
 +import { useInstalledNow, useLife, useSteadyLibrary } from "./psp/life";
-+import { DIRECTIONS, findDates, gameOrder, inOrder, noteDeleted, noteInstalled, Order, ORDERS, orderTurned, saveOrder } from "./psp/order";
++import { findDates, gameOrder, groupOf, inOrder, libraryOrder, noteDeleted, noteInstalled, orderTurned, saveLibraryOrder, saveOrder, stepGroup } from "./psp/order";
 +import { gameChoice } from "../gameFilters";
 +import { canDelete, PspDeletePage } from "./psp/delete";
 +import { PspInstallPage } from "./psp/install";
++import { JumpLetter, keepLibraryOpen, libraryOpen, PspLibrary, startLibrary } from "./psp/library";
 +import { canInstall } from "./psp/installWizard";
 +import { gridKeySet, setGrid, setGridKey, tryKey, validKey } from "./psp/grid";
 +import { detectedPluginIntegrations, pluginIntegrationEnabled } from "../pluginIntegrationSettings";
-+import { hiddenFolders, saveHiddenFolders } from "./psp/folders";
++import { hiddenFolders, saveHiddenFolders, saveShowsTwice, showsTwice } from "./psp/folders";
 +import { isHere, remoteOf, saveShowsRemote, showsRemote, streamGame, withRemote } from "./psp/remote";
 +import { PspProfile, loadTrophies } from "./psp/profile";
 +import { aheadHeroes, lookAnew, usePspArt, usePspHero, wantAll } from "./psp/art";
@@ -700,7 +701,7 @@ index c51796f..133c591 100644
  import { fmtClock, MusicAlbum, musicPlaybackItems, musicPlayer, useMusic, usePlayer } from "../musicPlayer";
  import { HudArt, Ps3Notifications, XmbBar, XmbBusy, XmbInfoBar, XmbMusicScreen } from "./XmbHud";
  import {Ps3Pointers} from './Ps3Pointers';
-@@ -80,14 +113,19 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
+@@ -80,14 +114,19 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
  
  type Variant = "ps3" | "psp";
  
@@ -724,7 +725,7 @@ index c51796f..133c591 100644
    if(variant==="psp" && name==="music") return <svg viewBox="0 0 64 64" style={style} aria-hidden="true"><defs><linearGradient id="pspNote" x2="0" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#bfc0c1"/></linearGradient></defs><path d="M28 5 L52 10 V45 C52 57 32 62 32 51 C32 45 40 41 47 42 V17 L33 13 V48 C33 60 12 65 12 54 C12 47 21 43 28 45 Z" fill="url(#pspNote)" stroke="#efefef" strokeWidth="1"/></svg>;
    if(variant==="psp" && (name==="globe"||name==="network")) return <svg data-icon-source="authored-fallback" viewBox="0 0 64 64" style={style} aria-hidden="true"><g fill="none" stroke="#eee" strokeWidth="3"><circle cx="32" cy="32" r="25"/><ellipse cx="32" cy="32" rx="11" ry="25"/><path d="M7 32h50M12 18h40M12 46h40"/></g></svg>;
    const recreated=PS3_ICONS[name];
-@@ -149,7 +187,7 @@ function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fa
+@@ -149,7 +188,7 @@ function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fa
    return failed===src?<>{fallback}</>:<img src={src} alt="" data-icon-source={source} data-dht-from-skin={source === "skin" ? "" : undefined} style={style} onError={()=>setFailed(src)}/>;
  }
  
@@ -733,7 +734,7 @@ index c51796f..133c591 100644
    key: string;
    label: string;
    sub?: string;
-@@ -158,14 +196,25 @@ interface XItem {
+@@ -158,14 +197,25 @@ interface XItem {
    visual?: XmbVisual; // theme-supplied state picture (loading…), only when the theme has one
    game?: Game;
    image?: string; // picture icon (screenshots)
@@ -760,7 +761,7 @@ index c51796f..133c591 100644
    key: string;
    label: string;
    icon: IconName;
-@@ -174,7 +223,7 @@ interface XCat {
+@@ -174,7 +224,7 @@ interface XCat {
    start?: number;
  }
  
@@ -769,7 +770,7 @@ index c51796f..133c591 100644
  const LAYOUT = {
    ps3: {
      catY: 0.27,
-@@ -232,33 +281,57 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
+@@ -232,33 +282,57 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
  
  /** The PSP's own proportions, measured on console screenshots (480 × 272) and fitted to the
   *  screen. TV mode's safe margins shrink the stage, so they are respected automatically; its
@@ -842,7 +843,7 @@ index c51796f..133c591 100644
  // ───────────── background ─────────────
  function nightFactor(d: Date) {
    // Darker late at night, brightest mid-day (the PS3 dims through the day).
-@@ -267,7 +340,7 @@ function nightFactor(d: Date) {
+@@ -267,7 +341,7 @@ function nightFactor(d: Date) {
    return 0.18 + 0.82 * day;
  }
  
@@ -851,7 +852,7 @@ index c51796f..133c591 100644
    const surface = styleOf(useSettings(), "ps3");
    const themeBackground = surface<boolean>("themeBackground");
    const themeEffects = surface<boolean>("themeEffects");
-@@ -292,9 +365,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -292,9 +366,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
    const bg =
      variant === "ps3"
        ? `radial-gradient(ellipse at 30% 35%, ${rgb(lighten(mid, 0.12))} 0%, transparent 60%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(mid)} 55%, ${rgb(bot)} 100%)`
@@ -865,7 +866,7 @@ index c51796f..133c591 100644
    ) : null;
    return (
      <div style={{ position: "absolute", inset: 0 }}>
-@@ -317,9 +392,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -317,9 +393,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
            {/* your own wallpaper is dimmed for legibility; a theme's background is shown as the console shows it */}
            {userWall && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)" }} />}
          </>
@@ -876,7 +877,7 @@ index c51796f..133c591 100644
      </div>
    );
  }
-@@ -460,38 +533,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
+@@ -460,38 +534,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
    ctx.globalCompositeOperation = "source-over";
  }
  
@@ -915,7 +916,7 @@ index c51796f..133c591 100644
  /** A .ctf's own font (its .pgf, converted to TrueType by the backend) for the XMB's text. */
  const loadedFonts = new Map<string, Promise<string | null>>();
  function useThemeFont(font: { name: string; ttf: string } | null) {
-@@ -634,7 +675,22 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
+@@ -634,7 +676,22 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
    );
  }
  
@@ -939,7 +940,7 @@ index c51796f..133c591 100644
    const bat = useBattery();
    const { W, H } = useStage();
    const date = fmtDate(now);
-@@ -644,7 +700,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -644,7 +701,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
    const clockText = `${date} ${fmtTime(now, h24)}`;
    const spanRef = useRef<HTMLSpanElement>(null);
    const [{ fit, ls }, setFitting] = useState({ fit: 1, ls: 0 });
@@ -948,7 +949,7 @@ index c51796f..133c591 100644
    useEffect(() => {
      const measure = () => {
        const el = spanRef.current;
-@@ -655,7 +711,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -655,7 +712,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        if (!w) return;
        const n = clockText.length, natural = (w - ls * n) / fit; // the width at fit 1 without spacing
        const want = CLOCK_CHAR * n * clockU * clockK;
@@ -957,7 +958,7 @@ index c51796f..133c591 100644
        if (Math.abs(next.fit - fit) > 0.015 || Math.abs(next.ls - ls) > 0.25) setFitting(next);
      };
      measure();
-@@ -664,7 +720,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -664,7 +721,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      if (ro && spanRef.current) ro.observe(spanRef.current);
      const timers = [150, 500, 1200, 3000].map((ms) => setTimeout(measure, ms)); // …and a few more looks in case the observer misses it
      return () => { ro?.disconnect(); timers.forEach(clearTimeout); };
@@ -966,7 +967,7 @@ index c51796f..133c591 100644
    if (variant === "psp") {
      // a theme can move the clock (e.g. to the bottom of the screen)
      const u = clockU;
-@@ -672,7 +728,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -672,7 +729,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      // from the centre, y up), moved by a theme's module patch (console_themes reads them as "right" and "mid"; checked on 276 real
      // shots). The layout's own x/y are not used by the console.
      const place = clock as (ThemeText & { right?: number; mid?: number }) | undefined;
@@ -975,7 +976,7 @@ index c51796f..133c591 100644
      const cy = (136 - (place?.mid ?? CLOCK_HOME.y)) * u;
      const banner = battery?.banner;
      const level = bat ? (bat.charging ? 1 : bat.level) : 1;
-@@ -681,14 +737,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -681,14 +738,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        {battery && !banner && <BatterySprite src={battery.battery} frames={battery.frames} level={bat ? (bat.charging ? 1 : bat.level) : 1} h={u} band />}
        {banner && bat && <BatteryBannerView banner={banner} u={u} W={W} level={level} charging={!!bat.charging} animate={animate} />}
        {/* the text: its right end at the place (stock 443 of 480), its line's middle at the height (stock 13 from the top) */}
@@ -993,7 +994,7 @@ index c51796f..133c591 100644
          </div>
        )}
        </>
-@@ -720,14 +776,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -720,14 +777,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
  
  // ───────────── main ─────────────
  export function XmbHome({ variant }: { variant: Variant }) {
@@ -1015,7 +1016,7 @@ index c51796f..133c591 100644
    const now = useClock(15000);
    const menu = useMenu();
    const p3tSkin = useP3t();
-@@ -764,15 +822,104 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -764,15 +823,99 @@ export function XmbHome({ variant }: { variant: Variant }) {
    const colorIdx = variant === "ps3" ? s.xmb.ps3Color : s.xmb.pspColor;
    // a PS3 theme can set the XMB colour (1–12 = a month's colour; 0 = by month); your own choice wins
    const themeColor = variant === "ps3" && fx.labels ? rawSkin?.look?.color ?? 0 : 0;
@@ -1045,9 +1046,7 @@ index c51796f..133c591 100644
 +  useEffect(() => (accurate && order === "installed" ? findDates(api.lib.byId.values(), () => setDated((n) => n + 1)) : undefined), [accurate, order, api.lib]);
 +  const ordered = (games: Game[]) => (accurate ? inOrder(games, order, arrived, turned) : games);
 +  const sorted = useRef({ order, turned }); sorted.current = { order, turned }; // (the open settings list is not made anew when they change)
-+  // each order opens its two directions
-+  const directionChoice = (o: Order, title?: string, back?: () => void): PspChoice => ({ title, back, options: DIRECTIONS[o].map((label) => ({ label })), value: o === sorted.current.order && sorted.current.turned ? 1 : 0, pick: (i) => { saveOrder(o, i === 1); setOrder(o); setTurned(i === 1); } });
-+  const orderChoice = (title?: string, start?: number, back?: () => void): PspChoice => ({ title, start, back, options: ORDERS.map(([id, label], i) => ({ label, open: () => setChoice(directionChoice(id, label, () => setChoice(orderChoice(title, i, back)))) })), value: ORDERS.findIndex(([id]) => id === sorted.current.order), pick: () => {} });
++  const { direction: directionChoice, orders: orderChoice } = sortPanels(() => sorted.current, (o, t) => { saveOrder(o, t); setOrder(o); setTurned(t); }, (c) => setChoice(c));
 +  const [writing, setWriting] = useState(false), [gridRev, setGridRev] = useState(0); // the SteamGridDB key
 +  const [remote, setRemote] = useState(showsRemote); // games to stream from another computer
 +  const msGames = useMemo(() => (accurate ? withRemote(api.lib.games, api.lib.all, remote, s) : api.lib.games), [accurate, api.lib, remote, s]);
@@ -1067,18 +1066,15 @@ index c51796f..133c591 100644
 +  const [viewer, setViewer] = useState<{ list: Shot[]; index: number } | null>(null);
 +  // like the console, the games are inside the Memory Stick, and so are the folders (Steam's collections), before them
 +  const colItems = (): XItem[] => !s.xmb.collectionFolders ? [] : api.lib.collections.filter((c) => !nestGames || !hidden.includes(c.id)).map((c) => ({ key: `col-${c.id}`, label: c.name, icon: "folder", p3t: "icon_savedata", ...(nestGames ? { slot: true, inFolder: c.games[0]?.art.landscape[0] ?? "", sub: `${c.games.length} game${c.games.length === 1 ? "" : "s"}` } : { sub: `${c.games.length} items` }), children: folderItems(c.games) }));
-+  const msItems = () => [...colItems(), ...ordered(msGames).map(gameItem)];
-+  // Every game of the library, a folder for each way to look at it and for each collection. (Only the rows on the screen are drawn.)
-+  const [finding, setFinding] = useState(false);
-+  const libraryItems = (): XItem[] => {
-+    const all = api.lib.all, of = (key: string, label: string, games: Game[]): XItem => ({ key: `lib-${key}`, label, icon: "folder", p3t: "icon_savedata", inFolder: games[0]?.art.landscape[0] ?? "", sub: `${games.length} game${games.length === 1 ? "" : "s"}`, children: () => inFolderOrder(`lib-${key}`, games).map(gameItem) });
-+    const some = (key: string, label: string, games: Game[]) => (games.length ? [of(key, label, games)] : []);
-+    return [of("all", "All Games", all), ...some("in", "Installed", all.filter(isHere)), ...some("remote", "Streamable", all.filter((g) => remoteOf(g))), ...some("un", "Not Installed", all.filter((g) => !g.installed)), ...some("own", "Non-Steam Games", all.filter((g) => g.shortcut)),
-+      { key: "lib-find", label: "Search", icon: "search", p3t: "icon_inet_search", sub: "Finds a game by its name", action: () => setFinding(true) },
-+      ...api.lib.collections.map((c) => of(`col-${c.id}`, c.name, c.games))];
-+  };
-+  // no installation date to go by: those are listed by name, and so is what a search has found
-+  const inFolderOrder = (key: string | undefined, games: Game[]) => (key === FOUND || (key === "lib-un" && order === "installed") ? inOrder(games, "name", null) : ordered(games));
++  const [twice, setTwice] = useState(showsTwice); // games of a folder also in the list below the folders
++  const openFolders = !s.xmb.collectionFolders ? [] : api.lib.collections.filter((c) => !hidden.includes(c.id));
++  const msItems = () => { const inside = twice ? null : new Set(openFolders.flatMap((c) => inCol(c.games).map((g) => g.appid))); return [...colItems(), ...ordered(inside ? msGames.filter((g) => !inside.has(g.appid)) : msGames).map(gameItem)]; };
++  // every game, on a page of its own; it is open again when one comes back from a game or from Steam's own pages
++  const [library, setLibraryNow] = useState(() => stockLook && libraryOpen()), libraryInput = useRef<((b: string) => void) | null>(null);
++  const setLibrary = (on: boolean) => { if (on) startLibrary(); keepLibraryOpen(on); setLibraryNow(on); };
++  const [wall, setWall] = useState(libraryOrder), wallNow = useRef(wall); wallNow.current = wall;
++  const sortLibrary = () => { playSound("select"); setChoice(sortPanels(() => wallNow.current, (order, turned) => { saveLibraryOrder(order, turned); setWall({ order, turned }); }, (c) => setChoice(c)).orders("Sort Games")); };
++  useEffect(() => (library && wall.order === "installed" ? findDates(api.lib.byId.values(), () => setDated((n) => n + 1)) : undefined), [library, wall.order, api.lib]);
 +
 +  // Steam's downloads: the running one, the queue, then games with an update that is not queued; ✕ opens the console's download page
 +  const [incoming, setIncoming] = useState<Game | null>(null); // the game being installed
@@ -1123,7 +1119,7 @@ index c51796f..133c591 100644
    const cats: XCat[] = useMemo(() => {
      const themeItems = (): XItem[] => presetGroups().map(group=>({key:group.name,label:group.name,icon:"folder",children:()=>group.presets.map(p=>({key:p.id,label:p.label,icon:"palette",sub:p.id===currentPresetId()?"Current preset":undefined,action:()=>applyPreset(p)}))}));
      const colorItems = (): XItem[] => [
-@@ -781,12 +928,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -781,12 +924,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
      ];
      const setColor = (i: number) => updateSettings((p) => ({ xmb: { ...p.xmb, [variant === "ps3" ? "ps3Color" : "pspColor"]: i } }));
      const games: XItem[] = [];
@@ -1131,7 +1127,7 @@ index c51796f..133c591 100644
 -    if (s.xmb.collectionFolders) {
 -      for (const c of api.lib.collections) games.push({ key: `col-${c.id}`, label: c.name, icon: "folder", p3t: "icon_savedata", sub: `${c.games.length} items`, children: folderItems(c.games) });
 -    }
-+    games.push({ key: "lib", p3t: "icon_gamedata", label: "Library", icon: "library", sub: "All games and collections", ...(stockLook ? { children: libraryItems } : { action: () => openSteam("library") }) });
++    games.push({ key: "lib", p3t: "icon_gamedata", label: "Library", icon: "library", sub: stockLook ? `${api.lib.all.length} games` : "All games and collections", action: () => (stockLook ? setLibrary(true) : openSteam("library")) });
 +    if (!nestGames) games.push(...colItems());
      const firstGame = games.length;
 -    api.lib.games.forEach((g) => games.push(gameItem(g)));
@@ -1141,7 +1137,7 @@ index c51796f..133c591 100644
      const settingsCat: XCat = {
        key: "settings",
        label: "Settings",
-@@ -803,30 +950,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -803,30 +946,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
          { key: "steam", p3t: "icon_system_setting", label: "System Settings", icon: "steam", sub: "Steam settings", action: () => openSteam("settings") },
        ],
      };
@@ -1175,7 +1171,7 @@ index c51796f..133c591 100644
      const network: XCat = {
        key: "network",
        label: "Network",
-@@ -856,6 +982,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -856,6 +978,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
          });
        }
      }
@@ -1185,7 +1181,7 @@ index c51796f..133c591 100644
      const photo: XCat = { key: "photo", label: "Photo", icon: "photo", p3t: "icon_photo", items: photoItems };
      // Video: videos stored on the Deck (Steam recordings, files); store trailers optional
      const videoItems: XItem[] = [];
-@@ -887,6 +1016,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -887,6 +1012,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
        }
        if (!vids.length) videoItems.push({ key: "vnone", label: "No videos", icon: "video", p3t: "icon_video", visual: "unknown", sub: "Steam game recordings and videos in Videos, Downloads or on an SD card show up here" });
      }
@@ -1195,7 +1191,7 @@ index c51796f..133c591 100644
      const video: XCat = { key: "video", label: "Video", icon: "video", p3t: "icon_video", items: videoItems };
      // PSP: Extras only exists when the theme has an Extras ("+") icon, like on firmware that shows it
      // …and only when that icon belongs to the theme's category row: a one-bar theme whose bar has no "+" (Large Original Midnight
-@@ -922,11 +1054,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -922,11 +1050,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
        if (!music.length) musicItems.push({ key: "m-none", label: "No music", icon: "music", p3t: "icon_music", visual: "unknown", sub: "Steam soundtracks and music in Music or on an SD card show up here" });
      }
      musicItems.push({ key: "player", label: "Music Player", icon: "music", p3t: "icon_music", sub: "Albums, queue, shuffle and repeat", action: () => openDestination({ place: "music" }) });
@@ -1212,7 +1208,7 @@ index c51796f..133c591 100644
      if (variant === "psp") {
        // Extras (the "+" category of later PSP firmware): Steam's tools, non-Steam shortcuts and apps
        const shortcuts = api.lib.games.filter((g) => g.shortcut);
-@@ -959,15 +1094,66 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -959,15 +1090,66 @@ export function XmbHome({ variant }: { variant: Variant }) {
      };
      const friends: XCat = { key: "friends", label: "Friends", icon: "friends", p3t: "icon_friend", items: [{ key: "chat", p3t: "icon_chatroom", label: "Friends & Chat", icon: "friends", action: () => openSteam("friends") }] };
      return [users, settingsCat, photo, music_, video, tv, game, network, psn, friends];
@@ -1225,22 +1221,22 @@ index c51796f..133c591 100644
 -  const [stack, setStack] = useState<{ label: string; items: XItem[]; sel: number }[]>([]);
 +  // coming back from a game or from Steam's own pages: the same folders are open, on the same row
 +  const back = useRef(accurate && placeNow()?.cat === cats[catIdx]?.key ? placeNow() : undefined);
-+  const reopen = () => openAgain(back.current!, cats[catIdx]?.items ?? [], (ids) => ids.flatMap((id) => { const g = api.lib.byId.get(id); return g ? [gameItem(g)] : []; }));
++  const reopen = () => openAgain(back.current!, cats[catIdx]?.items ?? []);
 +  const [stack, setStack] = useState<Level[]>(() => (back.current ? reopen().stack : []));
 +  // folders come and go in the open list too; the same row stays selected
-+  const shownFolders = `${s.xmb.collectionFolders}/${hidden.join()}/${order}/${turned}/${remote}`, drawnFolders = useRef({ as: shownFolders, lib: api.lib, dated });
++  const shownFolders = `${s.xmb.collectionFolders}/${hidden.join()}/${order}/${turned}/${remote}/${twice}`, drawnFolders = useRef({ as: shownFolders, lib: api.lib, dated });
 +  useLayoutEffect(() => {
 +    const was = drawnFolders.current;
 +    if (was.as === shownFolders && was.lib === api.lib && was.dated === dated) return;
 +    drawnFolders.current = { as: shownFolders, lib: api.lib, dated };
 +    setStack((st) => {
 +      const same = (l: (typeof st)[number], list: XItem[]) => { const at = list.findIndex((x) => x.key === l.items[l.sel]?.key); return { ...l, items: list, sel: at < 0 ? clamp(l.sel, 0, Math.max(0, list.length - 1)) : at }; };
-+      // each list as the row that opened it would open it now; one that nothing opens any more (a search) keeps its games
++      // each list as the row that opened it would open it now; one that nothing opens any more keeps its games
 +      const out: typeof st = [];
 +      st.forEach((l, i) => {
-+        const games = l.items.length && l.items.every((x) => x.game && !x.trailer), folders = l.key === "library" || l.items.some((x) => x.key === "lib-all");
++        const games = l.items.length && l.items.every((x) => x.game && !x.trailer);
 +        const row = (i ? out[i - 1].items : cats[catIdx]?.items)?.find((x) => x.key === l.key);
-+        out.push(!i && l.key === "ms" ? same(l, msItems()) : folders ? same(l, libraryItems()) : !games ? l : same(l, row?.children?.() ?? inFolderOrder(l.key, l.items.map((x) => api.lib.byId.get(x.game!.appid) ?? x.game!).filter((g) => l.key !== "lib-in" || isHere(g))).map(gameItem)));
++        out.push(!i && l.key === "ms" ? same(l, msItems()) : !games ? l : same(l, row?.children?.() ?? ordered(l.items.map((x) => api.lib.byId.get(x.game!.appid) ?? x.game!)).map(gameItem)));
 +      });
 +      return out;
 +    });
@@ -1281,7 +1277,7 @@ index c51796f..133c591 100644
    const items = inFolder ? stack[stack.length - 1].items : cat.items;
    const selRaw = inFolder ? stack[stack.length - 1].sel : sels[cat.key] ?? cat.start ?? 0;
    const sel = clamp(selRaw, 0, Math.max(0, items.length - 1));
-@@ -984,27 +1170,46 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -984,27 +1166,46 @@ export function XmbHome({ variant }: { variant: Variant }) {
    useEffect(() => {
      setPreviewKey("");
      setBackdrop(null);
@@ -1333,7 +1329,7 @@ index c51796f..133c591 100644
      const done = downloads.items.find((d) => d.completed && before.get(d.appid) && !before.get(d.appid)!.completed);
      const started = downloads.items.find((d) => d.active && !d.completed && !before.get(d.appid)?.active);
      const msg = done ? `Download complete: ${name(done.appid)}` : started ? `Downloading: ${name(started.appid)}` : "";
-@@ -1023,20 +1228,43 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1023,20 +1224,43 @@ export function XmbHome({ variant }: { variant: Variant }) {
  
    // the Game, Music and Photo areas have their own confirm / cancel sounds on a PSP
    const area = cat.key === "game" ? "game" : cat.key === "music" ? "music" : cat.key === "photo" ? "photo" : null;
@@ -1363,9 +1359,9 @@ index c51796f..133c591 100644
        const kids = it.children();
 -      setStack((st) => [...st, { label: it.label, items: kids, sel: 0 }]);
 +      setStack((st) => [...st, { key: it.key, label: it.label, items: kids, sel: accurate ? rowIn(cat.key, st, it.key, it.label, kids) : 0 }]);
-       selectSound();
-+    } else if (it.choice) {
 +      selectSound();
++    } else if (it.choice) {
+       selectSound();
 +      setChoice(it.choice());
      } else if (it.game && it.trailer) {
 -      api.playTrailer(it.game);
@@ -1380,10 +1376,12 @@ index c51796f..133c591 100644
        });
      } else if (it.action) {
        selectSound();
-@@ -1044,6 +1272,62 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1044,11 +1268,81 @@ export function XmbHome({ variant }: { variant: Variant }) {
      }
    };
  
+-  const options = () => {
+-    const extra: MenuItem[] = [
 +  const [doomed, setDoomed] = useState<Game | null>(null); // the game whose deletion is asked about
 +  const gameInfo = (g: Game) => {
 +    const done = achievements(g), size = Number(g.overview?.size_on_disk);
@@ -1395,10 +1393,10 @@ index c51796f..133c591 100644
 +
 +  /** SELECT in the Game column and in the Memory Stick with its folders: games of other computers on or off, which collections are folders there, and the order. */
 +  const gameHome = nestGames && cat.key === "game" && (!inFolder || stack[0].key === "ms");
-+  const sortGames = () => setChoice(orderChoice("Sort Games", undefined, () => chooseItems(folderChoice ? 2 : 1))), folderChoice = !!api.lib.collections.length && stack.length < 2;
++  const sortGames = () => setChoice(orderChoice("Sort Games", undefined, () => chooseItems(folderChoice ? (openFolders.length ? 3 : 2) : 1))), folderChoice = !!api.lib.collections.length && stack.length < 2;
 +  const chooseItems = (start?: number) => setChoice({
-+    options: [{ label: "Show Streamable" }, ...(folderChoice ? [{ label: "Show Folders", open: chooseFolders }] : []), { label: "Sort Games", open: sortGames }], value: 0, start,
-+    checked: showsRemote, pick: () => { const now = !showsRemote(); saveShowsRemote(now); setRemote(now); },
++    options: [{ label: "Show Streamable" }, ...(folderChoice ? [{ label: "Show Folders", open: chooseFolders }, ...(openFolders.length ? [{ label: "Show Duplicates" }] : [])] : []), { label: "Sort Games", open: sortGames }], value: 0, start,
++    checked: (i) => (i ? showsTwice() : showsRemote()), pick: (i) => { if (i) { const on = !showsTwice(); saveShowsTwice(on); setTwice(on); return; } const now = !showsRemote(); saveShowsRemote(now); setRemote(now); },
 +  });
 +  const chooseFolders = () => {
 +    const cols = api.lib.collections, ids = cols.map((c) => c.id), on = () => getSettings().xmb.collectionFolders;
@@ -1418,6 +1416,7 @@ index c51796f..133c591 100644
 +  // SELECT (the Deck's ⧉ View button) is not one of ThemeHub's own buttons: taken from Steam's event, only while the column itself is in front
 +  const mark = useRef<HTMLElement>(null), pressSelect = useRef<() => boolean>(() => false);
 +  pressSelect.current = () => {
++    if (library && !(menu.isOpen || choice || storeOpen || profile || infoPage || doomed || incoming || download || viewer || playing || musicOpen || api.busy || gameBackgroundPicker.isOpen)) { sortLibrary(); return true; }
 +    if (!gameHome || !shown || api.busy || menu.isOpen || choice || storeOpen || profile || infoPage || doomed || incoming || viewer || playing || musicOpen || gameBackgroundPicker.isOpen) return false;
 +    playSound("select"); chooseItems();
 +    return true;
@@ -1440,32 +1439,41 @@ index c51796f..133c591 100644
 +
 +  // the SteamGridDB plugin's own page for a game, when it is installed; what is chosen there is Steam's custom artwork, which comes first here
 +  const artworkItem = (g: Game): MenuItem[] => detectedPluginIntegrations().some((p) => p.id === "steamgriddb") && pluginIntegrationEnabled("steamgriddb") ? [{ label: "Change Artwork", action: () => { lookAnew(g.appid); openArtwork(g.appid); } }] : [];
-   const options = () => {
-     const extra: MenuItem[] = [
++  const homeItems = (): MenuItem[] => [
        { label: "Presets", sub: () => themeMenu(s.theme, api.switchTheme, THEMES) },
-@@ -1056,25 +1340,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
+       { label: "Home", action: api.showSteamHome },
+     ];
++  const gameOptions = (g: Game) => {
++    const start: MenuItem = { label: stockLook ? readyLabel(ready(g)) : g.installed ? "Start" : "Install", action: () => play(g) }, trailer: MenuItem = { label: "Watch Trailer", action: () => watchTrailer(g) };
++    // the console's menu of a game is short: everything that is not about the game itself is one level down
++    if (stockLook) menu.open([
++      start, ...(remoteOf(g) && canInstall(g) ? [{ label: "Install", action: () => install(g) }] : []),
++      ...(g.shortcut ? [] : [{ label: "Trophies", action: () => setProfile(g) }]),
++      { label: "Information", action: () => gameInfo(g) },
++      ...(isHere(g) && canDelete(g) ? [{ label: "Delete", action: () => setDoomed(g) }] : []),
++      { label: "More", sub: () => [trailer, { ...gameBackgroundPicker.item(g), label: "Background Picture" }, ...artworkItem(g), { label: "Steam Options", action: () => { lookAnew(g.appid); api.nativeMenu(g); } }, { label: "Steam Home", action: api.showSteamHome }] },
++    ], g.name, { page: true });
++    else menu.open([start, trailer, gameBackgroundPicker.item(g), { label: "Information", action: () => api.details(g) }, { label: "Game Options", action: () => api.nativeMenu(g) }, ...homeItems()], g.name);
++  };
++  const options = () => {
++    const extra = homeItems();
+     // music (a track, the album folders, "Now Playing", "Music Player"): the options of the console's music player —
+     // Shuffle and Repeat like the PS3's mini control panel, Crossfade like its Music Settings
+     if (cur && (cur.track || cat?.key === "music")) {
+@@ -1056,30 +1350,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
        menu.open([...musicPlaybackItems(), ...(playing ? [{ label: "Stop", action: () => musicPlayer.stop() }] : []), ...extra], "Music");
        return;
      }
-+    if (stockLook && cur?.dl != null) return downloadMenu(cur.dl);
-+    if (cur?.friend) return menu.open([{ label: "Information", action: () => showFriend(cur.friend!) }, { label: "Send Message", action: openChat }]);
-     if (cur?.game) {
-       const g = cur.game;
+-    if (cur?.game) {
+-      const g = cur.game;
 -      menu.open([{ label: g.installed ? "Start" : "Install", action: () => api.launch(g) }, { label: "Watch Trailer", action: () => api.playTrailer(g) }, gameBackgroundPicker.item(g), { label: "Information", action: () => api.details(g) }, { label: "Game Options", action: () => api.nativeMenu(g) }, ...extra], g.name);
 -    } else menu.open(extra);
-+      const start: MenuItem = { label: stockLook ? readyLabel(ready(g)) : g.installed ? "Start" : "Install", action: () => play(g) }, trailer: MenuItem = { label: "Watch Trailer", action: () => watchTrailer(g) };
-+      // the console's menu of a game is short: everything that is not about the game itself is one level down
-+      if (stockLook) menu.open([
-+        start, ...(remoteOf(g) && canInstall(g) ? [{ label: "Install", action: () => install(g) }] : []),
-+        ...(g.shortcut ? [] : [{ label: "Trophies", action: () => setProfile(g) }]),
-+        { label: "Information", action: () => gameInfo(g) },
-+        ...(isHere(g) && canDelete(g) ? [{ label: "Delete", action: () => setDoomed(g) }] : []),
-+        { label: "More", sub: () => [trailer, { ...gameBackgroundPicker.item(g), label: "Background Picture" }, ...artworkItem(g), { label: "Steam Options", action: () => { lookAnew(g.appid); api.nativeMenu(g); } }, { label: "Steam Home", action: api.showSteamHome }] },
-+      ], g.name, { page: true });
-+      else menu.open([start, trailer, gameBackgroundPicker.item(g), { label: "Information", action: () => api.details(g) }, { label: "Game Options", action: () => api.nativeMenu(g) }, ...extra], g.name);
-+    } else menu.open([...(gameHome ? [{ label: "Items to Show", action: () => chooseItems() }] : []), ...extra]);
-   };
- 
++    if (stockLook && cur?.dl != null) return downloadMenu(cur.dl);
++    if (cur?.friend) return menu.open([{ label: "Information", action: () => showFriend(cur.friend!) }, { label: "Send Message", action: openChat }]);
++    if (cur?.game) return gameOptions(cur.game);
++    menu.open([...(gameHome ? [{ label: "Items to Show", action: () => chooseItems() }] : []), ...extra]);
++  };
++
 +  // Holding a direction moves 20 rows a second on the console (measured on 6.61). Steam repeats a held button more slowly, so
 +  // the rows between two repeats are filled in; they stop with the next press or, after the button is let go, within one repeat.
 +  const held = useRef<{ at: number; timers: ReturnType<typeof setTimeout>[] }>({ at: 0, timers: [] });
@@ -1475,15 +1483,18 @@ index c51796f..133c591 100644
 +    if (next === sel) return;
 +    setSel(next);
 +    playSound("move");
-+  };
+   };
 +  const stopHeld = () => { held.current.timers.forEach(clearTimeout); held.current.timers = []; };
 +  useEffect(() => stopHeld, []);
-+
+ 
++  const [jumped, setJumped] = useState<{ now: string; n: number } | null>(null); // the letter is shown for a moment
++  useEffect(() => { if (!jumped) return; const t = setTimeout(() => setJumped(null), 1500); return () => clearTimeout(t); }, [jumped]);
    const onInput = (p: Press): boolean => {
 +    pressed.current = Date.now(); back.current = undefined;
 +    stopHeld();
      if(gameBackgroundPicker.handle(p))return true;
      if (menu.handle(p)) return true;
++    if (library && libraryInput.current) { libraryInput.current(p.btn); return true; }
      const n = items.length;
      switch (p.btn) {
        case "up":
@@ -1502,7 +1513,16 @@ index c51796f..133c591 100644
          return true;
        }
        case "l1":
-@@ -1098,7 +1407,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+       case "r1": {
+-        const next = clamp(sel + (p.btn === "l1" ? -8 : 8), 0, n - 1);
++        const d = p.btn === "l1" ? -1 : 1, byGroup = stockLook && inFolder && items.filter((x) => x.game && !x.trailer).length > 8; // (a short list is quicker by rows)
++        const groups = byGroup ? items.map((x) => (x.game ? groupOf(x.game, order, arrived) : "")) : [], real = [...new Set(groups.filter(Boolean))], jumps = real.length > 1;
++        const to = jumps ? stepGroup(groups, sel, d) : -1, next = jumps ? (to < 0 ? sel : to) : clamp(sel + d * 8, 0, n - 1);
++        if (jumps && groups[next]) setJumped((j) => ({ now: groups[next], n: (j?.n ?? 0) + 1 }));
+         if (next !== sel) {
+           setSel(next);
+           playSound("move");
+@@ -1098,7 +1412,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
          const next = clamp(catIdx + (p.btn === "left" ? -1 : 1), 0, cats.length - 1);
          if (next !== catIdx) {
            setCatIdx(next);
@@ -1511,7 +1531,7 @@ index c51796f..133c591 100644
          }
          return true;
        }
-@@ -1139,7 +1448,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1139,7 +1453,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // …and the item list hangs from the layout's category container, not from the bar: the selected row sits at the container's
    // place (Blackstorm, Midnight Black: the middle of the screen; Persona 3: turned with the bar, just above its left end),
    // the rows above and below it in a column through that place, and the bar is drawn over the rows that run under it
@@ -1520,7 +1540,7 @@ index c51796f..133c591 100644
    const hang = bar && bar.ix != null && bar.iy != null ? { x: W / 2 + bar.ix * nat, y: bar.tilt ? H - (136 + bar.iy) * nat : H / 2 - bar.iy * nat } : null;
    const itemX = hang ? hang.x : L.catX; // column centre
    // The "large" XMB family (Large Original, Midnight Black, Blue Neon, Large Black/White, Organ; console_themes sets catBar.big): the
-@@ -1160,12 +1469,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1160,12 +1474,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = pngDim(skinIcon(it.p3t));
      return d ? [d[0] * itemK, d[1] * itemK] : null;
    };
@@ -1548,7 +1568,7 @@ index c51796f..133c591 100644
    const selDrop = () => Math.max(L.selGapBelow, catLabelBottom + L.labelGap + (items[sel] ? cell(items[sel], true)[1] : L.iconSel[1]) / 2);
    const below = (i: number) =>
      (hang ? hang.y : catY + selDrop()) +
-@@ -1173,12 +1495,28 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1173,12 +1500,28 @@ export function XmbHome({ variant }: { variant: Variant }) {
        : lay.pitch // PSP-accurate: even rows, like the console (a selected game icon pushes them a little further)
          ? (items[sel]?.game ? L.iconSel[1] / 2 - L.icon[1] / 2 : 0) + (i - sel) * lay.pitch
          : L.iconSel[1] / 2 - L.icon[1] / 2 + 18 + (i - sel) * L.gap);
@@ -1581,7 +1601,7 @@ index c51796f..133c591 100644
  
    // live state under a row: a download's progress, the playing track's time
    const dlOf = (it: XItem) => {
-@@ -1190,8 +1528,8 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1190,8 +1533,8 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = dlOf(it);
      if (d) return downloadLine(d);
      if (it.key === "dl") {
@@ -1592,7 +1612,7 @@ index c51796f..133c591 100644
      }
      if (it.track && player.album?.id === it.track.album && player.index === it.track.index)
        return player.error || `${player.playing ? "▶" : "❚❚"} ${fmtClock(player.time)}${player.duration ? " / " + fmtClock(player.duration) : ""}${player.shuffle ? "  ⤨" : ""}${player.repeat === "all" ? "  ↻" : player.repeat === "one" ? "  ↻1" : ""}${player.crossfade ? `  ⇌${player.crossfade}s` : ""}`;
-@@ -1215,40 +1553,176 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1215,40 +1558,176 @@ export function XmbHome({ variant }: { variant: Variant }) {
        </div>
      );
    };
@@ -1600,7 +1620,7 @@ index c51796f..133c591 100644
 +  // out evenly, 0.6 s each way (measured on firmware 6.61).
 +  const glowOn = native && fx.glowItem > 0 && !(stockLook && (choice || menu.isOpen)); // (it rests while a panel is open)
 +  const glowPulse: CSSProperties = { ["--dht-glow" as any]: Math.min(1, fx.glowItem / 100), opacity: "var(--dht-glow)", pointerEvents: "none", ...(fx.glowPulse && s.animations ? { animation: "dhtPspGlow 604ms linear infinite alternate" } : {}) };
-+  const covered = !!(infoPage || doomed || incoming || playing || viewer || profile || storeOpen || musicOpen); // no trailer goes on behind a page
++  const covered = !!(infoPage || doomed || incoming || playing || viewer || profile || storeOpen || musicOpen || library); // no trailer goes on behind a page
 +  const pictureGlow = (it: XItem, selected: boolean, icon: ReactNode) => !native || !(it.game || it.video || it.image) ? icon : (
 +    <div style={{ position: "relative", flexShrink: 0 }}>
 +      {selected && glowOn && <div className="dht-xmb-glow" style={{ position: "absolute", inset: 0, boxShadow: `0 0 ${12 * nat}px ${nat}px #fff`, ...glowPulse }} />}
@@ -1778,7 +1798,7 @@ index c51796f..133c591 100644
        </div>
      );
    };
-@@ -1262,102 +1736,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1262,102 +1741,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // bigger words push the categories apart instead of running into each other
    const catGap = wordAspect > 1 ? Math.max(L.catGap, wordH * wordAspect * 1.08) : L.catGap;
  
@@ -1885,7 +1905,7 @@ index c51796f..133c591 100644
            // a turned bar (Persona 3): the rows below the selected one run down the left edge, under the bar's blue band and out past its
            // lower edge, where the console shows nothing (real shot: only the selected row's name, on the orange band)
            if (bar?.tilt && i > sel) return null;
-@@ -1389,7 +1776,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1389,7 +1781,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  style={{ position: "absolute", left: hang.x - iw / 2, top: y - ih / 2, width: iw, height: ih }}>
                  {pic && nm
                    ? <img src={pic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: iw, height: ih, clipPath: cut, WebkitClipPath: cut } as CSSProperties} />
@@ -1894,7 +1914,7 @@ index c51796f..133c591 100644
                  {nm?.fill && nm.x0 != null && nm.x1 != null && <div style={{ position: "absolute", left: nm.x0 * k, top: nm.top * k, width: (nm.x1 - nm.x0) * k, height: (nm.bottom - nm.top) * k, background: nm.fill }} />}
                  <div className="dht-xmb-label" style={{ position: "absolute", left: nm?.fill && nm.x0 != null && nm.x1 != null ? nm.x0 * k : "50%", width: nm?.fill && nm.x0 != null && nm.x1 != null ? (nm.x1 - nm.x0) * k : undefined, top: band.top, transform: nm?.fill ? undefined : "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
                    <span className="dht-xmb-title" style={{ fontFamily: tile ? "inherit" : "var(--dht-xmb-font, inherit)", color: ink ?? "var(--dht-xmb-text, #fff)", textShadow: ink ? undefined : "0 1px 2px rgba(0,0,0,0.65)", whiteSpace: "nowrap", overflow: tile ? "hidden" : undefined, textOverflow: tile ? "ellipsis" : undefined, maxWidth: tile ? "100%" : W * 0.7, fontSize: `calc(${fs}px * var(--dht-xmb-text-scale, 1))`, lineHeight: `${Math.max(band.bottom - band.top, fs)}px`, textTransform: tile ? "uppercase" : undefined, letterSpacing: tile ? "0.08em" : undefined }}>{it.label}</span>
-@@ -1407,18 +1794,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1407,18 +1799,19 @@ export function XmbHome({ variant }: { variant: Variant }) {
                onClick={()=>{setSel(i);activate(it);}}
                style={{
                  position: "absolute",
@@ -1918,14 +1938,13 @@ index c51796f..133c591 100644
                {/* the theme's focus line under the selected row */}
                {selected && vis("focusLine") && <img src={vis("focusLine")} alt="" className="dht-xmb-focusline" style={{ position: "absolute", left: 0, top: ih + L.lineGap * 2, width: Math.min(W - (itemX - iw / 2) - 24, iw + L.textGap + 337 * (lay.box ? lay.box / 48 : 1)), height: Math.max(2, 4 * (lay.box ? lay.box / 48 : 1)), pointerEvents: "none" }} />}
                <div className="dht-xmb-label" style={{ opacity: variant === "psp" && !selected ? fx.textLevel / 100 : 1, boxShadow:"none",filter:"none",background:"transparent",display: "flex", flexDirection: "column", gap: L.lineGap, visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
-@@ -1431,20 +1819,175 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1431,20 +1824,170 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  {selected && it.game && <span style={{ ...label, fontSize: L.subFont - 2, opacity: 0.65 }}>Last played: {fmtLastPlayed(it.game.lastPlayed)}</span>}
                  {selected && it.game && <Badges g={it.game} size={L.subFont - 4} style={{ marginTop: 4 }} />}
                </div>
 +              </>}
-             </div>
-           );
--        })}
++            </div>
++          );
 +  });
 +  if (native) lastColumn.current = { key: columnKey, node: rows };
 +
@@ -1951,7 +1970,7 @@ index c51796f..133c591 100644
 +          </div>
 +        ))}
 +        <GameBackgroundLayer media={infoPage || doomed ? null : customBackground} paused={api.busy||gameBackgroundPicker.isOpen} onFailure={()=>setFailedBackground(assignedBackground?.url??"")}/>
-+        <style>{"@keyframes dhtPspGlow { from { opacity: 0 } to { opacity: var(--dht-glow, 1) } } @keyframes dhtPic1 { from { opacity: 0 } to { opacity: 1 } } @keyframes dhtFocusIn { from { opacity: 0; transform: translate(-50%,-50%) scale(.7) } to { opacity: calc(.6 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1) } } @keyframes dhtFocusPulse { 0%,100% { opacity: calc(.45 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(.97) } 50% { opacity: calc(.7 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1.03) } } .dht-xmb-focus { animation: dhtFocusIn 280ms cubic-bezier(.2,.8,.2,1) both, dhtFocusPulse 2.6s ease-in-out 280ms infinite; } @keyframes dhtFocusInCat { from { opacity: 0; transform: translate(-50%,-50%) scale(.7) } to { opacity: calc(1 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1) } } @keyframes dhtFocusPulseCat { 0%,100% { opacity: calc(.78 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(.97) } 50% { opacity: calc(1 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1.04) } } .dht-xmb-focus { filter: brightness(max(1, var(--dht-glow, 1))); } .dht-xmb-focus--cat { animation: dhtFocusInCat 280ms cubic-bezier(.2,.8,.2,1) both, dhtFocusPulseCat 2.6s ease-in-out 280ms infinite; } .dht-xmb-focus.dht-xmb-nopulse { animation: dhtFocusIn 280ms cubic-bezier(.2,.8,.2,1) both; } .dht-xmb-focus--cat.dht-xmb-nopulse { animation: dhtFocusInCat 280ms cubic-bezier(.2,.8,.2,1) both; }"}</style>
++        <style>{"@keyframes dhtPspGlow { from { opacity: 0 } to { opacity: var(--dht-glow, 1) } } @keyframes dhtPic1 { from { opacity: 0 } to { opacity: 1 } } @keyframes dhtPspStrip { 0%,100% { opacity: 0 } 5%,80% { opacity: 1 } } @keyframes dhtFocusIn { from { opacity: 0; transform: translate(-50%,-50%) scale(.7) } to { opacity: calc(.6 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1) } } @keyframes dhtFocusPulse { 0%,100% { opacity: calc(.45 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(.97) } 50% { opacity: calc(.7 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1.03) } } .dht-xmb-focus { animation: dhtFocusIn 280ms cubic-bezier(.2,.8,.2,1) both, dhtFocusPulse 2.6s ease-in-out 280ms infinite; } @keyframes dhtFocusInCat { from { opacity: 0; transform: translate(-50%,-50%) scale(.7) } to { opacity: calc(1 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1) } } @keyframes dhtFocusPulseCat { 0%,100% { opacity: calc(.78 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(.97) } 50% { opacity: calc(1 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1.04) } } .dht-xmb-focus { filter: brightness(max(1, var(--dht-glow, 1))); } .dht-xmb-focus--cat { animation: dhtFocusInCat 280ms cubic-bezier(.2,.8,.2,1) both, dhtFocusPulseCat 2.6s ease-in-out 280ms infinite; } .dht-xmb-focus.dht-xmb-nopulse { animation: dhtFocusIn 280ms cubic-bezier(.2,.8,.2,1) both; } .dht-xmb-focus--cat.dht-xmb-nopulse { animation: dhtFocusInCat 280ms cubic-bezier(.2,.8,.2,1) both; }"}</style>
 +        {fx.labels && skin?.text && <style>{themeTextCss(skin.text)}</style>}
 +        <style>{".dht-xmb-shadowed > div > div{box-shadow:none!important}"}</style>
 +        <i ref={mark} hidden />
@@ -1962,7 +1981,7 @@ index c51796f..133c591 100644
 +        {dimmed && <style>{dimmed}</style>}
 +
 +        {/* category bar */}
-+        <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, opacity: (inFolder && !nest) || musicOpen || infoPage || doomed || profile ? 0 : 1, transition: `opacity 200ms${move ? `, transform ${move}` : ""}`, transform: aside, zIndex: bar ? 2 : stockLook && (shifted || (closing && sideways.current)) ? 1 : undefined, pointerEvents: bar || panelOpen ? "none" : undefined }}>
++        <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, opacity: (inFolder && !nest) || musicOpen || infoPage || doomed || profile || library ? 0 : 1, transition: `opacity 200ms${move ? `, transform ${move}` : ""}`, transform: aside, zIndex: bar ? 2 : stockLook && (shifted || (closing && sideways.current)) ? 1 : undefined, pointerEvents: bar || panelOpen ? "none" : undefined }}>
 +          {cats.map((c, i) => {
 +            const selected = i === catIdx;
 +            if (words) {
@@ -2020,7 +2039,7 @@ index c51796f..133c591 100644
 +        </div>
 +
 +        {/* the PSP's music player takes the place of the menus while it is open */}
-+        <div style={{ position: "absolute", inset: 0, opacity: musicOpen || infoPage || doomed || profile ? 0 : 1, transition: `opacity 200ms${move ? `, transform ${move}` : ""}`, transform: aside, pointerEvents: musicOpen || infoPage || doomed || profile ? "none" : undefined }}>
++        <div style={{ position: "absolute", inset: 0, opacity: musicOpen || infoPage || doomed || profile || library ? 0 : 1, transition: `opacity 200ms${move ? `, transform ${move}` : ""}`, transform: aside, pointerEvents: musicOpen || infoPage || doomed || profile ? "none" : undefined }}>
 +        {/* folder breadcrumb */}
 +        {nest && (() => {
 +          // the level the folder was opened from: its icons, the opened one lit, and the ◀ that leads back
@@ -2040,8 +2059,9 @@ index c51796f..133c591 100644
 +              })}
 +              <div style={{ position: "absolute", left: nest.arrow - 2.5 * nat, top: y0 - 3.5 * nat, width: 5 * nat, height: 7 * nat, background: "#fff", clipPath: "polygon(100% 0, 100% 100%, 0 50%)" }} />
 +              {deep && stockLook && !thumbs && <div style={{ position: "absolute", left: 5 * nat, top: y0 - 3.5 * nat, width: 5 * nat, height: 7 * nat, background: "#fff", clipPath: "polygon(100% 0, 100% 100%, 0 50%)" }} />}
-+            </div>
-+          );
+             </div>
+           );
+-        })}
 +        })()}
 +        {inFolder && !nest && (
 +          <div style={{ position: "absolute", left: itemX - 150, top: catY - 22, display: "flex", alignItems: "center", gap: 14, color: "#fff", fontSize: L.font - 2, opacity: 0.9 }}>
@@ -2068,7 +2088,9 @@ index c51796f..133c591 100644
 -        {variant === "psp" && <XmbMusicScreen W={W} H={H} art={art} />}
 -        <MenuView menu={menu} variant={variant === "psp" ? "psp" : "xmb"} art={variant === "psp" && fx.visuals ? { panel: rawSkin?.visuals?.optionMenu, focus: rawSkin?.visuals?.menuFocus } : undefined} />
 +        {variant === "psp" && (stockLook ? <PspMusicScreen W={W} H={H} u={nat} badge={rgb(palette.grid[1])} /> : <XmbMusicScreen W={W} H={H} art={art} />)}
-+        {stockLook && !musicOpen && !viewer && !storeOpen && !playing && !infoPage && !doomed && !profile && <PspOptionsHint key={`${columnKey}/${sel}`} u={nat} on={!!cur?.game || !!cur?.track} away={menu.isOpen || !!choice} />}
++        {stockLook && !musicOpen && !viewer && !storeOpen && !playing && !infoPage && !doomed && !profile && !library && <PspOptionsHint key={`${columnKey}/${sel}`} u={nat} on={!!cur?.game || !!cur?.track} away={menu.isOpen || !!choice} />}
++        {jumped && !panelOpen && !covered && <JumpLetter key={jumped.n} label={jumped.now} u={nat} H={H} fade={s.animations} />}
++        {library && <PspLibrary lib={api.lib} times={arrived} {...wall} W={W} H={H} u={nat} hide={!!(infoPage || doomed || profile || viewer || playing || musicOpen)} input={libraryInput} label={(g) => readyLabel(ready(g))} onStart={(g) => activate(gameItem(g))} onOptions={gameOptions} onSort={sortLibrary} onClose={() => setLibrary(false)} />}
 +        {profile && <PspProfile only={typeof profile === "object" ? profile : undefined} user={api.user} lib={api.lib} W={W} H={H} u={nat} onClose={() => setProfile(false)} onFriends={openFriends} choose={setChoice} />}
 +        {storeOpen && <PspStore W={W} H={H} lib={api.lib} onClose={() => setStoreOpen(false)} onLaunch={play} />}
 +        {writing && <PspTextDialog title="Enter your SteamGridDB API key." help="Free at steamgriddb.com: Preferences, API. It stays on this device." value="" u={nat} W={W} H={H} onClose={() => { setWriting(false); setGridRev((n) => n + 1); if (!gridKeySet()) setGrid(false); }} save={async (v) => {
@@ -2076,13 +2098,6 @@ index c51796f..133c591 100644
 +          setGridKey(v); const r = await tryKey();
 +          if (r === "refused") { setGridKey(""); return "SteamGridDB did not accept this key."; }
 +          setGrid(true);
-+          return undefined;
-+        }} />}
-+        {finding && <PspTextDialog title="Enter the name of a game." help="A part of the name is enough." ok="Search" value="" u={nat} W={W} H={H} onClose={() => setFinding(false)} save={async (v) => {
-+          const plain = (x: string) => x.normalize("NFKD").replace(/[\u0300-\u036f™®©]/g, "").toLowerCase(), words = plain(v).split(/\s+/).filter(Boolean);
-+          const found = words.length ? inOrder(api.lib.all.filter((g) => { const n = plain(g.name); return words.every((w) => n.includes(w)); }), "name", null) : [];
-+          if (!found.length) return words.length ? "No game has this name." : "Enter a part of the name.";
-+          setStack((st) => [...st, { key: FOUND, label: v.trim(), items: found.map(gameItem), sel: 0 }]);
 +          return undefined;
 +        }} />}
 +        {download && <PspDownloadPage {...download} first={api.lib.byId.has(download.appid) && !isComplete(ready(api.lib.byId.get(download.appid)!))} u={nat} H={H} onClose={() => setDownload(null)} />}
@@ -2730,15 +2745,19 @@ index 0000000..1484337
 +}
 diff --git a/src/themes/psp/folders.ts b/src/themes/psp/folders.ts
 new file mode 100644
-index 0000000..62241a7
+index 0000000..457b725
 --- /dev/null
 +++ b/src/themes/psp/folders.ts
-@@ -0,0 +1,5 @@
+@@ -0,0 +1,9 @@
 +// Which Steam collections stand under the Memory Stick in the PSP's Game column. The hidden ones are kept, so a new collection shows up
 +// by itself. Stored beside the settings: as a ThemeHub native theme the PSP home cannot add fields to ThemeHub's own.
 +const KEY = "dht-psp-hidden-folders";
 +export const hiddenFolders = (): string[] => { try { const v = JSON.parse(localStorage.getItem(KEY) ?? "[]"); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
 +export const saveHiddenFolders = (ids: string[]) => { try { if (ids.length) localStorage.setItem(KEY, JSON.stringify(ids)); else localStorage.removeItem(KEY); } catch { /* until the next start */ } };
++const TWICE = "dht-psp-duplicates";
++/** Games that are in a folder of the Memory Stick are also in its list of games, unless turned off. */
++export const showsTwice = () => { try { return localStorage.getItem(TWICE) !== "off"; } catch { return true; } };
++export const saveShowsTwice = (on: boolean) => { try { if (on) localStorage.removeItem(TWICE); else localStorage.setItem(TWICE, "off"); } catch { /* until the next start */ } };
 diff --git a/src/themes/psp/font.ts b/src/themes/psp/font.ts
 new file mode 100644
 index 0000000..e711aba
@@ -3204,6 +3223,207 @@ index 0000000..13a143e
 +  const get = async (f: (u: string, o: any) => Promise<Response>, o: any) => { const r = await f(url.href, o); if (!r.ok) throw new Error(`HTTP ${r.status}`); const text = plainTerms(String((await r.json())?.content ?? "")); if (!text) throw new Error("no text"); return text; };
 +  try { return await get((u, o) => fetch(u, o), { credentials: "include" }); } catch { return await get(fetchNoCors as any, { method: "GET" }); }
 +}
+diff --git a/src/themes/psp/library.tsx b/src/themes/psp/library.tsx
+new file mode 100644
+index 0000000..a5cf27f
+--- /dev/null
++++ b/src/themes/psp/library.tsx
+@@ -0,0 +1,195 @@
++// Game → Library: every game as a wall of covers, for libraries that are too long to scroll through. One flow from top to bottom: a way to
++// look at it (All Games, Installed, a collection …), then the covers; from there on by letter (L1 / R1, or the strip at the right edge) or
++// with a search inside of what was chosen. The PSP has no such page: its look follows the console's lists, in 480 × 272 units.
++import { CSSProperties, memo, MutableRefObject, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
++import { GameArt } from "../../common";
++import type { Game, Library } from "../../library";
++import { fmtPlaytime } from "../../library";
++import { getSettings } from "../../settings";
++import { playSound } from "../../steam";
++import { opensKeyboardOnTap, showSteamKeyboard } from "../../steamKeyboard";
++import { finished } from "./profile";
++import { groupsOf, inOrder, Order, stepGroup, Times } from "./order";
++import { isHere, remoteOf } from "./remote";
++import { ChoiceGlow, cut, FADE_IN, FadeIn, KeyHint, pspText } from "./ui";
++
++// ───────────── what is kept while Steam runs (the theme is loaded anew after every game) ─────────────
++type Zone = "find" | "filter" | "wall" | "strip";
++interface Kept { open: boolean; filter: string; at: Record<string, number>; zone: Zone; query: string; finding: boolean }
++const kept: Kept = ((globalThis as any).__pspXmbLibrary ??= { open: false, filter: "all", at: {}, zone: "filter", query: "", finding: false });
++export const libraryOpen = () => kept.open;
++export const keepLibraryOpen = (open: boolean) => { kept.open = open; };
++/** Pressed in the menu: it begins with the filters, on the one used last. */
++export const startLibrary = () => { Object.assign(kept, { open: true, zone: "filter", query: "", finding: false }); };
++
++const RECENT = "dht-psp-searches";
++const recentSearches = (): string[] => { try { const v = JSON.parse(localStorage.getItem(RECENT) ?? "[]"); return Array.isArray(v) ? v.map(String).slice(0, 6) : []; } catch { return []; } };
++const noteSearch = (q: string) => { const v = q.trim(); if (v) try { localStorage.setItem(RECENT, JSON.stringify([v, ...recentSearches().filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, 6))); } catch { /* not remembered */ } };
++const plain = (x: string) => x.normalize("NFKD").replace(/[\u0300-\u036f™®©]/g, "").toLowerCase();
++/** Every word of `query` somewhere in the name; names that begin with it come first. */
++export function search(games: Game[], query: string): Game[] {
++  const words = plain(query).split(/\s+/).filter(Boolean);
++  if (!words.length) return games;
++  const found = games.filter((g) => { const n = plain(g.name); return words.every((w) => n.includes(w)); }), q = words.join(" "), first = (g: Game) => plain(g.name).startsWith(q);
++  return [...found.filter(first), ...found.filter((g) => !first(g))];
++}
++
++export interface Filter { id: string; label: string; games: Game[] }
++/** The ways to look at the library; those without a game are left out. */
++export function filtersOf(lib: Library): Filter[] {
++  const all = lib.all, list: Filter[] = [
++    { id: "all", label: "All Games", games: all }, { id: "in", label: "Installed", games: all.filter(isHere) }, { id: "un", label: "Not Installed", games: all.filter((g) => !g.installed) },
++    { id: "remote", label: "Streamable", games: all.filter((g) => remoteOf(g)) }, { id: "new", label: "Never Played", games: all.filter((g) => !g.playtime && !g.lastPlayed) }, { id: "done", label: "Finished", games: all.filter((g) => finished(g)) },
++    { id: "own", label: "Non-Steam", games: all.filter((g) => g.shortcut) }, ...lib.collections.map((c) => ({ id: `col-${c.id}`, label: c.name, games: c.games })),
++  ];
++  return list.filter((f, i) => !i || f.games.length);
++}
++
++// ───────────── the strip of letters (or months, or hours) ─────────────
++/** `all`: every entry; those that no game belongs to are dim. More than fit are shown around the current one. */
++export function LetterStrip({ list, now, u, top, height, active, onPick, style }: { list: { label: string; has: boolean }[]; now: string; u: number; top: number; height: number; active?: boolean; onPick?: (label: string) => void; style?: CSSProperties }) {
++  const wide = list.some((x) => x.label.length > 2), pitch = wide ? 17 * u : Math.max(7.4 * u, Math.min(12 * u, (height - 9 * u) / Math.max(1, list.length))), fits = Math.floor((height - 9 * u) / pitch + 0.01), at = Math.max(0, list.findIndex((x) => x.label === now));
++  const from = Math.max(0, Math.min(at - Math.floor(fits / 2), list.length - fits)), shown = list.slice(from, from + fits);
++  return (
++    <div className="dht-psp-strip" data-now={now} data-active={!!active} style={{ ...pspText, position: "absolute", right: 0, top, height, width: (wide ? 54 : 25) * u, borderRadius: `${3 * u}px 0 0 ${3 * u}px`, background: active ? "rgba(255,255,255,0.16)" : undefined, boxShadow: active ? `inset 0 0 ${7 * u}px rgba(255,255,255,0.45)` : undefined, display: "flex", flexDirection: "column", justifyContent: "center", textAlign: "center", overflow: "hidden", ...style }}>
++      {shown.map((x) => { const on = x.label === now; return <div key={x.label} data-letter={x.label} onClick={() => x.has && onPick?.(x.label)} style={{ flex: "none", height: on ? pitch + 9 * u : pitch, lineHeight: `${on ? pitch + 9 * u : pitch}px`, whiteSpace: "nowrap", fontSize: on ? (wide ? 10.5 : 19) * u : Math.min(wide ? 8.5 * u : 10 * u, pitch * 0.98), opacity: on ? 1 : !x.has ? 0.32 : wide ? 0.72 : 1 }}>{x.label}</div>; })}
++    </div>
++  );
++}
++const LETTERS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
++/** What the strip shows for a list: the whole alphabet, else only what is there. */
++export function stripOf(labels: string[], order: Order, turned: boolean): { label: string; has: boolean }[] {
++  if (order !== "name") return labels.map((label) => ({ label, has: true }));
++  const more = labels.filter((l) => !LETTERS.includes(l)), have = new Set(labels), list = [...LETTERS, ...(turned ? [...more].reverse() : more)].map((label) => ({ label, has: have.has(label) }));
++  return turned ? list.reverse() : list;
++}
++
++/** L1 / R1 in the Memory Stick: only where one has come to, large and for a moment. */
++export const JumpLetter = ({ label, u, H, fade }: { label: string; u: number; H: number; fade: boolean }) => (
++  <div className="dht-psp-jump" data-now={label} style={{ ...pspText, position: "absolute", right: 26 * u, top: H * 0.6, zIndex: 22, fontSize: (label.length > 2 ? 24 : 52) * u, lineHeight: 1, textAlign: "right", pointerEvents: "none", textShadow: `0 0 ${5 * u}px rgba(0,0,0,0.55), 0 ${u}px ${2 * u}px rgba(0,0,0,0.5)`, animation: fade ? "dhtPspStrip 1500ms linear both" : undefined }}>{label}</div>
++);
++
++// ───────────── the page ─────────────
++/** One cover. While rows are only passed through, nothing is loaded for them. */
++const Cover = memo(function Cover({ g, w, h, quick }: { g: Game; w: number; h: number; quick: MutableRefObject<number> }) {
++  const [ready, setReady] = useState(() => performance.now() - quick.current > 140);
++  useEffect(() => { if (ready) return; const t = setTimeout(() => setReady(true), 130); return () => clearTimeout(t); }, []);
++  return <div style={{ position: "relative", width: w, height: h, overflow: "hidden", background: "rgba(0,0,0,0.28)", boxShadow: "0 3px 8px rgba(0,0,0,0.4)" }}>{ready && <GameArt g={g} kind="portrait" flat fit="cover" style={{ width: "100%", height: "100%", display: "flex", objectFit: "cover" }} />}</div>;
++});
++
++export function PspLibrary({ lib, times, order, turned, W, H, u, hide, input, label, onStart, onOptions, onSort, onClose }: {
++  lib: Library; times: Times | null; order: Order; turned: boolean; W: number; H: number; u: number; /** another page is in front */ hide: boolean; /** presses arrive here (the menu's own panels come first) */ input: MutableRefObject<((b: string) => void) | null>;
++  /** what ✕ does with a game */ label: (g: Game) => string; onStart: (g: Game) => void; onOptions: (g: Game) => void; onSort: () => void; onClose: () => void;
++}) {
++  const filters = useMemo(() => filtersOf(lib), [lib]);
++  const [state, setState] = useState<Kept>(() => ({ ...kept })), set = (v: Partial<Kept>) => setState((s) => ({ ...s, ...v }));
++  const { zone, query, finding } = state, filter = filters.find((f) => f.id === state.filter) ?? filters[0], fi = filters.indexOf(filter);
++  useEffect(() => { Object.assign(kept, state, { open: kept.open }); }, [state]);
++
++  const sorted = useMemo(() => { const names = inOrder(filter.games, "name", null); return order === "name" && !turned ? names : inOrder(names, order, times, turned); }, [filter, order, turned, times]);
++  const list = useMemo(() => (finding ? search(sorted, query) : sorted), [sorted, finding, query]), searched = finding && !!query.trim();
++  // the same game stays selected; one that is gone leaves the place to the next
++  const place = searched ? "?" : filter.id, id = state.at[place], last = useRef(0), found = list.findIndex((g) => g.appid === id), at = Math.max(0, Math.min(list.length - 1, found >= 0 ? found : searched ? 0 : last.current)), cur = list[at] as Game | undefined;
++  useEffect(() => { last.current = at; }, [at]);
++  const groups = useMemo(() => (searched ? [] : groupsOf(list, order, times)), [list, searched, order, times]), labels = useMemo(() => [...new Set(groups)], [groups]), strip = useMemo(() => (labels.length > 1 ? stripOf(labels, order, turned) : []), [labels, order, turned]);
++  const picks = finding && !query.trim(), recents = useMemo(recentSearches, [picks]); // what was looked for before stands where the filters are
++  const [recent, setRecent] = useState(0), area: Zone = (zone === "wall" || zone === "strip") && !list.length ? (finding ? "find" : "filter") : zone === "strip" && !strip.length ? "wall" : zone;
++
++  // ───── geometry ─────
++  const left = 17 * u, top = 72 * u, foot = 42 * u, wide = strip.some((x) => x.label.length > 2), right = strip.length ? (wide ? 62 : 33) * u : left, gap = 6 * u, room = W - left - right, high = H - top - foot;
++  const { cols, w, rows } = useMemo(() => { for (let n = 5; ; n++) { const w = Math.floor((room - gap * (n - 1)) / n); if (n >= 12 || w * 3 + gap <= high) return { cols: n, w, rows: Math.max(1, Math.floor((high + gap) / (w * 1.5 + gap))) }; } }, [room, gap, high]);
++  const h = Math.floor(w * 1.5), pitch = h + gap, row = Math.floor(at / cols), all = Math.ceil(list.length / cols), first = useRef(-1);
++  if (first.current < 0) first.current = row;
++  first.current = Math.max(0, Math.min(Math.max(row - rows + 1, Math.min(row, first.current)), all - rows));
++  const from = first.current, quick = useRef(0), drawn = list.slice(Math.max(0, from - 1) * cols, (from + rows + 1) * cols), offset = Math.max(0, from - 1) * cols;
++
++  const go = (i: number, sound = true) => { const n = Math.max(0, Math.min(list.length - 1, i)); if (n === at) return; if (Math.floor(n / cols) !== row) quick.current = performance.now(); setState((s) => ({ ...s, at: { ...s.at, [place]: list[n].appid } })); if (sound) playSound("move"); };
++  const pick = (i: number) => { const f = filters[Math.max(0, Math.min(filters.length - 1, i))]; if (f.id === filter.id) return; first.current = -1; last.current = 0; set({ filter: f.id }); playSound("move"); };
++  const jump = (d: number) => { const n = stepGroup(groups, at, d); if (n >= 0) go(n); };
++  const reach = (l: string) => { const n = groups.indexOf(l); if (n >= 0) go(n); };
++  const box = useRef<HTMLInputElement>(null);
++  const find = () => { playSound("select"); setRecent(0); set({ finding: true, zone: "find" }); };
++  const endFind = () => { playSound("back"); setState((s) => ({ ...s, finding: false, query: "", zone: "wall", at: s.at["?"] ? { ...s.at, [filter.id]: s.at["?"], "?": 0 } : s.at })); }; // (on the game that was chosen, if one was)
++  const toWall = () => { if (!list.length) return; if (searched) noteSearch(query); playSound("move"); setState((s) => ({ ...s, zone: "wall", at: { ...s.at, [place]: cur!.appid } })); };
++  const lookFor = (q: string) => { playSound("select"); noteSearch(q); setState((s) => ({ ...s, query: q, zone: "wall", at: { ...s.at, "?": search(sorted, q)[0]?.appid ?? 0 } })); };
++  const elsewhere = searched && !list.length && filter.id !== "all" ? search(lib.all, query).length : 0;
++  const everywhere = () => { playSound("select"); noteSearch(query); set({ filter: "all", zone: "wall" }); };
++  useEffect(() => { if (!finding || area !== "find" || hide) return; const t = setTimeout(() => { box.current?.focus(); if (!box.current?.value) showSteamKeyboard(box.current); }, 200); return () => clearTimeout(t); }, [finding, area, hide]);
++  useEffect(() => { if (area !== "find") box.current?.blur(); }, [area]);
++
++  input.current = (b) => {
++    if (b === "x") return area === "find" ? undefined : find();
++    if (area === "find") {
++      if (b === "a") { if (elsewhere) everywhere(); else showSteamKeyboard(box.current); }
++      else if (b === "down") { if (picks) { if (recents.length) { playSound("move"); set({ zone: "filter" }); } } else toWall(); }
++      else if (b === "b") endFind();
++    } else if (area === "filter") {
++      const d = b === "left" || b === "l1" ? -1 : b === "right" || b === "r1" ? 1 : 0;
++      if (d && picks) { const n = Math.max(0, Math.min(recents.length - 1, recent + d)); if (n !== recent) { setRecent(n); playSound("move"); } }
++      else if (d) pick(fi + d);
++      else if (b === "up" && finding) { playSound("move"); set({ zone: "find" }); }
++      else if (b === "a" && picks) { if (recents[recent]) lookFor(recents[recent]); }
++      else if (b === "a" || b === "down") toWall();
++      else if (b === "b") { if (finding) endFind(); else { playSound("back"); onClose(); } }
++    } else if (area === "strip") {
++      if (b === "up" || b === "l1") { const n = labels.indexOf(groups[at]); if (n > 0) reach(labels[n - 1]); }
++      else if (b === "down" || b === "r1") { const n = labels.indexOf(groups[at]); if (n < labels.length - 1) reach(labels[n + 1]); }
++      else if (b === "left" || b === "a" || b === "b") { playSound("move"); set({ zone: "wall" }); }
++    } else if (cur) {
++      if (b === "up") { if (row) go(at - cols); else { playSound("move"); set({ zone: "filter" }); } }
++      else if (b === "down") { if (row < all - 1) go(at + cols); }
++      else if (b === "left") { if (at % cols) go(at - 1); }
++      else if (b === "right") { if (at % cols < cols - 1 && at < list.length - 1) go(at + 1); else if (strip.length) { playSound("move"); set({ zone: "strip" }); } }
++      else if (b === "l1" || b === "r1") { if (strip.length) jump(b === "l1" ? -1 : 1); else go(at + (b === "l1" ? -1 : 1) * cols * rows); }
++      else if (b === "a") onStart(cur);
++      else if (b === "y" || b === "menu") onOptions(cur);
++      else if (b === "b") { playSound("back"); set({ zone: finding ? "find" : "filter" }); }
++    }
++  };
++  useEffect(() => () => { input.current = null; }, []);
++
++  // ───── the row of filters: the chosen one stays in view ─────
++  const line = useRef<HTMLDivElement>(null), mark = picks ? recent : fi, [slid, setSlid] = useState(0), chips = picks ? recents : filters.map((f) => f.label);
++  useLayoutEffect(() => {
++    const l = line.current, c = l?.children[mark] as HTMLElement | undefined;
++    if (!l || !c) return;
++    const all = l.scrollWidth, see = W - 2 * (left - 5 * u);
++    setSlid(all <= see ? 0 : Math.max(0, Math.min(all - see, c.offsetLeft + c.offsetWidth / 2 - see / 2)));
++  }, [mark, chips.join("|"), W, u]);
++  const motion = getSettings().animations, on = area === "wall" || area === "strip";
++  const hints: [string, string][] = area === "find" ? [["A", elsewhere ? "Show Them" : "Keyboard"], ["B", "Back"]] : area === "filter" ? [["A", picks ? "Search" : "Select"], ...(finding ? [] : [["X", "Search"]] as [string, string][]), ["B", "Back"]] : area === "strip" ? [["A", "Select"], ["B", "Back"]] : [["A", cur ? label(cur) : "Start"], ["X", "Search"], ["Y", "Options"], ...(strip.length ? [["L1 R1", order === "name" ? "Letter" : order === "time" ? "Hours" : "Month"]] as [string, string][] : []), ["B", "Back"]];
++  const state1: ReactNode = cur && `${remoteOf(cur) ? `On ${remoteOf(cur)!.name}` : isHere(cur) ? "Installed" : "Not installed"}  ·  ${fmtPlaytime(cur.playtime, cur.lastPlayed, true)}`;
++  return (
++    <div className="dht-psp-library" data-zone={area} data-filter={filter.id} data-games={list.length} aria-hidden={hide || undefined} style={{ ...pspText, textShadow: `0 ${0.4 * u}px ${0.9 * u}px rgba(0,0,0,0.65), 0 0 ${2.4 * u}px rgba(0,0,0,0.45)`, position: "absolute", inset: 0, zIndex: 24, visibility: hide ? "hidden" : undefined, animation: FADE_IN }}
++      onWheel={(e) => { if (Math.abs(e.deltaY) > 4 && on) go(Math.min(list.length - 1, at + (e.deltaY > 0 ? cols : -cols)), false); }}>
++      <FadeIn />
++      {finding
++        ? <form onSubmit={(e) => { e.preventDefault(); toWall(); }}><input ref={box} className="dht-psp-library-find" value={query} onChange={(e) => { first.current = -1; const v = e.target.value; setState((s) => ({ ...s, query: v, at: { ...s.at, "?": 0 } })); }} {...opensKeyboardOnTap} onFocus={() => { if (area !== "find") set({ zone: "find" }); }} onKeyDown={(e) => { e.stopPropagation(); const b = { ArrowDown: "down", Escape: "b" }[e.key]; if (b) { e.preventDefault(); input.current?.(b); } }} aria-label="Search games" placeholder={`Search in ${filter.label}`} spellCheck={false} autoComplete="off"
++          style={{ position: "absolute", left, top: 20 * u, width: 250 * u, height: 22 * u, boxSizing: "border-box", border: `${u}px solid #fff`, background: "rgba(255,255,255,0.92)", color: "#22314d", fontSize: 13 * u, padding: `0 ${7 * u}px`, fontFamily: "inherit", outline: "none", boxShadow: area === "find" ? `0 0 ${8 * u}px ${1.5 * u}px rgba(255,255,255,0.75)` : undefined }} /></form>
++        : <div style={{ position: "absolute", left, top: 20 * u, height: 22 * u, display: "flex", alignItems: "baseline", gap: 9 * u, fontSize: 17 * u, lineHeight: `${22 * u}px` }}><span>Library</span></div>}
++      <div className="dht-psp-library-count" style={{ position: "absolute", left: left + (finding ? 260 : 68) * u, top: finding ? 20 * u : 21.5 * u, lineHeight: `${22 * u}px`, fontSize: 11 * u, opacity: 0.85 }}>{!picks && `${list.length} ${list.length === 1 ? "game" : "games"}`}</div>
++      <div style={{ position: "absolute", left: left - 5 * u, right: left - 5 * u, top: 46 * u, height: 20 * u, overflow: "hidden" }}>
++        {picks && !recents.length ? <div style={{ fontSize: 11.5 * u, lineHeight: `${20 * u}px`, paddingLeft: 5 * u, opacity: 0.85 }}>A part of the name is enough.</div> : (
++          <div ref={line} className="dht-psp-library-filters" data-kind={picks ? "recent" : "filter"} style={{ display: "flex", width: "max-content", position: "relative", transform: `translateX(${-slid}px)`, transition: motion ? "transform 160ms ease-out" : undefined }}>
++            {chips.map((c, i) => { const sel = i === mark && (!picks || area === "filter"); return (
++              <div key={`${i}${c}`} role="button" data-selected={sel} onClick={() => { if (picks) lookFor(c); else { pick(i); set({ zone: "filter" }); } }} style={{ position: "relative", zIndex: 0, flex: "none", height: 20 * u, lineHeight: `${19.5 * u}px`, padding: `0 ${8 * u}px`, fontSize: 12.5 * u, opacity: sel ? 1 : 0.68 }}>
++                {sel && (area === "filter" ? <ChoiceGlow u={u} /> : <span style={{ position: "absolute", inset: 0, zIndex: -1, background: "rgba(255,255,255,0.2)" }} />)}{c}
++              </div>); })}
++          </div>)}
++      </div>
++      {!list.length ? <div className="dht-psp-library-none" style={{ position: "absolute", left: 0, right: 0, top: 104 * u, textAlign: "center", fontSize: 14 * u, lineHeight: 1.5 }}>{searched ? "No game has this name." : "There are no games."}{elsewhere > 0 && <div style={{ fontSize: 12 * u, opacity: 0.88 }}>{`All Games has ${elsewhere} of them.`}</div>}</div> : (
++        <div style={{ position: "absolute", left: 0, width: W - right + 5 * u, top: top - 5 * u, height: rows * pitch + 4 * u, overflow: "hidden", opacity: on || searched ? 1 : 0.88, transition: motion ? "opacity 160ms" : undefined }}>
++          <div className="dht-psp-library-wall" style={{ position: "absolute", left, top: 5 * u, transform: `translateY(${-from * pitch}px)`, transition: motion ? "transform 150ms cubic-bezier(.21,1,.54,.95)" : undefined }}>
++            {on && cur && <div className="dht-psp-library-mark" style={{ position: "absolute", left: (at % cols) * (w + gap), top: row * pitch, width: w, height: h, zIndex: 1, pointerEvents: "none" }}>
++              <div style={{ position: "absolute", inset: 0, boxShadow: `0 0 ${9 * u}px ${2 * u}px #fff`, animation: motion && area === "wall" ? "dhtPspGlow 604ms linear infinite alternate" : undefined, ["--dht-glow" as any]: 0.85 }} />
++              <div style={{ position: "absolute", inset: -1 * u, border: `${1.4 * u}px solid #fff` }} /></div>}
++            {drawn.map((g, k) => { const i = offset + k; return (
++              <div key={g.appid} role="button" aria-label={g.name} data-selected={on && i === at} onClick={() => { if (on && i === at) onStart(g); else { go(i); set({ zone: "wall" }); } }} style={{ position: "absolute", left: (i % cols) * (w + gap), top: Math.floor(i / cols) * pitch, opacity: Math.floor(i / cols) >= from && Math.floor(i / cols) < from + rows ? 1 : 0, transition: motion ? "opacity 150ms" : undefined }}><Cover g={g} w={w} h={h} quick={quick} /></div>); })}
++          </div>
++        </div>)}
++      {strip.length > 0 && <LetterStrip list={strip} now={on ? groups[at] : ""} u={u} top={top - 26 * u} height={H - top - 24 * u} active={area === "strip"} onPick={(l) => { reach(l); set({ zone: "strip" }); }} />}
++      {on && cur && <div className="dht-psp-library-name" style={{ position: "absolute", left, right: right + 2 * u, bottom: 22 * u, height: 17 * u, lineHeight: `${17 * u}px`, display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 14 * u }}><span style={{ ...cut, fontSize: 14 * u }}>{cur.name}</span><span style={{ flex: "none", fontSize: 11 * u, opacity: 0.88, whiteSpace: "pre" }}>{state1}</span></div>}
++      <div className="dht-psp-library-keys" style={{ position: "absolute", left, right, bottom: 5 * u, height: 14 * u, display: "flex", alignItems: "center", gap: 12 * u, fontSize: 11 * u }}>{hints.map(([k, l]) => <KeyHint key={k} k={k} label={l} u={u * 0.92} onClick={k.length === 1 ? () => input.current?.(k.toLowerCase()) : undefined} />)}{area !== "find" && <KeyHint k="SELECT" label="Sort" u={u * 0.92} onClick={onSort} />}</div>
++    </div>
++  );
++}
 diff --git a/src/themes/psp/life.ts b/src/themes/psp/life.ts
 new file mode 100644
 index 0000000..00037de
@@ -3411,10 +3631,10 @@ index 0000000..b2d1c23
 +}
 diff --git a/src/themes/psp/menus.tsx b/src/themes/psp/menus.tsx
 new file mode 100644
-index 0000000..8482d4d
+index 0000000..c6ca8b1
 --- /dev/null
 +++ b/src/themes/psp/menus.tsx
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,103 @@
 +// The panels at the right edge: the options menu (△) and a setting's list of values.
 +import { RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 +import { pushModalInput } from "../../input";
@@ -3422,6 +3642,7 @@ index 0000000..8482d4d
 +import { getSettings } from "../../settings";
 +import { localizeLabel } from "../../i18n";
 +import type { useMenu } from "../../common";
++import { DIRECTIONS, Order, ORDERS } from "./order";
 +import { cut, GLOW_CSS, glowStyle, KeyHint, panelGlass, pspText } from "./ui";
 +
 +const RowBar = ({ u, h, late }: { u: number; h: number; late: boolean }) => <span className="dht-psp-rowbar" style={{ position: "absolute", left: 0, right: 0, top: "50%", height: h, marginTop: -h / 2, ...glowStyle(u, late) }} />;
@@ -3468,6 +3689,12 @@ index 0000000..8482d4d
 +
 +export interface PspChoice { /** the panel's own colour, on a page that is not in the menu's */ colour?: string; options: { label: string; /** at the right edge */ note?: string; swatch?: string; /** a row with its own submenu */ open?: () => void }[]; value: number; /** shown live while moving through the list; undefined = the old value again */ preview?: (i: number | undefined) => void; pick: (i: number) => void; title?: string; /** a list to tick: ✕ ticks and the panel stays open */ checked?: (i: number) => boolean; /** a submenu: ○ leads back to the menu it came from */ back?: () => void; /** the row selected at first, when it is not the value */ start?: number }
 +/** The console's list of values: a panel on the right quarter, the marked value beside the setting it belongs to. */
++/** The orders of a list of games; each one opens its two directions. */
++export function sortPanels(now: () => { order: Order; turned: boolean }, set: (o: Order, turned: boolean) => void, show: (c: PspChoice) => void) {
++  const direction = (o: Order, title?: string, back?: () => void): PspChoice => ({ title, back, options: DIRECTIONS[o].map((label) => ({ label })), value: o === now().order && now().turned ? 1 : 0, pick: (i) => set(o, i === 1) });
++  const orders = (title?: string, start?: number, back?: () => void): PspChoice => ({ title, start, back, options: ORDERS.map(([id, label], i) => ({ label, open: () => show(direction(id, label, () => show(orders(title, i, back)))) })), value: ORDERS.findIndex(([id]) => id === now().order), pick: () => {} });
++  return { direction, orders };
++}
 +export function PspChoicePanel({ options, value, preview, pick, title, checked, back, start, u, W, H, mid = H / 2, tint, ghosts, still, colour, onClose }: PspChoice & { ghosts?: RefObject<HTMLDivElement | null>; still?: boolean; u: number; W: number; H: number; /** the middle of the row it belongs to */ mid?: number; tint: string; onClose: () => void }) {
 +  const [sel, setSel] = useState(Math.max(0, start ?? value));
 +  const moved = useRef(false);
@@ -3825,10 +4052,10 @@ index 0000000..63d369c
 +}
 diff --git a/src/themes/psp/order.ts b/src/themes/psp/order.ts
 new file mode 100644
-index 0000000..06da1eb
+index 0000000..ee036d1
 --- /dev/null
 +++ b/src/themes/psp/order.ts
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,159 @@
 +// The PSP lists the games of a Memory Stick by when they were put there, newest first; playing one does not move it.
 +// Steam keeps no installation date: what it calls "last played or installed" moves with every start. So the day is noted down when a game
 +// arrives. For games that were here before, the oldest thing in the game's own folder tells it (read through Decky's file list: names
@@ -3840,7 +4067,7 @@ index 0000000..06da1eb
 +import type { SortMode } from "../../settings";
 +import { isHere } from "./remote";
 +const KEY = "dht-psp-installed", FOUND = "dht-psp-installed-found-2", GONE = "dht-psp-installed-gone", OWN = "dht-psp-installed-own";
-+type Times = Record<string, number>;
++export type Times = Record<string, number>;
 +const load = (key: string): Times | null => { try { const v = JSON.parse(localStorage.getItem(key) ?? "null"); return v && typeof v === "object" ? v : null; } catch { return null; } };
 +const save = (key: string, v: Times) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* kept until Steam restarts */ } };
 +let kept: Times | null = null;
@@ -3955,11 +4182,38 @@ index 0000000..06da1eb
 +}
 +export const orderTurned = () => { try { return localStorage.getItem(TURNED) === "on"; } catch { return false; } };
 +export const saveOrder = (o: Order, turned = false) => { try { localStorage.setItem(CHOICE, o); if (turned) localStorage.setItem(TURNED, "on"); else localStorage.removeItem(TURNED); } catch { /* until the home is drawn again */ } };
++const WALL = "dht-psp-library-sort";
++/** The library page's own order: by name, unless chosen otherwise. */
++export const libraryOrder = (): { order: Order; turned: boolean } => { try { const v = JSON.parse(localStorage.getItem(WALL) ?? "null"); if (ORDERS.some(([id]) => id === v?.order)) return { order: v.order, turned: !!v.turned }; } catch { /* by name */ } return { order: "name", turned: false }; };
++export const saveLibraryOrder = (order: Order, turned: boolean) => { try { localStorage.setItem(WALL, JSON.stringify({ order, turned })); } catch { /* until the home is drawn again */ } };
 +const recent = (a: Game, b: Game) => b.lastPlayed - a.lastPlayed || a.name.localeCompare(b.name);
 +export function inOrder(games: Game[], o: Order, times: Times | null, turned = false): Game[] {
 +  if (o === "installed") return times ? byInstalled(games, times, turned) : games;
 +  const list = [...games].sort(o === "name" ? (a, b) => a.name.localeCompare(b.name) : o === "time" ? (a, b) => b.playtime - a.playtime || recent(a, b) : recent);
 +  return turned ? list.reverse() : list;
++}
++
++// ───────────── jumping through a list ─────────────
++const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], HOURS = [100, 50, 20, 10, 5, 1];
++const month = (t: number) => { if (!t || t <= OLDEST) return "Earlier"; const d = new Date(t * 1000); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
++/** What a game stands under in this order: its first letter, the month it was installed or played in, or its hours. */
++export function groupOf(g: Game, o: Order, times: Times | null): string {
++  if (o === "installed") return g.installed ? month(times?.[g.appid] ?? 0) : "Not Installed";
++  if (o === "played") return g.lastPlayed ? month(g.lastPlayed) : "Never";
++  if (o === "time") { const h = g.playtime / 60, n = HOURS.find((x) => h >= x); return n ? `${n}+ h` : g.playtime ? "< 1 h" : "None"; }
++  const c = (g.name ?? "").trim().normalize("NFKD").charAt(0).toUpperCase();
++  return /\p{L}/u.test(c) ? c : "#";
++}
++export const groupsOf = (games: Game[], o: Order, times: Times | null) => games.map((g) => groupOf(g, o, times));
++/** Where L1 / R1 leads: the start of this group (or of the one before, when one is already there) or of the next; -1 = nowhere. */
++export function stepGroup(groups: string[], at: number, d: number): number {
++  if (d > 0) { for (let i = at + 1; i < groups.length; i++) if (groups[i] !== groups[at]) return i; return -1; }
++  let i = at;
++  while (i > 0 && groups[i - 1] === groups[at]) i--;
++  if (i < at) return i;
++  if (!i) return -1;
++  for (i--; i > 0 && groups[i - 1] === groups[i];) i--;
++  return i;
 +}
 diff --git a/src/themes/psp/photo.tsx b/src/themes/psp/photo.tsx
 new file mode 100644
@@ -4058,37 +4312,36 @@ index 0000000..bfc1592
 +}
 diff --git a/src/themes/psp/place.ts b/src/themes/psp/place.ts
 new file mode 100644
-index 0000000..26456e9
+index 0000000..042fd98
 --- /dev/null
 +++ b/src/themes/psp/place.ts
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,34 @@
 +// Where one was in the menu. ThemeHub loads this theme anew every time one comes back from a game or from Steam's own pages, so this is
 +// kept outside of the theme (until Steam itself starts again).
 +import type { XItem } from "../Xmb";
 +
 +export interface Level { key?: string; label: string; items: XItem[]; sel: number }
 +/** An open folder: the row that opened it and the row selected in it. */
-+interface Step { key?: string; label: string; item?: string; at: number; /** what a search has found: no row leads there */ games?: number[] }
++interface Step { key?: string; label: string; item?: string; at: number }
 +interface Place { cat: string; steps: Step[] }
 +const kept = globalThis as { __pspXmbPlace?: Place; __pspXmbRows?: Record<string, string> };
 +
-+export const FOUND = "lib-found";
 +export const placeNow = () => kept.__pspXmbPlace;
 +/** Every folder keeps its row on the console, also after a look into another one or into another section. */
 +const rows = (kept.__pspXmbRows ??= {}), pathOf = (cat: string, stack: Level[]) => [cat, ...stack.map((l) => l.key ?? l.label)].join("/");
 +/** The row a folder that is opened now starts on: the one it was left on, if it is still there. */
 +export const rowIn = (cat: string, stack: Level[], key: string | undefined, label: string, items: XItem[]) => { const k = rows[`${pathOf(cat, stack)}/${key ?? label}`]; return k == null ? 0 : Math.max(0, items.findIndex((x) => x.key === k)); };
 +export function savePlace(cat: string, stack: Level[]) {
-+  stack.forEach((l, i) => { const k = l.items[l.sel]?.key; if (l.key !== FOUND && k != null) rows[pathOf(cat, stack.slice(0, i + 1))] = k; });
-+  kept.__pspXmbPlace = { cat, steps: stack.map((l) => ({ key: l.key, label: l.label, item: l.items[l.sel]?.key, at: l.sel, games: l.key === FOUND ? l.items.flatMap((x) => x.game?.appid ?? []) : undefined })) };
++  stack.forEach((l, i) => { const k = l.items[l.sel]?.key; if (k != null) rows[pathOf(cat, stack.slice(0, i + 1))] = k; });
++  kept.__pspXmbPlace = { cat, steps: stack.map((l) => ({ key: l.key, label: l.label, item: l.items[l.sel]?.key, at: l.sel })) };
 +}
 +/** Opens the same folders again, as far as they are there. `whole`: every one was, with the row that was selected; else some of it (pictures,
 + *  videos, downloads) may only not have been read yet. */
-+export function openAgain(place: Place, column: XItem[], find: (appids: number[]) => XItem[]): { stack: Level[]; whole: boolean } {
++export function openAgain(place: Place, column: XItem[]): { stack: Level[]; whole: boolean } {
 +  const stack: Level[] = [];
 +  let rows = column, whole = true;
 +  for (const s of place.steps) {
-+    const items = s.games ? find(s.games) : rows.find((x) => x.key === s.key)?.children?.();
++    const items = rows.find((x) => x.key === s.key)?.children?.();
 +    if (!items) return { stack, whole: false };
 +    const at = items.findIndex((x) => x.key === s.item);
 +    if (at < 0 && s.item) whole = false;
@@ -4154,10 +4407,10 @@ index 0000000..591d3a5
 +export function steamGet(url: string, later = false): Promise<any> { return new Promise((done, no) => { (later ? back : front).push({ url, back: later, done, no }); next(); }); }
 diff --git a/src/themes/psp/profile.tsx b/src/themes/psp/profile.tsx
 new file mode 100644
-index 0000000..da1da19
+index 0000000..455655a
 --- /dev/null
 +++ b/src/themes/psp/profile.tsx
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,216 @@
 +// PlayStation Network → Account: a PlayStation-style profile filled with your Steam account. Trophies are Steam achievements;
 +// their grade comes from Steam's rarity, the share of the game's players who have one (rarity.ts). All of a game's achievements earn its platinum.
 +import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
@@ -4211,6 +4464,8 @@ index 0000000..da1da19
 +const known = (g: Game) => { const k = kept[g.appid]; return !!k && k[2] >= g.lastPlayed && Date.now() / 1000 - k[2] < (k[6] === 1 ? 14 * 86400 : 300) && (asked.has(g.appid) || (achievements(g)?.unlocked ?? k[0]) === k[0]); };
 +const played = (lib: Library) => [...lib.byId.values()].filter((g) => !g.shortcut && g.lastPlayed > 0).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 400);
 +const store = () => { try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch { /* asked for again next time */ } };
++/** All of its trophies are earned, as far as it is known by now. */
++export const finished = (g: Game) => { const c = g.shortcut ? null : countOf(g); return !!c && c.total > 0 && c.unlocked >= c.total; };
 +/** Counts what Steam has just told about a game, so that the profile and the game's own list always agree. */
 +function note(appid: number) {
 +  const list = loadedAchievements(appid);
@@ -5938,10 +6193,10 @@ index 0000000..97a4281
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-folders.mjs b/tests/verify-psp-folders.mjs
 new file mode 100644
-index 0000000..995f286
+index 0000000..66a8539
 --- /dev/null
 +++ b/tests/verify-psp-folders.mjs
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,144 @@
 +// PSP look: Steam's collections are folders in the Memory Stick, before the games, and SELECT chooses which of them are shown.
 +import assert from "node:assert/strict";
 +import { chromium } from "playwright";
@@ -6040,11 +6295,17 @@ index 0000000..995f286
 +  await key("Enter", 700); await shot("open"); assert.equal(await select(), true); assert.deepEqual(await panel.locator("[role=button]").allInnerTexts(), ["Show Streamable", "Sort Games"], "inside a folder"); await key("Escape", 400); assert.equal(await panel.count(), 0); assert.ok(await p.locator(".dht-xmb-item .dht-xmb-game-icon").count(), "a folder opens on its games");
 +  await key("ArrowLeft", 500); assert.equal(await selected(), cols[0], "back to the folder");
 +  for (let i = 0; i < cols.length; i++) await key("ArrowDown", 200); const game = await selected(); assert.ok(!cols.includes(game)); await p.waitForTimeout(500); await shot("game");
-+  assert.equal(await select(), true); assert.equal(await panel.count(), 1); assert.deepEqual(await ticks(), [true], "one switch"); assert.deepEqual(await panel.locator("[role=button]").allInnerTexts(), ["Show Streamable", "Show Folders", "Sort Games"]); await shot("menu");
++  assert.equal(await select(), true); assert.equal(await panel.count(), 1); assert.deepEqual(await ticks(), [true, true], "two switches"); assert.deepEqual(await panel.locator("[role=button]").allInnerTexts(), ["Show Streamable", "Show Folders", "Show Duplicates", "Sort Games"]); await shot("menu");
++  { // Show Duplicates off: what is in a visible folder is only there; without that folder it is in the list again
++    const inCols = await p.evaluate((cols) => Object.fromEntries(window.__getThemeLibrary().collections.filter((c) => cols.includes(c.name)).map((c) => [c.name, c.games.map((g) => g.name)])), cols), inside = new Set(Object.values(inCols).flat()); assert.ok(names1.some((n) => inside.has(n)), "some are in a folder");
++    const flip = async () => { await key("ArrowDown"); await key("ArrowDown"); await key("Enter"); }; await flip(); assert.deepEqual(await ticks(), [true, false]); await key("Escape", 500); assert.deepEqual(await allGames(), names1.filter((n) => !inside.has(n))); assert.deepEqual((await folders()).length, cols.length); await shot("no-duplicates");
++    await p.evaluate(() => { window.__folders = window.__getThemeSettings().xmb; window.__updateTheme({ xmb: { ...window.__folders, collectionFolders: false } }); }); await p.waitForTimeout(500); assert.deepEqual(await allGames(), names1, "nothing disappears with its folder"); await p.evaluate(() => window.__updateTheme({ xmb: window.__folders })); await p.waitForTimeout(500);
++    for (let i = 0; i < 60 && (await selected()) !== cols[0]; i++) await key("ArrowUp", 50); assert.equal(await select(), true); await flip(); assert.deepEqual(await ticks(), [true, true]); await key("Escape", 500); assert.deepEqual(await allGames(), names1, "and all again"); for (let i = 0; i < 60 && (await selected()) !== game; i++) await key("ArrowDown", 50); assert.equal(await select(), true);
++  }
 +  await sub(); assert.ok(await title()); assert.deepEqual(await ticks(), [true, ...cols.map(() => true)], "the folders have a menu of their own"); await shot("panel");
 +  await key("ArrowDown", 120); await key("Enter"); // the first folder off: the panel stays, the list follows, the same game stays selected
 +  assert.equal(await panel.count(), 1); assert.deepEqual((await ticks()).slice(0, 2), [false, false]); assert.deepEqual(await folders(), cols.slice(1)); assert.equal(await selected(), game);
-+  await key("Escape", 350); assert.equal(await panel.locator('[data-selected="true"]').innerText(), "Show Folders", "back to the first menu"); await key("ArrowRight", 300); assert.equal((await ticks()).length, cols.length + 1, "right opens it, too"); await key("ArrowLeft", 300); assert.deepEqual(await ticks(), [true]);
++  await key("Escape", 350); assert.equal(await panel.locator('[data-selected="true"]').innerText(), "Show Folders", "back to the first menu"); await key("ArrowRight", 300); assert.equal((await ticks()).length, cols.length + 1, "right opens it, too"); await key("ArrowLeft", 300); assert.deepEqual(await ticks(), [true, true]);
 +  await key("Escape", 350); assert.equal(await panel.count(), 0); await key("ArrowLeft", 500);
 +  const stored = await p.evaluate(() => JSON.parse(localStorage.getItem("dht-psp-installed"))); assert.ok(Object.keys(stored).length > 2, "arrival times are kept");
 +  await p.evaluate((t) => localStorage.setItem("dht-psp-installed", JSON.stringify(Object.fromEntries(Object.entries(t).map(([k, v]) => [k, 4e9 - v])))), stored); // the opposite order
@@ -6271,11 +6532,11 @@ index 0000000..3937e49
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-library.mjs b/tests/verify-psp-library.mjs
 new file mode 100644
-index 0000000..355e058
+index 0000000..be40eb6
 --- /dev/null
 +++ b/tests/verify-psp-library.mjs
-@@ -0,0 +1,73 @@
-+// PSP look: the library as lists of the menu (600 games), and Steam's downloads in the format its client sends since 2026 and in the older one.
+@@ -0,0 +1,99 @@
++// PSP look: the library as a page of covers (600 games): filters, letters, search; letters in the Memory Stick; and Steam's downloads in the format its client sends since 2026 and in the older one.
 +import assert from "node:assert/strict";
 +import { chromium } from "playwright";
 +import { startPreviewServer } from "../preview/server.mjs";
@@ -6297,6 +6558,10 @@ index 0000000..355e058
 +  p.cat = async (n, dir) => { for (let i = 0; i < 9 && (await p.locator('.dht-xmb-cat[data-selected="true"]').getAttribute("data-name")) !== n; i++) await p.key(dir, 260); await p.waitForTimeout(300); };
 +  p.sel = () => p.locator('.dht-xmb-item[data-selected="true"]').getAttribute("data-name");
 +  p.to = async (n, dir = "ArrowDown") => { for (let i = 0; i < 14 && (await p.sel()) !== n; i++) await p.key(dir, 180); assert.equal(await p.sel(), n); };
++  p.pad = (button, ms = 300) => (button === 5 || button === 6 ? p.key(button === 5 ? "q" : "e", ms) : p.press13(button, ms));
++  p.press13 = (button, ms) => p.evaluate((button) => { const e = (n) => new CustomEvent(n, { detail: { button }, bubbles: true, cancelable: true }), at = document.querySelector(".dht-psp-library, .dht-xmb-item"); at.dispatchEvent(e("vgp_onbuttondown")); at.dispatchEvent(e("vgp_onbuttonup")); }, button).then(() => p.waitForTimeout(ms));
++  p.lib = async () => { const e = p.locator(".dht-psp-library"); if (!(await e.count())) return null; const d = await e.evaluate((x) => ({ ...x.dataset, name: x.querySelector(".dht-psp-library-name span")?.innerText ?? "", now: x.querySelector(".dht-psp-strip")?.dataset.now })); return { ...d, games: +d.games }; };
++  p.pickFilter = async (n) => { for (const d of ["ArrowLeft", "ArrowRight"]) for (let i = 0; i < 14 && (await p.lib()).filter !== n; i++) await p.key(d, 120); assert.equal((await p.lib()).filter, n); await p.waitForTimeout(200); };
 +  p.row = () => p.locator('.dht-xmb-item[data-selected="true"]').innerText();
 +  p.names = () => p.locator(".dht-xmb-item").evaluateAll((e) => e.map((x) => x.dataset.name));
 +  p.shot = (n) => shots && p.screenshot({ path: `${shots}-${n}.png` });
@@ -6307,23 +6572,45 @@ index 0000000..355e058
 +try {
 +  // on its own, so that nothing else runs while it is timed
 +  const small = await open(40), big = await open(600), time = {}, opened = {};
-+  for (const [n, p] of [["small", small], ["big", big]]) {
-+    await p.to("Library", "ArrowUp"); await p.key("Enter", 700); await p.to("All Games"); if (n === "big") await p.shot("library");
-+    opened[n] = await p.evaluate(async () => { const s = performance.now(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); return performance.now() - s; }); await p.waitForTimeout(900);
-+  }
-+  for (let i = 0; i < 2; i++) for (const [n, p] of [["small", small], ["big", big]]) time[n] = Math.min(time[n] ?? 1e9, await stepTime(p));
-+  console.log(`a step: ${time.small.toFixed(1)} ms with 40 games, ${time.big.toFixed(1)} ms with 600; opening the list ${opened.small.toFixed(0)} / ${opened.big.toFixed(0)} ms`);
-+  assert.ok(time.big < time.small * 1.6 + 2, "a long list is as quick as a short one"); assert.ok((await big.locator(".dht-xmb-item").count()) < 26, "only the rows around the selected one exist");
-+  await big.shot("all"); await small.close();
++  const enter = (p) => p.evaluate(async () => { const s = performance.now(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); return performance.now() - s; });
++  for (const [n, p] of [["small", small], ["big", big]]) { await p.to("Library", "ArrowUp"); opened[n] = await enter(p); await p.waitForTimeout(900); if (n === "big") await p.shot("library"); await p.key("Enter"); }
++  for (let i = 0; i < 2; i++) for (const [n, p] of [["small", small], ["big", big]]) { time[n] = Math.min(time[n] ?? 1e9, await stepTime(p)); for (let k = 0; k < 24; k++) await p.key("ArrowUp", 20); await p.key("ArrowDown", 200); }
++  console.log(`covers, a step: ${time.small.toFixed(1)} ms with 40 games, ${time.big.toFixed(1)} ms with 600; opening the page ${opened.small.toFixed(0)} / ${opened.big.toFixed(0)} ms`);
++  assert.ok(time.big < time.small * 1.6 + 2, "a long list is as quick as a short one"); assert.ok((await big.locator(".dht-psp-library-wall [role=button]").count()) < 40, "only the rows around the selected one exist");
++  for (const p of [small, big]) { while (await p.lib()) await p.key("Escape", 250); await p.to("Memory Stick™"); await p.key("Enter", 900); }
++  const list = {}; for (let i = 0; i < 2; i++) for (const [n, p] of [["small", small], ["big", big]]) list[n] = Math.min(list[n] ?? 1e9, await stepTime(p));
++  console.log(`Memory Stick, a step: ${list.small.toFixed(1)} / ${list.big.toFixed(1)} ms`); assert.ok(list.big < list.small * 1.6 + 2, "the list of the Memory Stick too"); assert.ok((await big.locator(".dht-xmb-item").count()) < 26);
++  await small.close();
 +  await Promise.all([(async () => {
-+    const p = big; assert.equal(await p.locator(".dht-destination").count(), 0, "not ThemeHub's page");
-+    await p.key("ArrowLeft", 500); assert.match(await p.row(), /600 games/);
-+    await p.to("Not Installed"); await p.key("Enter", 700); const l = await p.names(); assert.deepEqual(l, [...l].sort((a, b) => a.localeCompare(b)), "by name: there is no installation date"); await p.key("ArrowLeft", 500);
-+    await p.to("Search"); await p.key("Enter", 500); const box = p.locator(".dht-psp-text input"); await box.fill("zzzz"); await box.press("Enter"); await p.waitForTimeout(300); assert.match(await p.locator(".dht-psp-text-note").innerText(), /No game/);
-+    await box.fill("game 59"); await box.press("Enter"); await p.waitForTimeout(700); assert.equal(await box.count(), 0); const found = await p.names(); assert.ok(found.length > 3 && found.every((n) => /59/.test(n)), String(found));
-+    assert.deepEqual(found, [...found].sort((a, b) => a.localeCompare(b)), "by name");
-+    await p.evaluate((n) => { const g = window.__getThemeLibrary().all.find((x) => x.name === n); window.__libraryGame(g.appid).overview.installed = !g.installed; document.dispatchEvent(new Event("visibilitychange")); }, found.at(-1)); await p.waitForTimeout(4500);
-+    assert.deepEqual(await p.names(), found, "and still after the library was read again"); await p.key("ArrowLeft", 400); assert.equal(await p.sel(), "Search"); assert.deepEqual(p.errors, []);
++    const p = big, L1 = 5, R1 = 6, SELECT = 13, all = await p.evaluate(() => window.__getThemeLibrary().all.map((g) => ({ id: g.appid, name: g.name, installed: g.installed }))), group = (n) => { const c = n.trim().normalize("NFKD")[0].toUpperCase(); return /\p{L}/u.test(c) ? c : "#"; };
++    // the Memory Stick by name: L1 / R1 go from letter to letter, and the letters are shown for a moment
++    await p.pad(SELECT, 400); const rows = p.locator(".dht-psp-choice [aria-checked], .dht-psp-choice [role=menuitem], .dht-psp-choice [role=menuitemradio]"); assert.ok(await rows.count()); for (let i = 0; i < 6 && !/Sort Games/.test(await p.locator('.dht-psp-choice [data-selected="true"]').innerText()); i++) await p.key("ArrowDown", 120); await p.key("Enter", 400); await p.key("ArrowDown"); await p.key("ArrowDown"); await p.key("Enter", 400); await p.key("Enter", 500); while (await p.locator(".dht-psp-choice").count()) await p.key("Escape", 300);
++    for (let i = 0; i < 40; i++) await p.pad(L1, 30); await p.pad(R1, 500); let was = await p.sel(); assert.equal(await p.locator(".dht-psp-jump").getAttribute("data-now"), group(was)); await p.shot("stick");
++    for (let i = 0; i < 4; i++) { await p.pad(R1, 350); const now = await p.sel(); assert.notEqual(group(now), group(was), `${was} -> ${now}`); was = now; } const far = was; await p.pad(L1, 350); assert.notEqual(group(await p.sel()), group(far)); await p.pad(R1, 350); assert.equal(await p.sel(), far, "there and back");
++    await p.waitForTimeout(1800); assert.equal(await p.locator(".dht-psp-jump").count(), 0, "the letter goes again"); await p.key("ArrowLeft", 500);
++    // Library: filters first
++    await p.to("Library", "ArrowUp"); assert.match(await p.row(), /600 games/); await p.key("Enter", 900); assert.equal(await p.locator(".dht-destination").count(), 0, "not ThemeHub's page"); let l = await p.lib(); assert.equal(l.zone, "filter"); assert.equal(l.games, all.length); for (const b of [7, 8]) await p.press13(b, 300); assert.equal(await p.locator(".dht-psp-library").count(), 1, "L2 / R2 do not leave the theme");
++    await p.pickFilter("un"); l = await p.lib(); assert.equal(l.games, all.filter((g) => !g.installed).length); await p.pickFilter("in"); assert.equal((await p.lib()).games, all.filter((g) => g.installed).length); assert.ok((await p.locator(".dht-psp-library-filters").innerText()).includes("RPGs"), "the collections are filters"); await p.pickFilter("all");
++    // then the covers, letter by letter
++    await p.key("ArrowDown", 400); l = await p.lib(); assert.equal(l.zone, "wall"); for (let i = 0; i < 90 && (await p.lib()).zone === "wall"; i++) await p.key("ArrowUp", 40); assert.equal((await p.lib()).zone, "filter"); await p.key("Enter", 300); for (let i = 0; i < 40; i++) await p.pad(L1, 30); let seen = [group((await p.lib()).name)]; for (let i = 0; i < 40; i++) { await p.pad(R1, 60); const x = await p.lib(); assert.equal(x.now, group(x.name)); if (x.now !== seen.at(-1)) seen.push(x.now); }
++    assert.deepEqual(seen, [...new Set(all.map((g) => group(g.name)))].sort(), "every letter once, in order"); await p.shot("last");
++    for (let i = 0; i < 12 && (await p.lib()).zone !== "strip"; i++) await p.key("ArrowRight", 90); assert.equal((await p.lib()).zone, "strip", "to the right of the covers are the letters"); const from = (await p.lib()).now; await p.key("ArrowUp"); assert.notEqual((await p.lib()).now, from); await p.shot("strip"); await p.key("ArrowLeft"); assert.equal((await p.lib()).zone, "wall");
++    // □ searches inside of the filter, while typing
++    const box = p.locator(".dht-psp-library-find"); await p.key("x", 500); assert.equal((await p.lib()).zone, "find"); await p.keyboard.type("GAME 59", { delay: 20 }); await p.waitForTimeout(400); l = await p.lib(); assert.equal(l.games, all.filter((g) => /game/i.test(g.name) && /59/.test(g.name)).length); assert.ok(l.games > 3); await p.shot("search");
++    await p.key("ArrowDown", 400); l = await p.lib(); assert.equal(l.zone, "wall"); assert.match(l.name, /59/); await p.key("ArrowRight"); const chosen = (await p.lib()).name; await p.key("y", 500); assert.match(await p.locator(".dht-psp-options").innerText(), /Information/); await p.key("Escape", 400); assert.equal((await p.lib()).name, chosen, "△ and back");
++    await p.key("Escape", 400); assert.equal((await p.lib()).zone, "find"); await box.fill("zzzz"); await p.waitForTimeout(300); assert.match(await p.locator(".dht-psp-library-none").innerText(), /No game has this name/); await p.key("ArrowDown"); assert.equal((await p.lib()).zone, "find", "nothing to go to");
++    await box.fill(""); await p.waitForTimeout(300); assert.match(await p.locator(".dht-psp-library-filters").innerText(), /GAME 59/i, "what was looked for before"); await p.key("ArrowDown"); await p.key("Enter", 400); l = await p.lib(); assert.equal(l.zone, "wall"); assert.match(l.name, /59/); const kept = l.name;
++    // coming back from a game (ThemeHub loads the theme anew) is at the same place
++    await p.evaluate(() => window.__updateTheme({ theme: "switch" })); await p.waitForTimeout(500); await p.evaluate(() => window.__updateTheme({ theme: "psp" })); await p.locator(".dht-psp-library").waitFor(); await p.waitForTimeout(700); assert.equal((await p.lib()).name, kept);
++    await p.key("Escape", 400); await p.key("Escape", 400); l = await p.lib(); assert.equal(l.zone, "wall"); assert.equal(l.games, all.length); assert.equal(l.name, kept, "the one that was found stays selected");
++    // SELECT: another order, with its own groups; the Memory Stick keeps its own
++    await p.pad(SELECT, 500); assert.match(await p.locator(".dht-psp-choice").innerText(), /Sort Games/); await p.shot("sort"); for (let i = 0; i < 6; i++) await p.key("ArrowUp", 60); await p.key("ArrowDown"); await p.key("Enter", 400); await p.key("Enter", 500); while (await p.locator(".dht-psp-choice").count()) await p.key("Escape", 300);
++    assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem("dht-psp-library-sort")).order), "played"); assert.match((await p.lib()).now, /^(Never|Earlier|[A-Z][a-z]{2} \d{4})$/); for (let i = 0; i < 9; i++) await p.pad(L1, 80); await p.shot("months"); const first = (await p.lib()).now; await p.pad(R1, 300); assert.notEqual((await p.lib()).now, first, "from month to month");
++    // a game whose state changes stays where it is; information hides the page and gives it back
++    const name = (await p.lib()).name; await p.key("y", 500); await p.key("ArrowDown", 120); for (let i = 0; i < 5 && !/Information/.test(await p.locator(".dht-psp-options [data-selected=true], .dht-psp-options [aria-selected=true]").first().innerText().catch(() => "Information")); i++) await p.key("ArrowDown", 120);
++    await p.key("Escape", 400); assert.equal((await p.lib()).name, name);
++    await p.evaluate((n) => { const g = window.__getThemeLibrary().all.find((x) => x.name === n); window.__libraryGame(g.appid).overview.installed = !g.installed; document.dispatchEvent(new Event("visibilitychange")); }, name); await p.waitForTimeout(4500); assert.equal((await p.lib()).name, name, "still after the library was read again");
++    await p.key("Escape", 300); await p.key("Escape", 400); assert.equal(await p.lib(), null, "○ closes it"); assert.equal(await p.sel(), "Library"); assert.deepEqual(p.errors, []);
 +  })(), ...[false, true].map(async (flat) => {
 +    const p = await open(0, flat), cmd = () => p.evaluate(() => window.__cmd.splice(0)), to = flat ? [] : ["0"];
 +    const name = (id) => p.evaluate((id) => window.__libraryGame(id)?.name, id), [a, b, c, d] = [await name(1001), await name(1002), await name(1004), await name(1005)];
@@ -6350,7 +6637,7 @@ index 0000000..355e058
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-menus.mjs b/tests/verify-psp-menus.mjs
 new file mode 100644
-index 0000000..afe11e0
+index 0000000..d691bec
 --- /dev/null
 +++ b/tests/verify-psp-menus.mjs
 @@ -0,0 +1,64 @@
@@ -6389,7 +6676,7 @@ index 0000000..afe11e0
 +    await p.keyboard.press("Escape"); await p.waitForTimeout(70); assert.equal(await p.locator(".dht-psp-ghost").count(), 1, "the panel fades away"); await p.waitForTimeout(500);
 +    assert.equal(await p.locator(".dht-psp-ghost, .dht-psp-options").count(), 0); assert.ok(Math.abs(x0 - (await x(cur))) < 1); assert.equal(await opacity(p.locator('.dht-xmb-item[data-selected="false"]').first()), 1); assert.equal(await opacity(p.locator(".dht-xmb-statusbox")), 1);
 +    // from the menu to a list: one panel, nothing moves back in between
-+    await sort(p); assert.equal(await p.locator(".dht-psp-ghost").count(), 0); assert.ok(Math.abs(x0 - (await x(cur)) - 20 * u) < 2); await p.key("Escape", 300); assert.equal(await p.locator(".dht-psp-choice [role=button]").count(), 3, "back to what SELECT opened"); await p.key("Escape", 500);
++    await sort(p); assert.equal(await p.locator(".dht-psp-ghost").count(), 0); assert.ok(Math.abs(x0 - (await x(cur)) - 20 * u) < 2); await p.key("Escape", 300); assert.equal(await p.locator(".dht-psp-choice [role=button]").count(), 4, "back to what SELECT opened"); await p.key("Escape", 500);
 +    // the information page: in the middle of the screen as on the console, and no trailer goes on behind it
 +    await p.evaluate(() => window.__updateTheme({ trailers: { ...window.__getThemeSettings().trailers, preview: true } })); await p.waitForTimeout(3600); assert.equal(await cur.locator("video").count(), 1, "the icon's trailer");
 +    await p.key("y", 400); await pick("Information"); assert.equal(await p.locator(".dht-xmb-item video").count(), 0, "it stops"); await p.shot("info");
@@ -6644,10 +6931,10 @@ index 0000000..a76fa9c
 +try { await Promise.all([run(false), run(true)]); console.log("PSP reinstall OK"); } finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-return.mjs b/tests/verify-psp-return.mjs
 new file mode 100644
-index 0000000..55701f0
+index 0000000..7926ddd
 --- /dev/null
 +++ b/tests/verify-psp-return.mjs
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,44 @@
 +// PSP look: coming back to the menu (from a game, or from Steam's own pages) opens the same folders again, on the same row.
 +import assert from "node:assert/strict";
 +import { chromium } from "playwright";
@@ -6661,6 +6948,7 @@ index 0000000..55701f0
 +  p.sel = () => p.locator('.dht-xmb-item[data-selected="true"]').getAttribute("data-name"); p.catNow = () => p.locator('.dht-xmb-cat[data-selected="true"]').getAttribute("data-name");
 +  p.cat = async (n) => { for (const d of ["ArrowLeft", "ArrowRight"]) for (let i = 0; i < 9 && (await p.catNow()) !== n; i++) await p.key(d, 260); assert.equal(await p.catNow(), n); await p.waitForTimeout(300); };
 +  p.to = async (n) => { for (const d of ["ArrowDown", "ArrowUp"]) for (let i = 0; i < 14 && (await p.sel()) !== n; i++) await p.key(d, 150); assert.equal(await p.sel(), n); };
++  p.cover = () => p.locator(".dht-psp-library-name span").first().innerText({ timeout: 2000 }).catch(() => null);
 +  p.where = async () => [await p.catNow(), await p.sel(), await p.locator('.dht-xmb-parent[data-open="true"]').getAttribute("data-name", { timeout: 1000 }).catch(() => null)];
 +  p.away = async (change) => { await p.evaluate(() => window.__updateTheme({ theme: "switch" })); await p.waitForTimeout(400); if (change) await p.evaluate(change); await p.evaluate(() => window.__updateTheme({ theme: "psp" })); await p.locator(".dht-xmb-item").first().waitFor(); await p.waitForTimeout(900); };
 +  p.same = async (what, change, inside = true) => { const before = await p.where(); await p.away(change); assert.deepEqual(await p.where(), before, what); if (inside) assert.ok(before[2], `${what}: a folder was open`); return before; };
@@ -6674,9 +6962,9 @@ index 0000000..55701f0
 +    await p.key("ArrowLeft", 500); assert.equal(await p.sel(), "Memory Stick™"); await p.away(); assert.equal(await p.locator(".dht-xmb-parents").count(), 0, "a closed folder stays closed"); assert.equal(await p.sel(), "Memory Stick™");
 +    // every folder keeps its row, also after a look into another section, and after ThemeHub has loaded the theme anew
 +    const left = await p.evaluate(() => globalThis.__pspXmbRows["game/ms"]); assert.ok(left); await p.key("ArrowRight", 500); await p.key("ArrowLeft", 500); await p.key("Enter", 700); assert.ok((await p.sel()) !== game && !!(await p.sel())); const kept = await p.sel(); await p.key("ArrowLeft", 500); await p.key("Enter", 700); assert.equal(await p.sel(), kept, "the folder opens where it was left");
-+    await p.key("ArrowLeft", 500); await p.to("Library"); await p.key("Enter", 700); await p.key("ArrowDown"); const inLib = await p.sel(); await p.key("ArrowLeft", 500); await p.to("Memory Stick™"); await p.key("Enter", 700); assert.equal(await p.sel(), kept, "each its own"); await p.key("ArrowLeft", 500); await p.to("Library"); await p.key("Enter", 700); assert.equal(await p.sel(), inLib); await p.key("ArrowLeft", 500); await p.to("Memory Stick™");
++    await p.key("ArrowLeft", 500); await p.to("Library"); await p.key("Enter", 700); await p.key("Enter"); await p.key("ArrowRight"); const inLib = await p.cover(); assert.ok(inLib); await p.key("Escape"); await p.key("Escape", 500); await p.to("Memory Stick™"); await p.key("Enter", 700); assert.equal(await p.sel(), kept, "each its own"); await p.key("ArrowLeft", 500); await p.to("Library"); await p.key("Enter", 700); await p.key("Enter"); assert.equal(await p.cover(), inLib); await p.key("Escape"); await p.key("Escape", 500); await p.to("Memory Stick™");
 +    // one that was started meanwhile is at another place in the list: the game counts, not the number
-+    await p.evaluate(() => { const e = new CustomEvent("vgp_onbuttondown", { detail: { button: 13 }, bubbles: true, cancelable: true }); document.querySelector(".dht-xmb-item").dispatchEvent(e); }); await p.waitForTimeout(400); await p.key("ArrowDown"); await p.key("ArrowDown"); await p.key("Enter", 400); await p.key("ArrowDown"); await p.key("Enter", 400); await p.key("Enter", 500);
++    await p.evaluate(() => { const e = new CustomEvent("vgp_onbuttondown", { detail: { button: 13 }, bubbles: true, cancelable: true }); document.querySelector(".dht-xmb-item").dispatchEvent(e); }); await p.waitForTimeout(400); for (let i = 0; i < 3; i++) await p.key("ArrowDown"); await p.key("Enter", 400); await p.key("ArrowDown"); await p.key("Enter", 400); await p.key("Enter", 500);
 +    await p.key("Enter", 700); for (let i = 0; i < 7; i++) await p.key("ArrowDown", 150); const name = await p.sel(); await p.evaluate((n) => { window.__game = window.__getThemeLibrary().all.find((g) => g.name === n).appid; }, name);
 +    await p.same("a game that moved up in the list", () => { const o = window.__libraryGame(window.__game).overview; o.rt_last_time_played = o.rt_last_time_played_or_installed = o.rt_last_time_locally_played = Math.floor(Date.now() / 1000); });
 +    assert.deepEqual(p.errors, []); await p.close();
@@ -6685,8 +6973,8 @@ index 0000000..55701f0
 +    await p.key("ArrowLeft", 500); await p.key("ArrowLeft", 500); await p.cat("Photo"); await p.key("Enter", 700); await p.key("Enter", 700); await p.key("ArrowDown"); await p.key("ArrowDown"); await p.same("a picture");
 +    assert.deepEqual(p.errors, []); await p.close();
 +  })(), (async () => {
-+    const p = await open(); await p.cat("Game"); await p.to("Library"); await p.key("Enter", 700); await p.to("Search"); await p.key("Enter", 500); const box = p.locator(".dht-psp-text input"); await box.fill("a"); await box.press("Enter"); await p.waitForTimeout(700); await p.key("ArrowDown"); await p.key("ArrowDown");
-+    await p.same("what a search has found"); await p.key("ArrowLeft", 500); assert.equal(await p.sel(), "Search"); await p.key("ArrowLeft", 500); await p.cat("Network"); await p.same("a section without an open folder", undefined, false);
++    const p = await open(); await p.cat("Game"); await p.to("Library"); await p.key("Enter", 700); await p.key("x", 500); await p.keyboard.type("a"); await p.waitForTimeout(300); await p.key("ArrowDown"); await p.key("ArrowRight"); const found = await p.cover(); assert.ok(found); await p.away(); assert.equal(await p.cover(), found, "what a search has found");
++    for (let i = 0; i < 5 && (await p.locator(".dht-psp-library").count()); i++) await p.key("Escape", 400); assert.equal(await p.sel(), "Library"); await p.away(); assert.equal(await p.locator(".dht-psp-library").count(), 0, "a closed library stays closed"); await p.cat("Network"); await p.same("a section without an open folder", undefined, false);
 +    assert.deepEqual(p.errors, []); await p.close();
 +  })()]);
 +  console.log("PASS PSP return to the same place");

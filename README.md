@@ -31,8 +31,12 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
   the theme has no page for, such as a product key
 - games are listed by the date their folder was created, read through Decky; Steam itself keeps no installation date
 - △ → **Delete** on an installed Steam game asks like the console ("No" is chosen) and lets Steam uninstall it
-- **Library** opens as lists of the menu, not as a separate page: all, installed, not installed and non-Steam games, a search and your
-  collections. Only the rows on the screen are drawn, so 600 games scroll like 40
+- **Library** opens a page of covers. First the filters (all, installed, not installed, never played, finished, streamable, non-Steam and
+  your collections), then the games: **L1 / R1** or the letters at the right edge jump through them, **□** searches inside the chosen
+  filter while you type, **△** opens the game's menu and **SELECT** sorts the page on its own (by date the jumps go by month). Only the
+  covers on the screen are drawn, so 600 games scroll like 40
+- **L1 / R1** jump by letter, month or hours in the Memory Stick too, depending on how it is sorted
+- **SELECT** → **Show Duplicates** off: a game that is in a visible folder of the Memory Stick is not listed below the folders again
 - **Network → Downloads**: the running download, the queue and every game with an update (not the finished ones), each with the console's white bar. ✕ opens the
   console's download page (start, pause, cancel); **Update All** queues every update. When Steam stops a download, the reason
   is shown (not enough free disk space, no connection…), in the menu, in the list and when you press ✕ on the game
