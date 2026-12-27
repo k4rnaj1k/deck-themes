@@ -63,6 +63,10 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
   In a game's list the earned ones come first, the most common at the top; □ leaves only those not earned yet, and △ picks one achievement set (the base game, each expansion) when it has several.
 - **Few requests to Steam**: rarity, sets, news and artwork addresses are asked for one after the other with pauses, kept for a while,
   and not at all for some time if Steam says it was too much
+- **Startup screen**: once after Steam has started, light runs along thin lines past the name "Steam Deck", takes the month's colour
+  and opens onto the menu, in the steps and times of the PSP's own start. Drawn and composed for this theme. Any button skips it;
+  Settings → Theme Settings → Startup Screen turns it off, and a video picked under Theme Options → Startup video for this skin
+  replaces it
 - **Video** with the console's list and player, its buttons and its control panel after firmware 6.61: elapsed time and length (and what is
   left), left / right wind back and forward in three speeds, up / down change the speed, □ is Scene Search, △ the control panel with
   Go To, screen mode, frame advance, A-B repeat, help and more

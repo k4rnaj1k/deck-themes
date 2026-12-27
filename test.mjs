@@ -29,11 +29,12 @@ const code = `if(!window.__noDecky){${stubs.outputFiles[0].text};window.DFL=S.ui
 const sha = createHash("sha256").update(code).digest("hex");
 const { startPreviewServer } = await import(pathToFileURL(join(hub, "preview/server.mjs")).href);
 const { server, url } = await startPreviewServer(0), browser = await chromium.launch();
-async function open(noDecky, before) {
+async function open(noDecky, before, startup) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } }), errors = [];
   page.setDefaultTimeout(8000);
   page.on("pageerror", (e) => errors.push(e.message));
   if (noDecky) await page.addInitScript(() => { window.__noDecky = true; });
+  if (!startup) await page.addInitScript(() => localStorage.setItem("dht-psp-startup", "off"));
   if (before) await page.addInitScript(before);
   await page.route("**/themes/psp-xmb/native.js", (r) => r.fulfill({ contentType: "text/javascript", body: code }));
   await page.goto(url);
@@ -262,5 +263,47 @@ try {
     assert.equal((await toast())[0][0], false, "another theme has ThemeHub's own notice");
     assert.deepEqual(errors, []);
     console.log("PASS start screen and PS button");
+  })(), (async () => {
+    // ───── the start-up sequence ─────
+    const intro = (page) => page.locator(".dht-psp-startup"), gone = (page, timeout) => intro(page).waitFor({ state: "detached", timeout });
+    const again = async (page) => { const mine = await page.evaluate(() => window.__getThemeSettings().activeTheme); await page.evaluate(() => window.__updateTheme({ theme: "switch" })); await page.waitForTimeout(150); await page.evaluate((a) => window.__updateTheme({ theme: "native", activeTheme: a }), mine); await page.locator("[data-psp-xmb] .dht-xmb-item").first().waitFor(); await page.waitForTimeout(300); };
+    await Promise.all([(async () => {
+      const { page, errors } = await open(false, null, true);
+      assert.equal(await intro(page).getAttribute("data-kind"), "drawn"); await page.waitForTimeout(700); await shot(page, "native-startup");
+      await gone(page, 6000); assert.equal(await selected(page), "Game");
+      await again(page); assert.equal(await intro(page).count(), 0, "once after a start of Steam, not on every return to the home");
+      // switched off and on again in the settings: it is shown at once; any button ends it and does nothing else
+      await page.locator("[data-psp-xmb]").click({ position: { x: 900, y: 700 } }); await key(page, "ArrowDown"); await key(page, "ArrowUp");
+      for (let i = 0; i < 9 && (await selected(page)) !== "Settings"; i++) await key(page, "ArrowLeft", 250);
+      const row = async (name) => { const label = () => page.locator('.dht-xmb-item[data-selected="true"]').innerText(); for (let i = 0; i < 14 && !(await label()).includes(name); i++) await key(page, "ArrowDown", 220); assert.ok((await label()).includes(name), name); };
+      await row("Theme Settings"); await key(page, "Enter", 600); await row("Startup Screen");
+      const choose = async (k) => { await key(page, "Enter", 500); await key(page, k, 200); await key(page, "Enter", 400); };
+      await choose("ArrowUp"); assert.equal(await page.evaluate(() => localStorage.getItem("dht-psp-startup")), "off"); assert.equal(await intro(page).count(), 0);
+      await choose("ArrowDown"); assert.equal(await page.evaluate(() => localStorage.getItem("dht-psp-startup")), null); assert.equal(await intro(page).count(), 1, "shown after it is switched on");
+      await page.waitForTimeout(600); await key(page, "ArrowLeft", 450); assert.equal(await intro(page).count(), 0, "a button ends it"); await row("Startup Screen");
+      assert.deepEqual(errors, []);
+    })(), (async () => {
+      // a video chosen in ThemeHub's own menu inside this theme takes its place; one that cannot be played leaves the drawn one
+      for (const good of [true, false]) {
+        const { page, errors } = await open(false);
+        await page.evaluate(async (good) => {
+          let url = "data:video/webm;base64,AAAA";
+          if (good) { const c = document.createElement("canvas"); c.width = 64; c.height = 40; const x = c.getContext("2d"), r = new MediaRecorder(c.captureStream(30), { mimeType: "video/webm" }), parts = []; r.ondataavailable = (e) => parts.push(e.data); const done = new Promise((f) => { r.onstop = f; }); r.start(); for (let i = 0; i < 40; i++) { x.fillStyle = `hsl(${i * 9},90%,50%)`; x.fillRect(0, 0, 64, 40); await new Promise((f) => setTimeout(f, 30)); } r.stop(); await done; url = URL.createObjectURL(new Blob(parts, { type: "video/webm" })); }
+          window.__introVideoUrls = { "0123456789abcdef01234567.webm": url }; delete window.__pspXmbStarted; localStorage.removeItem("dht-psp-startup");
+          window.__updateTheme({ skinIntroVideos: { '["psp",""]': "0123456789abcdef01234567.webm" } });
+        }, good);
+        await again(page); if (good) assert.equal(await intro(page).getAttribute("data-kind"), "video"); else await page.locator('.dht-psp-startup[data-kind="drawn"]').waitFor();
+        await gone(page, 7000); assert.deepEqual(errors, []); await page.close();
+      }
+    })(), (async () => {
+      // never over a running game, without animations, or besides ThemeHub's own start picture
+      const { page, errors } = await open(false);
+      const tries = async (before) => { await page.evaluate((b) => { delete window.__pspXmbStarted; localStorage.removeItem("dht-psp-startup"); new Function(b)(); }, before); await again(page); return intro(page).count(); };
+      assert.equal(await tries("const d = { ...window.DFL, Router: { MainRunningApp: { appid: 5 } } }; Object.defineProperty(window, 'DFL', { get: () => d, set() {}, configurable: true })"), 0, "a game runs");
+      assert.equal(await tries("delete window.DFL; window.__updateTheme({ animations: false })"), 0, "no animations");
+      assert.equal(await tries('window.__updateTheme({ animations: true, startupSplash: "a.bmp" })'), 0, "ThemeHub's own");
+      assert.equal(await tries('window.__updateTheme({ startupSplash: "" })'), 1); assert.deepEqual(errors, []);
+    })()]);
+    console.log("PASS start-up sequence");
   })()]);
 } finally { await browser.close(); server.closeAllConnections(); server.close(); }

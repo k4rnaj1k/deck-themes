@@ -10,11 +10,14 @@ import { musicPlayer } from "themehub-src/musicPlayer";
 import { refreshThemes } from "themehub-src/engine/registry";
 import { refreshPresets } from "themehub-src/presets";
 import { closeAudio, fmtDate, fmtTime, refreshPacks } from "themehub-src/steam";
+import { hex } from "themehub-src/color";
 import { setUiDocument } from "themehub-src/cssvars";
 import { XmbHome } from "themehub-src/themes/Xmb";
 import { host, localModal, syncSettings } from "host-bridge";
 import { batteryBars, batteryDrawing, CHARGE_HOLD } from "themehub-src/themes/psp/battery";
 import { PSP_FAMILY, PSP_FONT_FACE } from "themehub-src/themes/psp/font";
+import { PspStartup } from "themehub-src/themes/psp/startup";
+import { PSP_STOCK_MONTHS } from "themehub-src/themes/psp/stock";
 import { pspToasts } from "themehub-src/themes/psp/trophyToast";
 import { startShell } from "./shell.js";
 
@@ -28,6 +31,9 @@ function start() {
     try { void Promise.resolve(load()).catch(() => {}); } catch { /* the home works without them */ }
   }
 }
+
+/** The colour the home comes up in: the chosen one, or the month's. */
+const startColor = (s: any) => (s.xmb.pspColor < 0 && /^#/.test(s.tint) ? hex(s.tint) : PSP_STOCK_MONTHS[s.xmb.pspColor >= 0 ? s.xmb.pspColor : new Date().getMonth()].grid[4]);
 
 /** The clock and the battery as the home shows them, for the question over a running game. */
 const status = {
@@ -77,6 +83,7 @@ function Home({ home }: { home: any }) {
           <StageHost>
             <XmbHome variant="psp" />
             <MenuView menu={menu} variant="psp" />
+            <PspStartup host={hostSettings} color={startColor(settings)} />
           </StageHost>
         </HomeCtx.Provider>
       </ThemeActivity.Provider>
