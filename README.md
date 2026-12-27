@@ -41,7 +41,9 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
   console's download page (start, pause, cancel); **Update All** queues every update. When Steam stops a download, the reason
   is shown (not enough free disk space, no connection…), in the menu, in the list and when you press ✕ on the game
 - **Other plugins**: a Decky plugin with a page of its own can have a row under PlayStation Store, and its downloads are listed in
-  Network → Downloads with Steam's. How a plugin joins in is described in `src/themes/psp/partners.ts`, in the patch
+  Network → Downloads with Steam's. How a plugin joins in is described in `src/themes/psp/partners.ts`, in the patch.
+  Its pages can also match the menu: `src/themes/psp/look.ts` tells the colour, the wave, the wallpaper and the letters in use.
+  Deleting a game that such a plugin added can delete its files too; the question then says which
 - **SteamGridDB**: pictures you choose with the SteamGridDB plugin are used first, and △ on a game → Change Artwork opens its page when it
   is installed. Settings → Theme Settings → Artwork → SteamGridDB fills in icons, backgrounds and logos for all your games by itself. That
   needs your own free API key (steamgriddb.com → Preferences → API). The key is stored unencrypted on the Deck and sent only to

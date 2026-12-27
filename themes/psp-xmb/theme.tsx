@@ -18,6 +18,7 @@ import { batteryBars, batteryDrawing, CHARGE_HOLD } from "themehub-src/themes/ps
 import { PSP_FAMILY, PSP_FONT_FACE } from "themehub-src/themes/psp/font";
 import { PspStartup } from "themehub-src/themes/psp/startup";
 import { PSP_STOCK_MONTHS } from "themehub-src/themes/psp/stock";
+import { lookActive } from "themehub-src/themes/psp/look";
 import { pspToasts } from "themehub-src/themes/psp/trophyToast";
 import { startShell } from "./shell.js";
 
@@ -56,6 +57,8 @@ function Home({ home }: { home: any }) {
   useEffect(() => { // the start screen and the PS button's question live on after the home is gone
     const at = box.current!;
     setUiDocument(at.ownerDocument); // --dht- variables, sounds and timers belong to the window the home is drawn in
+    const which = () => { const s = host.getSettings(); return `${s.theme}/${s.activeTheme}`; }, mine = which();
+    lookActive(() => which() === mine && host.getSettings().enabled !== false); // other plugins' pages follow this theme only while it is chosen
     shell.current = startShell({ settings: () => host.getSettings(), face: PSP_FONT_FACE, toasts: pspToasts, status });
     shell.current.mount(at.ownerDocument, PSP_FAMILY);
     return () => shell.current?.unmount();

@@ -853,7 +853,7 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..6296369 100644
+index c51796f..fbfd2e0 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
 @@ -1,3 +1,4 @@
@@ -861,7 +861,7 @@ index c51796f..6296369 100644
  import { t as localText } from "../i18n";
  import {useGameBackgroundPicker,useGameBackground,GameBackgroundLayer} from "../gameBackgrounds";
  import {pspFallbackIcon} from "./pspFallbackIcons";
-@@ -12,25 +13,64 @@ import { frameLoop, useThemeActive } from "../performance";
+@@ -12,25 +13,65 @@ import { frameLoop, useThemeActive } from "../performance";
  import { openDestination } from "../destinations";
  // XrossMediaBar for the PS3 and PSP themes: a horizontal category bar
  // crossing a vertical item list, over a month-coloured gradient and wave.
@@ -892,6 +892,7 @@ index c51796f..6296369 100644
 +import { batteryBars, batteryDrawing, useSteadyBattery } from "./psp/battery";
 +import { PspBatteryPage, PspInfoPage, PspQuestionPage, PspTextDialog } from "./psp/dialogs";
 +import { PspDownloadPage, PspPartnerDownloadPage } from "./psp/download";
++import { shareLook } from "./psp/look";
 +import { isListed, partnerLine, partnerNews, usePartners } from "./psp/partners";
 +import { PspVolume } from "./psp/volume";
 +import { friendItems, friendPicture, friendRows, openChat, useFriendNews } from "./psp/friends";
@@ -933,7 +934,7 @@ index c51796f..6296369 100644
  import { fmtClock, MusicAlbum, musicPlaybackItems, musicPlayer, useMusic, usePlayer } from "../musicPlayer";
  import { HudArt, Ps3Notifications, XmbBar, XmbBusy, XmbInfoBar, XmbMusicScreen } from "./XmbHud";
  import {Ps3Pointers} from './Ps3Pointers';
-@@ -80,14 +120,19 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
+@@ -80,14 +121,19 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
  
  type Variant = "ps3" | "psp";
  
@@ -957,7 +958,7 @@ index c51796f..6296369 100644
    if(variant==="psp" && name==="music") return <svg viewBox="0 0 64 64" style={style} aria-hidden="true"><defs><linearGradient id="pspNote" x2="0" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#bfc0c1"/></linearGradient></defs><path d="M28 5 L52 10 V45 C52 57 32 62 32 51 C32 45 40 41 47 42 V17 L33 13 V48 C33 60 12 65 12 54 C12 47 21 43 28 45 Z" fill="url(#pspNote)" stroke="#efefef" strokeWidth="1"/></svg>;
    if(variant==="psp" && (name==="globe"||name==="network")) return <svg data-icon-source="authored-fallback" viewBox="0 0 64 64" style={style} aria-hidden="true"><g fill="none" stroke="#eee" strokeWidth="3"><circle cx="32" cy="32" r="25"/><ellipse cx="32" cy="32" rx="11" ry="25"/><path d="M7 32h50M12 18h40M12 46h40"/></g></svg>;
    const recreated=PS3_ICONS[name];
-@@ -149,7 +194,7 @@ function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fa
+@@ -149,7 +195,7 @@ function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fa
    return failed===src?<>{fallback}</>:<img src={src} alt="" data-icon-source={source} data-dht-from-skin={source === "skin" ? "" : undefined} style={style} onError={()=>setFailed(src)}/>;
  }
  
@@ -966,7 +967,7 @@ index c51796f..6296369 100644
    key: string;
    label: string;
    sub?: string;
-@@ -158,14 +203,29 @@ interface XItem {
+@@ -158,14 +204,29 @@ interface XItem {
    visual?: XmbVisual; // theme-supplied state picture (loading…), only when the theme has one
    game?: Game;
    image?: string; // picture icon (screenshots)
@@ -997,7 +998,7 @@ index c51796f..6296369 100644
    key: string;
    label: string;
    icon: IconName;
-@@ -174,7 +234,7 @@ interface XCat {
+@@ -174,7 +235,7 @@ interface XCat {
    start?: number;
  }
  
@@ -1006,7 +1007,7 @@ index c51796f..6296369 100644
  const LAYOUT = {
    ps3: {
      catY: 0.27,
-@@ -232,33 +292,57 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
+@@ -232,33 +293,57 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
  
  /** The PSP's own proportions, measured on console screenshots (480 × 272) and fitted to the
   *  screen. TV mode's safe margins shrink the stage, so they are respected automatically; its
@@ -1079,7 +1080,7 @@ index c51796f..6296369 100644
  // ───────────── background ─────────────
  function nightFactor(d: Date) {
    // Darker late at night, brightest mid-day (the PS3 dims through the day).
-@@ -267,7 +351,7 @@ function nightFactor(d: Date) {
+@@ -267,7 +352,7 @@ function nightFactor(d: Date) {
    return 0.18 + 0.82 * day;
  }
  
@@ -1088,13 +1089,15 @@ index c51796f..6296369 100644
    const surface = styleOf(useSettings(), "ps3");
    const themeBackground = surface<boolean>("themeBackground");
    const themeEffects = surface<boolean>("themeEffects");
-@@ -292,9 +376,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -292,9 +377,13 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
    const bg =
      variant === "ps3"
        ? `radial-gradient(ellipse at 30% 35%, ${rgb(lighten(mid, 0.12))} 0%, transparent 60%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(mid)} 55%, ${rgb(bot)} 100%)`
 -      : `radial-gradient(ellipse at 48% 30%, rgba(255,255,255,0.14), transparent 62%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(top)} 22%, ${rgb(mix(top, bot, 0.5))} 68%, ${rgb(bot)} 100%)`;
 +      : `url("${pspBackdrop(palette)}") center / 100% 100% no-repeat, ${rgb(palette.grid[4])}`;
 +  const pspWave = useMemo(() => pspSheetWave(palette.sheet), [palette]);
++  const shared = userWall ?? (skin && !(skin as { stock?: boolean }).stock ? skin.slides?.[0] ?? skin.backgrounds[0] ?? null : null); // for other plugins' pages, see psp/look
++  useEffect(() => { if (variant === "psp") shareLook(palette, shared && backgroundMediaKind(shared) === "image" ? shared : null, getSettings().animations); }, [variant, palette, shared, getSettings().animations]);
 +  const drawnWave = <AnimCanvas className="dht-xmb-wave" half={variant === "psp"} width={W} height={H} animate={animate} fps={30} draw={variant === "ps3" ? drawPs3Wave : pspWave} deps={[palette]} style={variant === "psp" ? { mixBlendMode: "plus-lighter" } : undefined} />;
    const slideshow = slides.length ? (
 -    <XmbSlides urls={slides} animate={animate} fx={fx} staticSlides={!!skin?.staticSlides} fallback={wall ? <BackgroundMedia src={wall} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} /> : (cssWave ? <AnimCanvas className="dht-xmb-wave" width={W} height={H} animate={animate} fps={30} draw={variant === "ps3" ? drawPs3Wave : drawPspWave} /> : null)} />
@@ -1102,7 +1105,7 @@ index c51796f..6296369 100644
    ) : null;
    return (
      <div style={{ position: "absolute", inset: 0 }}>
-@@ -317,9 +403,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -317,9 +406,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
            {/* your own wallpaper is dimmed for legibility; a theme's background is shown as the console shows it */}
            {userWall && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)" }} />}
          </>
@@ -1113,7 +1116,7 @@ index c51796f..6296369 100644
      </div>
    );
  }
-@@ -460,38 +544,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
+@@ -460,38 +547,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
    ctx.globalCompositeOperation = "source-over";
  }
  
@@ -1152,7 +1155,7 @@ index c51796f..6296369 100644
  /** A .ctf's own font (its .pgf, converted to TrueType by the backend) for the XMB's text. */
  const loadedFonts = new Map<string, Promise<string | null>>();
  function useThemeFont(font: { name: string; ttf: string } | null) {
-@@ -634,8 +686,12 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
+@@ -634,8 +689,12 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
    );
  }
  
@@ -1167,7 +1170,7 @@ index c51796f..6296369 100644
    const { W, H } = useStage();
    const date = fmtDate(now);
    // The clock is drawn at the layout's size: the console's date and time are about 8.9 layout units per character at object scale 1.
-@@ -644,7 +700,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -644,7 +703,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
    const clockText = `${date} ${fmtTime(now, h24)}`;
    const spanRef = useRef<HTMLSpanElement>(null);
    const [{ fit, ls }, setFitting] = useState({ fit: 1, ls: 0 });
@@ -1176,7 +1179,7 @@ index c51796f..6296369 100644
    useEffect(() => {
      const measure = () => {
        const el = spanRef.current;
-@@ -655,7 +711,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -655,7 +714,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        if (!w) return;
        const n = clockText.length, natural = (w - ls * n) / fit; // the width at fit 1 without spacing
        const want = CLOCK_CHAR * n * clockU * clockK;
@@ -1185,7 +1188,7 @@ index c51796f..6296369 100644
        if (Math.abs(next.fit - fit) > 0.015 || Math.abs(next.ls - ls) > 0.25) setFitting(next);
      };
      measure();
-@@ -664,7 +720,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -664,7 +723,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      if (ro && spanRef.current) ro.observe(spanRef.current);
      const timers = [150, 500, 1200, 3000].map((ms) => setTimeout(measure, ms)); // …and a few more looks in case the observer misses it
      return () => { ro?.disconnect(); timers.forEach(clearTimeout); };
@@ -1194,7 +1197,7 @@ index c51796f..6296369 100644
    if (variant === "psp") {
      // a theme can move the clock (e.g. to the bottom of the screen)
      const u = clockU;
-@@ -672,7 +728,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -672,7 +731,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      // from the centre, y up), moved by a theme's module patch (console_themes reads them as "right" and "mid"; checked on 276 real
      // shots). The layout's own x/y are not used by the console.
      const place = clock as (ThemeText & { right?: number; mid?: number }) | undefined;
@@ -1203,7 +1206,7 @@ index c51796f..6296369 100644
      const cy = (136 - (place?.mid ?? CLOCK_HOME.y)) * u;
      const banner = battery?.banner;
      const level = bat ? (bat.charging ? 1 : bat.level) : 1;
-@@ -681,14 +737,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -681,14 +740,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        {battery && !banner && <BatterySprite src={battery.battery} frames={battery.frames} level={bat ? (bat.charging ? 1 : bat.level) : 1} h={u} band />}
        {banner && bat && <BatteryBannerView banner={banner} u={u} W={W} level={level} charging={!!bat.charging} animate={animate} />}
        {/* the text: its right end at the place (stock 443 of 480), its line's middle at the height (stock 13 from the top) */}
@@ -1221,7 +1224,7 @@ index c51796f..6296369 100644
          </div>
        )}
        </>
-@@ -720,14 +776,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -720,14 +779,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
  
  // ───────────── main ─────────────
  export function XmbHome({ variant }: { variant: Variant }) {
@@ -1243,7 +1246,7 @@ index c51796f..6296369 100644
    const now = useClock(15000);
    const menu = useMenu();
    const p3tSkin = useP3t();
-@@ -736,6 +794,10 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -736,6 +797,10 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // Existing vector recreations and drawn glyphs remain the fallback.
    const vids = useVideos();
    const downloads = useDownloads();
@@ -1254,7 +1257,7 @@ index c51796f..6296369 100644
    const music = useMusic();
    const player = usePlayer();
    const downloadsRef = useRef(downloads);
-@@ -764,15 +826,98 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -764,15 +829,98 @@ export function XmbHome({ variant }: { variant: Variant }) {
    const colorIdx = variant === "ps3" ? s.xmb.ps3Color : s.xmb.pspColor;
    // a PS3 theme can set the XMB colour (1–12 = a month's colour; 0 = by month); your own choice wins
    const themeColor = variant === "ps3" && fx.labels ? rawSkin?.look?.color ?? 0 : 0;
@@ -1356,7 +1359,7 @@ index c51796f..6296369 100644
    const cats: XCat[] = useMemo(() => {
      const themeItems = (): XItem[] => presetGroups().map(group=>({key:group.name,label:group.name,icon:"folder",children:()=>group.presets.map(p=>({key:p.id,label:p.label,icon:"palette",sub:p.id===currentPresetId()?"Current preset":undefined,action:()=>applyPreset(p)}))}));
      const colorItems = (): XItem[] => [
-@@ -781,12 +926,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -781,12 +929,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
      ];
      const setColor = (i: number) => updateSettings((p) => ({ xmb: { ...p.xmb, [variant === "ps3" ? "ps3Color" : "pspColor"]: i } }));
      const games: XItem[] = [];
@@ -1374,7 +1377,7 @@ index c51796f..6296369 100644
      const settingsCat: XCat = {
        key: "settings",
        label: "Settings",
-@@ -803,30 +948,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -803,30 +951,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
          { key: "steam", p3t: "icon_system_setting", label: "System Settings", icon: "steam", sub: "Steam settings", action: () => openSteam("settings") },
        ],
      };
@@ -1408,7 +1411,7 @@ index c51796f..6296369 100644
      const network: XCat = {
        key: "network",
        label: "Network",
-@@ -856,6 +980,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -856,6 +983,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
          });
        }
      }
@@ -1418,7 +1421,7 @@ index c51796f..6296369 100644
      const photo: XCat = { key: "photo", label: "Photo", icon: "photo", p3t: "icon_photo", items: photoItems };
      // Video: videos stored on the Deck (Steam recordings, files); store trailers optional
      const videoItems: XItem[] = [];
-@@ -872,7 +999,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -872,7 +1002,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
      else {
        for (const v of vids) {
          const g = v.appid ? api.lib.byId.get(v.appid) : undefined;
@@ -1427,7 +1430,7 @@ index c51796f..6296369 100644
          const date = v.created ? new Date(v.created * 1000).toLocaleDateString() : "";
          videoItems.push({
            key: `lv${v.id}`,
-@@ -887,6 +1014,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -887,6 +1017,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
        }
        if (!vids.length) videoItems.push({ key: "vnone", label: "No videos", icon: "video", p3t: "icon_video", visual: "unknown", sub: "Steam game recordings and videos in Videos, Downloads or on an SD card show up here" });
      }
@@ -1437,7 +1440,7 @@ index c51796f..6296369 100644
      const video: XCat = { key: "video", label: "Video", icon: "video", p3t: "icon_video", items: videoItems };
      // PSP: Extras only exists when the theme has an Extras ("+") icon, like on firmware that shows it
      // …and only when that icon belongs to the theme's category row: a one-bar theme whose bar has no "+" (Large Original Midnight
-@@ -922,11 +1052,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -922,11 +1055,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
        if (!music.length) musicItems.push({ key: "m-none", label: "No music", icon: "music", p3t: "icon_music", visual: "unknown", sub: "Steam soundtracks and music in Music or on an SD card show up here" });
      }
      musicItems.push({ key: "player", label: "Music Player", icon: "music", p3t: "icon_music", sub: "Albums, queue, shuffle and repeat", action: () => openDestination({ place: "music" }) });
@@ -1454,7 +1457,7 @@ index c51796f..6296369 100644
      if (variant === "psp") {
        // Extras (the "+" category of later PSP firmware): Steam's tools, non-Steam shortcuts and apps
        const shortcuts = api.lib.games.filter((g) => g.shortcut);
-@@ -959,15 +1092,66 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -959,15 +1095,66 @@ export function XmbHome({ variant }: { variant: Variant }) {
      };
      const friends: XCat = { key: "friends", label: "Friends", icon: "friends", p3t: "icon_friend", items: [{ key: "chat", p3t: "icon_chatroom", label: "Friends & Chat", icon: "friends", action: () => openSteam("friends") }] };
      return [users, settingsCat, photo, music_, video, tv, game, network, psn, friends];
@@ -1523,7 +1526,7 @@ index c51796f..6296369 100644
    const items = inFolder ? stack[stack.length - 1].items : cat.items;
    const selRaw = inFolder ? stack[stack.length - 1].sel : sels[cat.key] ?? cat.start ?? 0;
    const sel = clamp(selRaw, 0, Math.max(0, items.length - 1));
-@@ -984,32 +1168,54 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -984,32 +1171,54 @@ export function XmbHome({ variant }: { variant: Variant }) {
    useEffect(() => {
      setPreviewKey("");
      setBackdrop(null);
@@ -1592,7 +1595,7 @@ index c51796f..6296369 100644
    useEffect(() => {
      if (!infoMsg) return;
      const t = setTimeout(() => setInfoMsg(""), 4500);
-@@ -1023,20 +1229,43 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1023,20 +1232,43 @@ export function XmbHome({ variant }: { variant: Variant }) {
  
    // the Game, Music and Photo areas have their own confirm / cancel sounds on a PSP
    const area = cat.key === "game" ? "game" : cat.key === "music" ? "music" : cat.key === "photo" ? "photo" : null;
@@ -1639,7 +1642,7 @@ index c51796f..6296369 100644
        });
      } else if (it.action) {
        selectSound();
-@@ -1044,11 +1273,102 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1044,11 +1276,102 @@ export function XmbHome({ variant }: { variant: Variant }) {
      }
    };
  
@@ -1744,7 +1747,7 @@ index c51796f..6296369 100644
      // music (a track, the album folders, "Now Playing", "Music Player"): the options of the console's music player —
      // Shuffle and Repeat like the PS3's mini control panel, Crossfade like its Music Settings
      if (cur && (cur.track || cat?.key === "music")) {
-@@ -1056,30 +1376,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1056,30 +1379,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
        menu.open([...musicPlaybackItems(), ...(playing ? [{ label: "Stop", action: () => musicPlayer.stop() }] : []), ...extra], "Music");
        return;
      }
@@ -1806,7 +1809,7 @@ index c51796f..6296369 100644
          if (next !== sel) {
            setSel(next);
            playSound("move");
-@@ -1098,7 +1438,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1098,7 +1441,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
          const next = clamp(catIdx + (p.btn === "left" ? -1 : 1), 0, cats.length - 1);
          if (next !== catIdx) {
            setCatIdx(next);
@@ -1815,7 +1818,7 @@ index c51796f..6296369 100644
          }
          return true;
        }
-@@ -1139,7 +1479,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1139,7 +1482,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // …and the item list hangs from the layout's category container, not from the bar: the selected row sits at the container's
    // place (Blackstorm, Midnight Black: the middle of the screen; Persona 3: turned with the bar, just above its left end),
    // the rows above and below it in a column through that place, and the bar is drawn over the rows that run under it
@@ -1824,7 +1827,7 @@ index c51796f..6296369 100644
    const hang = bar && bar.ix != null && bar.iy != null ? { x: W / 2 + bar.ix * nat, y: bar.tilt ? H - (136 + bar.iy) * nat : H / 2 - bar.iy * nat } : null;
    const itemX = hang ? hang.x : L.catX; // column centre
    // The "large" XMB family (Large Original, Midnight Black, Blue Neon, Large Black/White, Organ; console_themes sets catBar.big): the
-@@ -1160,12 +1500,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1160,12 +1503,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = pngDim(skinIcon(it.p3t));
      return d ? [d[0] * itemK, d[1] * itemK] : null;
    };
@@ -1852,7 +1855,7 @@ index c51796f..6296369 100644
    const selDrop = () => Math.max(L.selGapBelow, catLabelBottom + L.labelGap + (items[sel] ? cell(items[sel], true)[1] : L.iconSel[1]) / 2);
    const below = (i: number) =>
      (hang ? hang.y : catY + selDrop()) +
-@@ -1173,25 +1526,44 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1173,25 +1529,44 @@ export function XmbHome({ variant }: { variant: Variant }) {
        : lay.pitch // PSP-accurate: even rows, like the console (a selected game icon pushes them a little further)
          ? (items[sel]?.game ? L.iconSel[1] / 2 - L.icon[1] / 2 : 0) + (i - sel) * lay.pitch
          : L.iconSel[1] / 2 - L.icon[1] / 2 + 18 + (i - sel) * L.gap);
@@ -1903,7 +1906,7 @@ index c51796f..6296369 100644
      }
      if (it.track && player.album?.id === it.track.album && player.index === it.track.index)
        return player.error || `${player.playing ? "▶" : "❚❚"} ${fmtClock(player.time)}${player.duration ? " / " + fmtClock(player.duration) : ""}${player.shuffle ? "  ⤨" : ""}${player.repeat === "all" ? "  ↻" : player.repeat === "one" ? "  ↻1" : ""}${player.crossfade ? `  ⇌${player.crossfade}s` : ""}`;
-@@ -1215,40 +1587,184 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1215,40 +1590,184 @@ export function XmbHome({ variant }: { variant: Variant }) {
        </div>
      );
    };
@@ -2097,7 +2100,7 @@ index c51796f..6296369 100644
        </div>
      );
    };
-@@ -1262,102 +1778,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1262,102 +1781,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // bigger words push the categories apart instead of running into each other
    const catGap = wordAspect > 1 ? Math.max(L.catGap, wordH * wordAspect * 1.08) : L.catGap;
  
@@ -2204,7 +2207,7 @@ index c51796f..6296369 100644
            // a turned bar (Persona 3): the rows below the selected one run down the left edge, under the bar's blue band and out past its
            // lower edge, where the console shows nothing (real shot: only the selected row's name, on the orange band)
            if (bar?.tilt && i > sel) return null;
-@@ -1389,7 +1818,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1389,7 +1821,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  style={{ position: "absolute", left: hang.x - iw / 2, top: y - ih / 2, width: iw, height: ih }}>
                  {pic && nm
                    ? <img src={pic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: iw, height: ih, clipPath: cut, WebkitClipPath: cut } as CSSProperties} />
@@ -2213,7 +2216,7 @@ index c51796f..6296369 100644
                  {nm?.fill && nm.x0 != null && nm.x1 != null && <div style={{ position: "absolute", left: nm.x0 * k, top: nm.top * k, width: (nm.x1 - nm.x0) * k, height: (nm.bottom - nm.top) * k, background: nm.fill }} />}
                  <div className="dht-xmb-label" style={{ position: "absolute", left: nm?.fill && nm.x0 != null && nm.x1 != null ? nm.x0 * k : "50%", width: nm?.fill && nm.x0 != null && nm.x1 != null ? (nm.x1 - nm.x0) * k : undefined, top: band.top, transform: nm?.fill ? undefined : "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
                    <span className="dht-xmb-title" style={{ fontFamily: tile ? "inherit" : "var(--dht-xmb-font, inherit)", color: ink ?? "var(--dht-xmb-text, #fff)", textShadow: ink ? undefined : "0 1px 2px rgba(0,0,0,0.65)", whiteSpace: "nowrap", overflow: tile ? "hidden" : undefined, textOverflow: tile ? "ellipsis" : undefined, maxWidth: tile ? "100%" : W * 0.7, fontSize: `calc(${fs}px * var(--dht-xmb-text-scale, 1))`, lineHeight: `${Math.max(band.bottom - band.top, fs)}px`, textTransform: tile ? "uppercase" : undefined, letterSpacing: tile ? "0.08em" : undefined }}>{it.label}</span>
-@@ -1407,44 +1836,198 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1407,44 +1839,198 @@ export function XmbHome({ variant }: { variant: Variant }) {
                onClick={()=>{setSel(i);activate(it);}}
                style={{
                  position: "absolute",
@@ -2854,10 +2857,10 @@ index 0000000..4349e46
 +}
 diff --git a/src/themes/psp/delete.tsx b/src/themes/psp/delete.tsx
 new file mode 100644
-index 0000000..a4233f1
+index 0000000..35064ba
 --- /dev/null
 +++ b/src/themes/psp/delete.tsx
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,79 @@
 +// Deleting a game as on the PSP (firmware 6.61, in its 480 × 272 units): the icon with name, date and size on the left, the question on the
 +// right with "No" chosen, then the icon shrinks away and "Delete completed." stands there until ○. Steam does the uninstalling.
 +import { ReactNode, useEffect, useRef, useState } from "react";
@@ -2866,11 +2869,12 @@ index 0000000..a4233f1
 +import { playSound } from "../../steam";
 +import type { Game } from "../../library";
 +import { dialogParts } from "./dialogs";
++import { deletionOf, type Deletion } from "./partners";
 +import { dateTime } from "./time";
 +import { FADE_IN, FadeIn, pspText, Spinner } from "./ui";
 +
 +const steam = () => (globalThis as any).SteamClient;
-+/** Games on this device. Of a non-Steam game Steam only has the entry: that is what goes, its files stay. */
++/** Games on this device. Of a non-Steam game Steam only has the entry: that is what goes; its files stay, unless the plugin that put it there deletes them. */
 +export const canDelete = (g: Game) => typeof (g.shortcut ? steam()?.Apps?.RemoveShortcut : steam()?.Installs?.OpenUninstallWizard) === "function";
 +function stillHere(g: Game): boolean {
 +  let o: any; try { o = (globalThis as any).appStore?.GetAppOverviewByAppID?.(g.appid); } catch { /* asked again in a moment */ }
@@ -2883,7 +2887,12 @@ index 0000000..a4233f1
 +
 +export function PspDeletePage({ g, icon, when, u, W, H, onDone, onClose }: { g: Game; icon: ReactNode; when?: number; u: number; W: number; H: number; onDone: () => void; onClose: () => void }) {
 +  const [yes, setYes] = useState(false), [step, setStep] = useState<"ask" | "busy" | "done" | "failed">("ask");
++  const [files, setFiles] = useState<Deletion | null | undefined>(g.shortcut ? undefined : null), [wrong, setWrong] = useState(""); // undefined: still asking whose they are
++  useEffect(() => { let on = true; if (g.shortcut) void deletionOf(g.appid).then((d) => on && setFiles(d)); return () => { on = false; }; }, []);
++  const agreed = useRef<Deletion | null>(null); // what was on the screen at "Yes"
 +  const remove = () => {
++    if (files === undefined) return; // in a moment it says what will be deleted
++    agreed.current = files;
 +    playSound("select");
 +    // the same calls as Steam's own dialogs make after their buttons
 +    try { if (g.shortcut) steam().Apps.RemoveShortcut(g.appid); else steam().Installs.OpenUninstallWizard([g.appid], "0", true); setStep("busy"); } catch { setStep("failed"); }
@@ -2891,7 +2900,14 @@ index 0000000..a4233f1
 +  const told = useRef(onDone); told.current = onDone;
 +  useEffect(() => {
 +    if (step !== "busy") return;
-+    const from = performance.now(), t = setInterval(() => { const at = performance.now() - from; if (at > 500 && !stillHere(g)) { setStep("done"); told.current(); } else if (at > (g.shortcut ? 15_000 : LIMIT)) setStep("failed"); }, 250);
++    const end = () => {
++      clearInterval(t); told.current();
++      const run = agreed.current?.run;
++      if (!run) { setStep("done"); return; }
++      // goes on when the page is left
++      void Promise.resolve().then(run).catch(() => "It could not be deleted.").then((e) => { setWrong(e ? String(e) : ""); setStep("done"); });
++    };
++    const from = performance.now(), t = setInterval(() => { const at = performance.now() - from; if (at > 500 && !stillHere(g)) end(); else if (at > (g.shortcut ? 15_000 : LIMIT)) setStep("failed"); }, 250);
 +    return () => clearInterval(t);
 +  }, [step]);
 +  const input = useRef<(b: string) => boolean>(() => true);
@@ -2914,11 +2930,11 @@ index 0000000..a4233f1
 +      {ask ? <>
 +        {rule(87)}{rule(184)}
 +        <div style={text(333, 120.5, { lineHeight: `${19 * u}px` })}>Are you sure you want to<br />delete this game?</div>
-+        {g.shortcut && <div className="dht-psp-delete-files" style={text(333, 201, { fontSize: 11 * u, lineHeight: `${15 * u}px` })}>This removes it from the list only.<br />Its files are not deleted.</div>}
++        {g.shortcut && <div className="dht-psp-delete-files" style={text(333, 190, { transform: "translateX(-50%)", fontSize: 11 * u, lineHeight: `${15 * u}px`, width: 264 * u, textAlign: "center", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 60 * u, overflow: "hidden" })}>{files === undefined ? "Please wait..." : files?.text ?? "This removes it from the list only.\nIts files are not deleted."}</div>}
 +        {answer("Yes", yes, 298, 162, remove)}{answer("No", !yes, 364, 162, () => { playSound("back"); onClose(); })}
 +      </> : <>
-+        {rule(step === "busy" ? 104 : 114)}{rule(step === "busy" ? 168 : 158)}
-+        <div className="dht-psp-delete-note" style={text(333, 136, { lineHeight: `${19 * u}px`, display: "flex", alignItems: "center", gap: 8 * u })}>{step === "busy" ? <><Spinner size={13 * u} /><span>Deleting...<br />Please wait.</span></> : step === "done" ? "Delete completed." : "Delete failed."}</div>
++        {rule(step === "busy" || wrong ? 104 : 114)}{rule(step === "busy" || wrong ? 168 : 158)}
++        <div className="dht-psp-delete-note" style={text(333, 136, { lineHeight: `${19 * u}px`, display: "flex", alignItems: "center", gap: 8 * u })}>{step === "busy" ? <><Spinner size={13 * u} /><span>Deleting...<br />Please wait.</span></> : step === "done" ? (wrong ? <span style={{ textAlign: "center", whiteSpace: "normal", width: 256 * u, fontSize: 12 * u, lineHeight: `${16 * u}px`, maxHeight: 48 * u, overflow: "hidden" }}>The game was removed, but not its file.<br />{wrong}</span> : "Delete completed.") : "Delete failed."}</div>
 +      </>}
 +      {ask && key("A", "Enter", 184, undefined, 5 * u)}{key("B", "Back", 261, undefined, 5 * u)}
 +    </div>
@@ -3893,6 +3909,48 @@ index 0000000..4606722
 +  useEffect(() => { const t = setInterval(look, 3000); return () => clearInterval(t); }, []);
 +  return [out, look];
 +}
+diff --git a/src/themes/psp/look.ts b/src/themes/psp/look.ts
+new file mode 100644
+index 0000000..7d9a357
+--- /dev/null
++++ b/src/themes/psp/look.ts
+@@ -0,0 +1,36 @@
++// What the menu looks like right now, for other Decky plugins that want their own pages to match it. They share this window:
++//   const look = globalThis.__pspXmbLook; if (look?.active()) …   and the event "psp-xmb-look" when it has changed.
++// It stays after the home is gone (Steam leaves it for a plugin's page), so ask active() each time.
++import { getSettings } from "../../settings";
++import type { DrawFn } from "../../canvas";
++import { PSP_FAMILY, PSP_FONT_FACE } from "./font";
++import { PspPalette, pspBackdrop, pspSheetWave } from "./stock";
++
++export interface PspLook {
++  api: 1;
++  /** Is this theme still the one in use? */
++  active: () => boolean;
++  /** The menu's letters: the font-family, and the @font-face that brings it. */
++  family: string;
++  face: string;
++  /** What is behind everything: a value for CSS `background`. */
++  background: string;
++  /** Draws the wave at `t` seconds; its canvas is added to the background (mix-blend-mode: plus-lighter). Null with a wallpaper. */
++  wave: DrawFn | null;
++  animate: boolean;
++  /** The panels' colour, "r,g,b". */
++  glass: string;
++}
++
++let active = () => getSettings().theme === "psp";
++export const lookActive = (f: () => boolean) => { active = f; };
++
++export function shareLook(palette: PspPalette, wallpaper: string | null, animate: boolean) {
++  const look: PspLook = {
++    api: 1, active: () => { try { return active(); } catch { return false; } }, family: PSP_FAMILY, face: PSP_FONT_FACE, animate,
++    background: wallpaper ? `linear-gradient(rgba(0,0,0,.3),rgba(0,0,0,.3)), url(${JSON.stringify(wallpaper)}) center / cover no-repeat, #000` : `url("${pspBackdrop(palette)}") center / 100% 100% no-repeat, rgb(${palette.grid[4].map(Math.round)})`,
++    wave: wallpaper ? null : pspSheetWave(palette.sheet), glass: palette.grid[0].map((v) => Math.round(v * 0.58)).join(","),
++  };
++  (globalThis as any).__pspXmbLook = look;
++  globalThis.dispatchEvent?.(new Event("psp-xmb-look"));
++}
 diff --git a/src/themes/psp/markup.ts b/src/themes/psp/markup.ts
 new file mode 100644
 index 0000000..adbbb91
@@ -4630,10 +4688,10 @@ index 0000000..c94e739
 +}
 diff --git a/src/themes/psp/partners.ts b/src/themes/psp/partners.ts
 new file mode 100644
-index 0000000..77a06cf
+index 0000000..8721462
 --- /dev/null
 +++ b/src/themes/psp/partners.ts
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,97 @@
 +// Other Decky plugins in the menu: one that brings a page of its own gets a row under the PlayStation Store, and its downloads are
 +// listed with Steam's. They share this window, so a plugin only puts itself into the map and says so with an event:
 +//   (globalThis.__pspXmbPartners ??= new Map()).set("my-plugin", partner); dispatchEvent(new Event("psp-xmb-partners"));
@@ -4655,6 +4713,8 @@ index 0000000..77a06cf
 +  images?: string[]; // the first one that loads is shown
 +  elsewhere?: boolean; // another machine is at it: the menu does not turn its busy sign for that
 +}
++/** Said under "Are you sure you want to delete this game?". `run` is called once Steam has let go of the game; it answers with what went wrong. */
++export interface Deletion { text: string; run?: () => Promise<string> }
 +export interface Partner {
 +  label: string;
 +  sub?: string;
@@ -4664,6 +4724,8 @@ index 0000000..77a06cf
 +  /** Both answer with what went wrong, "" when nothing did. */
 +  cancel?: (id: string) => Promise<string>;
 +  retry?: (id: string) => Promise<string>;
++  /** For a non-Steam game that is about to be deleted: what the plugin does with its files; null when it is not one of its games. */
++  onDelete?: (appid: number) => Promise<Deletion | null>;
 +}
 +export interface Fetched extends PartnerDownload { key: string; from: Partner }
 +
@@ -4699,6 +4761,13 @@ index 0000000..77a06cf
 +    return () => globalThis.removeEventListener?.(EVENT, again);
 +  }, [on]);
 +  return now;
++}
++
++/** The first plugin that knows the game answers; one that takes too long is not waited for, and then deletes nothing. */
++export async function deletionOf(appid: number): Promise<Deletion | null> {
++  const ask = async (p: Partner) => { try { const d = await p?.onDelete?.(appid); return d && text(d.text) ? { text: d.text, run: typeof d.run === "function" ? d.run : undefined } : null; } catch (e) { console.error("[psp-xmb] deletion", e); return null; } };
++  const late = new Promise<null>((r) => setTimeout(() => r(null), 5000));
++  return Promise.race([late, Promise.all([...map().values()].map(ask)).then((all) => all.find(Boolean) ?? null)]);
 +}
 +
 +/** Listed while there is something to wait for or to decide; Steam's finished ones are not listed either. */
@@ -7904,11 +7973,11 @@ index 0000000..5833dca
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-own.mjs b/tests/verify-psp-own.mjs
 new file mode 100644
-index 0000000..27a561f
+index 0000000..f9f4dcc
 --- /dev/null
 +++ b/tests/verify-psp-own.mjs
-@@ -0,0 +1,38 @@
-+// PSP look: the Memory Stick counts what is installed, non-Steam games can be deleted, and storages have names instead of paths.
+@@ -0,0 +1,49 @@
++// PSP look: the Memory Stick counts what is installed, non-Steam games can be deleted (with their files, when a plugin does that), and storages have names instead of paths.
 +import assert from "node:assert/strict";
 +import { chromium } from "playwright";
 +import { build } from "esbuild";
@@ -7944,14 +8013,25 @@ index 0000000..27a561f
 +  await key("Enter", 400); assert.deepEqual(await p.evaluate(() => window.__gone), [], "No keeps it"); assert.equal(await selected(), victim);
 +  await ask(); await key("ArrowLeft", 200); await key("Enter", 400); assert.equal(await page.getAttribute("data-step"), "busy"); await p.waitForTimeout(900); assert.match(await page.innerText(), /Delete completed\./); assert.deepEqual(await p.evaluate(() => window.__gone), [[5001]]);
 +  await key("Escape", 500); assert.notEqual(await selected(), victim); assert.ok(!(await names()).includes(victim), "it left the list"); await key("ArrowLeft", 600); assert.equal(await count(), before - 4); assert.deepEqual(errors, []);
++  const second = "Heroic Launcher"; await key("Enter", 600); for (let i = 0; i < 60 && (await selected()) !== second; i++) await key("ArrowUp", 60); for (let i = 0; i < 60 && (await selected()) !== second; i++) await key("ArrowDown", 60); assert.equal(await selected(), second); await p.evaluate(() => window.__gone.splice(0)); await p.waitForTimeout(300);
++  // a plugin that put the game there tells what happens to its files; nothing goes before that is on the screen, and nothing before Steam has let go
++  await p.evaluate(() => { window.__files = []; window.__pspXmbPartners = new Map([["bad", { label: "Bad", open() {}, onDelete() { throw new Error("no"); } }], ["other", { label: "Other", open() {}, onDelete: async () => null }], ["shop", { label: "Shop", open() {}, onDelete: (id) => new Promise((r) => { window.__answer = (d) => r(d); window.__files.push(["asked", id]); }) }]]); });
++  await ask(); await key("ArrowLeft", 200); await key("Enter", 300); assert.equal(await page.getAttribute("data-step"), "ask", "not before it says what goes"); assert.match(await page.innerText(), /Please wait/); assert.deepEqual(await p.evaluate(() => window.__gone), []);
++  await p.evaluate(() => window.__answer({ text: "This also deletes its file (1.35 GB):\nSome Long Game Name, The - Second Part of the Story (Europe) (En,Fr,De,Es,It) (Disc 1).rvz", run: async () => { window.__files.push(["deleted", window.__there.has(5002)]); return "Read-only file system"; } })); await p.waitForTimeout(200);
++  assert.match(await page.innerText(), /This also deletes its file \(1\.35 GB\):\s+Some Long Game Name/); assert.ok(!/are not deleted/.test(await page.innerText())); if (process.argv[2]) await p.screenshot({ path: process.argv[2].replace(".png", "-file.png") });
++  await key("Escape", 400); assert.deepEqual(await p.evaluate(() => [window.__gone, window.__files]), [[], [["asked", 5002]]], "Back deletes nothing");
++  await ask(); await p.evaluate(() => window.__answer({ text: "This also deletes its file:\nx.rvz", run: async () => { window.__files.push(["deleted", window.__there.has(5002)]); return "Read-only file system"; } })); await p.waitForTimeout(150); await key("ArrowLeft", 200); await key("Enter", 1500);
++  assert.deepEqual(await p.evaluate(() => window.__files.at(-1)), ["deleted", false], "after Steam"); assert.match(await page.innerText(), /removed, but not its file\.\s+Read-only file system/); if (process.argv[2]) await p.screenshot({ path: process.argv[2].replace(".png", "-wrong.png") }); assert.deepEqual(await p.evaluate(() => window.__gone.splice(0)), [[5002]]);
++  await key("Escape", 500); assert.ok(!(await names()).includes(second), "it left the list");
++  assert.deepEqual(errors, []);
 +  console.log("PASS psp-own");
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
 diff --git a/tests/verify-psp-partners.mjs b/tests/verify-psp-partners.mjs
 new file mode 100644
-index 0000000..5a8ca6f
+index 0000000..1634b14
 --- /dev/null
 +++ b/tests/verify-psp-partners.mjs
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,54 @@
 +// PSP look: another Decky plugin's row under the PlayStation Store, and its downloads among Steam's.
 +import assert from "node:assert/strict";
 +import { chromium } from "playwright";
@@ -7982,6 +8062,8 @@ index 0000000..5a8ca6f
 +    await p.cat("Network", "ArrowLeft"); await p.to("Downloads"); assert.match(await p.row(), /1 stopped · \d+ in the queue · downloading/);
 +    await p.key("Enter", 700); let list = await p.names(); assert.ok(list.includes("Chrono Quest") && list.includes("Half Quest"), String(list)); assert.ok(!list.includes("Old Quest") && !list.includes("nonsense"), String(list)); assert.equal(list.at(-1), "Steam Downloads");
 +    await p.to("Chrono Quest"); assert.match(await p.row(), /Downloading on the server… 42% · 4\.8 MB\/s · 3 min/); assert.equal(await p.locator('.dht-xmb-item[data-selected="true"] img[src="https://pics.test/a.svg"]').count(), 1, "the first picture that loads"); assert.equal(await p.locator('.dht-xmb-item[data-selected="true"] .dht-psp-bar').count(), 1); await p.shot("list");
++    const turns = async (v) => { await p.evaluate((v) => { __d[0] = { ...__d[0], elsewhere: v }; __tell(); }, v); await p.waitForTimeout(200); return p.locator(".dht-xmb-busy").count(); };
++    assert.deepEqual([await turns(false), await turns(true)], [1, 0], "the busy sign is not for what another machine does"); assert.match(await p.row(), /42%/, "which is listed all the same"); await p.shot("elsewhere");
 +    await p.evaluate(() => { __d[0] = { ...__d[0], progress: 0.5, bytes: 5e7 }; __tell(); }); await p.waitForTimeout(200); assert.match(await p.row(), /50%/, "live"); assert.equal(await p.sel(), "Chrono Quest");
 +    await p.key("Enter", 500); const page = p.locator(".dht-psp-download"); assert.match(await page.innerText(), /Downloading on the server\.\.\.\s+Please wait[\s\S]*Chrono Quest[\s\S]*47\.7 MB \/ 95\.4 MB[\s\S]*50%/); await p.shot("page");
 +    await p.key("x"); await p.key("y"); assert.deepEqual(await p.cmd(), [["downloads"], ["cancel", "a"]]); assert.match(await page.innerText(), /It cannot be canceled now\./);
@@ -7995,7 +8077,12 @@ index 0000000..5a8ca6f
 +    await p.evaluate(() => { __pspXmbPartners.set("bad", { label: "Bad", open() { throw new Error("no"); }, downloads() { throw new Error("no"); } }); __pspXmbPartners.set("worse", null); __tell(); }); await p.waitForTimeout(300); await p.key("Escape", 400); await p.cat("PlayStation Network", "ArrowRight"); await p.to("Bad"); await p.key("Enter"); assert.equal(await p.sel(), "Bad");
 +    assert.deepEqual(p.errors, []); await p.close();
 +  })(), (async () => { // without any: as ever
-+    const p = await open(); await p.cat("PlayStation Network", "ArrowRight"); assert.deepEqual(await p.names(), ["PlayStation Store", "Account", "Friends"]); assert.deepEqual(p.errors, []); await p.close();
++    const p = await open(); await p.cat("PlayStation Network", "ArrowRight"); assert.deepEqual(await p.names(), ["PlayStation Store", "Account", "Friends"]); // what other pages need to match the menu
++    const look = () => p.evaluate(() => { const l = globalThis.__pspXmbLook, c = document.createElement("canvas"); c.width = 48; c.height = 27; l.wave?.(c.getContext("2d"), 1, 48, 27); return { ...l, face: l.face.startsWith("@font-face"), active: l.active(), wave: !!l.wave && c.getContext("2d").getImageData(24, 26, 1, 1).data[3] === 255, heard: window.__looks }; });
++    const xmb = (o) => p.evaluate((o) => __updateTheme({ xmb: { ...__getThemeSettings().xmb, ...o } }), o);
++    await p.evaluate(() => { window.__looks = 0; addEventListener("psp-xmb-look", () => window.__looks++); }); await xmb({ pspColor: 4 }); await p.waitForTimeout(400); const green = await look();
++    assert.deepEqual([green.api, green.active, green.face, green.wave, green.glass, /^url\("data:image\/png/.test(green.background)], [1, true, true, true, "6,84,6", true]); assert.match(green.family, /PSP XMB/); assert.ok(green.heard > 0);
++    await xmb({ pspColor: 11 }); await p.waitForTimeout(400); const red = await look(); assert.equal(red.glass, "136,16,13"); assert.notEqual(red.background, green.background); assert.deepEqual(p.errors, []); await p.close();
 +  })()]);
 +  console.log("PASS PSP rows of other plugins");
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }

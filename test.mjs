@@ -110,8 +110,8 @@ try {
     const { page, errors } = await open(false), row = () => page.locator('.dht-xmb-item[data-selected="true"]').getAttribute("data-name"), folder = () => page.locator('.dht-xmb-parent[data-open="true"]').getAttribute("data-name", { timeout: 1500 }).catch(() => "");
     const where = async () => [await selected(page), await folder(), await row()], native = await page.evaluate(() => window.__getThemeSettings().activeTheme);
     const same = async (what) => {
-      const before = await where(); await page.evaluate(() => { document.querySelector("[data-psp-xmb]").__old = true; window.__updateTheme({ theme: "switch" }); }); await page.waitForTimeout(500); await page.evaluate((a) => window.__updateTheme({ theme: "native", activeTheme: a }), native);
-      await page.locator("[data-psp-xmb] .dht-xmb-item").first().waitFor(); await page.waitForTimeout(900); assert.deepEqual(await where(), before, what); return before;
+      const before = await where(); await page.evaluate(() => { document.querySelector("[data-psp-xmb]").__old = true; window.__updateTheme({ theme: "switch" }); }); await page.waitForTimeout(500); assert.equal(await page.evaluate(() => globalThis.__pspXmbLook.active()), false, "other pages stop matching it"); await page.evaluate((a) => window.__updateTheme({ theme: "native", activeTheme: a }), native);
+      await page.locator("[data-psp-xmb] .dht-xmb-item").first().waitFor(); await page.waitForTimeout(900); assert.deepEqual(await where(), before, what); assert.equal(await page.evaluate(() => globalThis.__pspXmbLook.active()), true); return before;
     };
     await page.locator("[data-psp-xmb]").click({ position: { x: 900, y: 700 } }); await key(page, "ArrowDown"); await key(page, "ArrowUp");
     for (let i = 0; i < 4 && (await row()) !== "Memory Stick™"; i++) await key(page, "ArrowDown", 200); await key(page, "Enter", 700); for (let i = 0; i < 4; i++) await key(page, "ArrowDown", 150);
