@@ -41,7 +41,7 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
   console's download page (start, pause, cancel); **Update All** queues every update. When Steam stops a download, the reason
   is shown (not enough free disk space, no connection…), in the menu, in the list and when you press ✕ on the game
 - **Other plugins**: a Decky plugin with a page of its own can have a row under PlayStation Store, and its downloads are listed in
-  Network → Downloads with Steam's. How a plugin joins in is described in `src/themes/psp/partners.ts`, in the patch.
+  Network → Downloads with Steam's. How a plugin joins in is described in [`partners.ts`](themehub/new/src/themes/psp/partners.ts).
   Its pages can also match the menu: `src/themes/psp/look.ts` tells the colour, the wave, the wallpaper and the letters in use.
   Deleting a game that such a plugin added can delete its files too; the question then says which
 - **SteamGridDB**: pictures you choose with the SteamGridDB plugin are used first, and △ on a game → Change Artwork opens its page when it
@@ -112,16 +112,29 @@ Needs Node 22.
 ```sh
 git clone https://github.com/Kaal31/benderthemes && cd benderthemes
 git checkout 47299af
-git apply ../deck-themes/patches/themehub-1.10.12-psp.patch
-npm ci && node preview/build.mjs
+cd ../deck-themes && node themehub/source.mjs apply ../benderthemes
+cd ../benderthemes && npm ci && node preview/build.mjs
 cd ../deck-themes
 node build.mjs ../benderthemes   # writes packages/ and the catalog's size and sha256
 node test.mjs ../benderthemes    # runs the package in ThemeHub's own loader
 ```
 
+The sources are in two places:
+
+- `themes/psp-xmb/`: how the theme joins ThemeHub, and the menus over a running game.
+- `themehub/new/`: the PSP home itself, as files at their place in ThemeHub's tree. `src/themes/psp/home/Home.tsx` is the menu and
+  a good place to start; `useColumns.tsx` is what is in it, `usePositions.ts` where it stands, `useButtons.ts` what the buttons do.
+  The full-screen pages (store, profile, players…) are next to that folder, the tests in `themehub/new/tests/`.
+
+`themehub/patches/` holds what changes in ThemeHub's own files, one small patch per file, each with a line saying what it is for.
+
+To change something, edit the ThemeHub checkout, then bring it back with `node themehub/source.mjs save ../benderthemes`.
+`source.mjs check` tells whether both are the same.
+
 ## Credits
 
-The PSP home is ThemeHub's, by Kaal31 and contributors; see [its credits](https://github.com/Kaal31/benderthemes/blob/main/CREDITS.md).
+The PSP home is based on ThemeHub's, by Kaal31 and contributors (the files in `themehub/new/src/themes/psp/home/` began as its
+`src/themes/Xmb.tsx`); see [its credits](https://github.com/Kaal31/benderthemes/blob/main/CREDITS.md).
 The lettering is [Golos Text](https://github.com/googlefonts/golos-text) (SIL Open Font License 1.1).
 No Sony firmware files, pictures or sounds are included. PSP and XMB are trademarks of Sony Interactive Entertainment; this is an
 unofficial fan project.

@@ -1,0 +1,15 @@
+Names of the PSP sizes.
+
+diff --git a/src/themeSettingsMenu.ts b/src/themeSettingsMenu.ts
+index 401e333..4cd8aee 100644
+--- a/src/themeSettingsMenu.ts
++++ b/src/themeSettingsMenu.ts
+@@ -309,7 +309,7 @@ function xmbItems(variant: "ps3" | "psp", part: "file" | "look"): MenuItem[] {
+   return [
+     group("Brightness", () => (fxItems(xmbFxKey(S(), variant), variant, false)[0] as any).sub()),
+     choice("Background colour", months, () => (variant === "ps3" ? x().ps3Color : x().pspColor), (v) => setX(variant === "ps3" ? { ps3Color: v } : { pspColor: v })),
+-    ...(variant === "psp" ? [choice("PSP size", [{ id: "auto" as const, name: "Auto (console size with a theme file)" }, { id: "console" as const, name: "Console proportions" }, { id: "compact" as const, name: "Compact" }], () => x().pspSize, (v) => setX({ pspSize: v, pspAccurate: v === "console" }))] : []),
++    ...(variant === "psp" ? [choice("PSP size", [{ id: "auto" as const, name: "Auto (a little smaller than the console)" }, { id: "console" as const, name: "Console size (fills the screen)" }, { id: "compact" as const, name: "Compact" }], () => x().pspSize, (v) => setX({ pspSize: v, pspAccurate: v === "console" }))] : []),
+   ];
+ }
+ 

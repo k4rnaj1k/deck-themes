@@ -1,0 +1,32 @@
+A canvas may always draw at half resolution: the PSP's wave has no detail to lose.
+
+diff --git a/src/canvas.tsx b/src/canvas.tsx
+index b9b90ad..ebb557e 100644
+--- a/src/canvas.tsx
++++ b/src/canvas.tsx
+@@ -17,6 +17,7 @@ export function AnimCanvas({
+   style,
+   deps = [],
+   className,
++  half = false,
+ }: {
+   draw: DrawFn;
+   width: number;
+@@ -26,6 +27,8 @@ export function AnimCanvas({
+   style?: CSSProperties;
+   deps?: any[];
+   className?: string;
++  /** Always draw at half resolution (soft pictures without detail). */
++  half?: boolean;
+ }) {
+   const active = useThemeActive();
+   const ref = useRef<HTMLCanvasElement>(null);
+@@ -33,7 +36,7 @@ export function AnimCanvas({
+   drawRef.current = draw;
+   // Standard options: half-resolution drawing saves battery; brightness dims the background
+   const opt = getSettings();
+-  const k = opt.bgQuality === "half" ? 0.5 : 1;
++  const k = opt.bgQuality === "half" || half ? 0.5 : 1;
+   const tint = tintOf(opt);
+   const dim = opt.bgBrightness < 100 ? `brightness(${opt.bgBrightness}%)` : "";
+   useEffect(() => {

@@ -1,0 +1,15 @@
+PSP look: a white download bar.
+
+diff --git a/src/downloadUi.tsx b/src/downloadUi.tsx
+index 8162333..33a91d0 100644
+--- a/src/downloadUi.tsx
++++ b/src/downloadUi.tsx
+@@ -63,7 +63,7 @@ export const DOWNLOAD_CSS = [
+   `.dht-dl-bar[data-waiting=true] i{opacity:.55}`,
+   `[data-dht-theme=ps4] .dht-dl-bar{left:0;right:0;bottom:0;border-radius:0;height:5px}[data-dht-theme=ps4] .dht-dl-bar i{background:#fff}`,
+   `[data-dht-theme=ps5] .dht-dl-bar{height:4px}[data-dht-theme=ps5] .dht-dl-bar i{background:#fff}`,
+-  `:is([data-dht-theme=ps3],[data-dht-theme=psp]) .dht-dl-bar i{background:linear-gradient(#fff,#bfd4ff)}`,
++  `:is([data-dht-theme=ps3],[data-dht-theme=psp]) .dht-dl-bar i{background:linear-gradient(#fff,#bfd4ff)}[data-dht-theme=psp] .dht-dl-bar i{background:#fff}`,
+   `[data-dht-theme=vita] .dht-dl-bar{left:18%;right:18%;bottom:12%;height:7px;border-radius:4px}[data-dht-theme=vita] .dht-dl-bar i{background:#fff}`,
+   `:is([data-dht-theme=wii],[data-dht-theme=wiiu]) .dht-dl-bar{height:9px;border-radius:5px;background:#fffc;box-shadow:inset 0 1px 2px #0003}:is([data-dht-theme=wii],[data-dht-theme=wiiu]) .dht-dl-bar i{background:linear-gradient(#5fd0ff,#1f93ba)}`,
+   `:is([data-dht-theme=x360],[data-dht-theme=xbox]) .dht-dl-bar i{background:linear-gradient(#b6f25a,#5dc21e)}`,

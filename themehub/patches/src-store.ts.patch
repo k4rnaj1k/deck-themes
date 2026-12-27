@@ -1,0 +1,78 @@
+Store: prices of the account's own country.
+
+diff --git a/src/store.ts b/src/store.ts
+index 11d619b..cb18d03 100644
+--- a/src/store.ts
++++ b/src/store.ts
+@@ -4,6 +4,7 @@
+ // Steam's own store page, which every item links to.
+ import { fetchNoCors } from "@decky/api";
+ import {filterStoreContent,storeContentPreferenceKey} from "./storeContentPreferences";
++import { storeCountry } from "./storeCountry";
+ export function storeAccountKey():string {
+   const g=globalThis as any,u=g.App?.m_CurrentUser??g.currentUser??g.loginStore?.m_CurrentUser;
+   const raw=u?.strSteamID??u?.steamid??u?.steamID;
+@@ -69,6 +70,8 @@ async function getJson(url: string): Promise<any> {
+   return await r.json();
+ }
+ 
++/** "&cc=UA": the prices of the account's own country. */
++const inCountry = (country: string) => (country ? `&cc=${country}` : "");
+ const cache = new Map<string, { at: number; v: any }>();
+ async function cached<T>(key: string, ms: number, f: () => Promise<T>): Promise<T> {
+   const c = cache.get(key);
+@@ -101,15 +104,16 @@ const dedupe = (l: (StoreItem | null)[]) => {
+ /** Featured, Specials, Top Sellers, New Releases and Coming Soon in one request. */
+ export async function loadStoreLists(): Promise<Record<string, StoreItem[]>> {
+   if (preview) return preview.lists;
+-  const lists=await cached("lists", 5 * 60_000, async () => {
+-    const j = await getJson("https://store.steampowered.com/api/featuredcategories?l=english");
++  const country=await storeCountry();
++  const lists=await cached(`lists:${country}`, 5 * 60_000, async () => {
++    const j = await getJson("https://store.steampowered.com/api/featuredcategories?l=english"+inCountry(country));
+     const specials = dedupe((j?.specials?.items ?? []).map(item));
+     const top = dedupe((j?.top_sellers?.items ?? []).map(item));
+     const fresh = dedupe((j?.new_releases?.items ?? []).map(item));
+     const soon = dedupe((j?.coming_soon?.items ?? []).map(item)).map((x) => ({ ...x, soon: true }));
+     let featured: StoreItem[] = [];
+     try {
+-      const f = await getJson("https://store.steampowered.com/api/featured?l=english");
++      const f = await getJson("https://store.steampowered.com/api/featured?l=english"+inCountry(country));
+       featured = dedupe([...(f?.large_capsules ?? []), ...(f?.featured_win ?? [])].map(item));
+     } catch {
+       featured = [];
+@@ -125,8 +129,9 @@ export async function searchStore(q: string): Promise<StoreItem[]> {
+   if (preview) return preview.search(q);
+   const term = q.trim();
+   if (!term) return [];
+-  const results=await cached(`s:${term.toLowerCase()}`, 5 * 60_000, async () => {
+-    const j = await getJson(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english`);
++  const country=await storeCountry();
++  const results=await cached(`s:${country}:${term.toLowerCase()}`, 5 * 60_000, async () => {
++    const j = await getJson(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english${inCountry(country)}`);
+     return dedupe(
+       (j?.items ?? []).map((x: any) =>
+         x?.id
+@@ -160,8 +165,8 @@ export async function loadStoreWishlist(): Promise<StoreItem[]> {
+     return [...new Set<number>(entries.map((entry:any)=>Number(entry.appid)).filter((id:number)=>Number.isSafeInteger(id)&&id>0))];
+   });
+   const visible=await filterStoreContent(ids.map(id=>({id})));
+-  const country=await (globalThis as any).SteamClient?.User?.GetIPCountry?.();
+-  if(typeof country!=="string"||!/^[a-z]{2}$/i.test(country))throw Error("Steam's Store country is unavailable. Open Steam's Store and try again.");
++  const country=await storeCountry();
++  if(!country)throw Error("Steam's Store country is unavailable. Open Steam's Store and try again.");
+   const items:StoreItem[]=[];
+   for(let offset=0;offset<visible.length;offset+=50){
+     const batch=visible.slice(offset,offset+50);
+@@ -182,8 +187,9 @@ export async function loadStoreWishlist(): Promise<StoreItem[]> {
+ export async function loadStoreDetails(id: number): Promise<StoreDetails | null> {
+   if (preview) return preview.details(id);
+   if(!(await filterStoreContent([{id}])).length)return null;
+-  const details=await cached(`d:${id}`, 30 * 60_000, async () => {
+-    const j = await getJson(`https://store.steampowered.com/api/appdetails?appids=${id}&l=english`);
++  const country=await storeCountry();
++  const details=await cached(`d:${country}:${id}`, 30 * 60_000, async () => {
++    const j = await getJson(`https://store.steampowered.com/api/appdetails?appids=${id}&l=english${inCountry(country)}`);
+     const d = j?.[id]?.data;
+     if (!d) return null;
+     const p = d.price_overview;

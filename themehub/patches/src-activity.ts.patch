@@ -1,0 +1,15 @@
+What is already known about a game's achievements, without asking for them.
+
+diff --git a/src/activity.ts b/src/activity.ts
+index 5ffe0bb..a707900 100644
+--- a/src/activity.ts
++++ b/src/activity.ts
+@@ -108,6 +108,8 @@ export function loadAchievements(g:Game):Promise<void>{
+   }).catch(()=>{cache.set(g.appid,{at:Date.now(),list:null});}).finally(()=>{inflight.delete(g.appid);subs.forEach(f=>f());});
+   inflight.set(g.appid,p);return p;
+ }
++/** What loadAchievements found for a game: null = none, undefined = not asked yet. */
++export const loadedAchievements=(appid:number):Ach[]|null|undefined=>cache.get(appid)?.list;
+ /** Achievements for a game: progress (the cached counts when the full list is missing) and the most recently unlocked ones. Loads once the game stays selected for a moment. */
+ export function useAchievementList(g:Game|undefined,delay=350):AchList{
+   const [,tick]=useState(0);

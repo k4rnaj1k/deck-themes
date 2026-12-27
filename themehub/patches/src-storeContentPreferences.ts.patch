@@ -1,0 +1,23 @@
+Store: the account's own country here too.
+
+diff --git a/src/storeContentPreferences.ts b/src/storeContentPreferences.ts
+index 21d09c6..44a92ec 100644
+--- a/src/storeContentPreferences.ts
++++ b/src/storeContentPreferences.ts
+@@ -1,4 +1,5 @@
+ import {fetchNoCors} from "@decky/api";
++import {storeCountry} from "./storeCountry";
+ 
+ /** Read Steam's live account preference store, including an explicitly empty allow-all list.
+  * Steam client source: settingsStore.excludedStoreContentDescriptors in steamui/sp.js.
+@@ -21,8 +22,8 @@ const descriptors=new Map<string,{at:number;ids:number[]}>();
+ export async function filterStoreContent<T extends {id:number}>(items:T[]):Promise<T[]> {
+   let excluded=excludedStoreDescriptors();
+   if(!items.length||!excluded.length)return items;
+-  const country=await (globalThis as any).SteamClient?.User?.GetIPCountry?.();
+-  if(typeof country!=="string"||!/^[a-z]{2}$/i.test(country))throw Error("Steam's Store country is unavailable. Open Steam's Store and try again.");
++  const country=await storeCountry();
++  if(!country)throw Error("Steam's Store country is unavailable. Open Steam's Store and try again.");
+   const key=(id:number)=>country.toUpperCase()+":"+id;
+   const missing=[...new Set(items.map(i=>i.id))].filter(id=>!descriptors.has(key(id))||Date.now()-descriptors.get(key(id))!.at>5*60_000);
+   for(let offset=0;offset<missing.length;offset+=50){

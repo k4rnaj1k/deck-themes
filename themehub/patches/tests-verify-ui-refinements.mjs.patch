@@ -1,0 +1,19 @@
+The PSP part of the test: the folders come before the games now.
+
+diff --git a/tests/verify-ui-refinements.mjs b/tests/verify-ui-refinements.mjs
+index a089d8d..81fa708 100644
+--- a/tests/verify-ui-refinements.mjs
++++ b/tests/verify-ui-refinements.mjs
+@@ -1,6 +1,11 @@
+ import {chromium} from 'playwright';import {pathToFileURL} from 'node:url';import {resolve} from 'node:path';import assert from 'node:assert/strict';
+ const b=await chromium.launch();const p=await b.newPage({viewport:{width:1304,height:900}});const url=pathToFileURL(resolve('preview/preview.html')).href;const errors=[];p.on('pageerror',e=>errors.push(e.message));
+-await p.goto(url+'?theme=psp');await p.locator('.dht-xmb-game-icon').first().waitFor();await p.waitForTimeout(1200);assert.equal(await p.locator('.dht-xmb-game-backdrop').count(),0);await p.keyboard.press('ArrowDown');await p.waitForTimeout(1800);assert.equal(await p.locator('.dht-xmb-game-backdrop').count(),0);await p.waitForTimeout(900);assert.equal(await p.locator('.dht-xmb-game-backdrop').count(),1);await p.waitForTimeout(700);assert.ok(await p.locator('.dht-xmb-game-icon[data-preview=true]').count());
++{const {startPreviewServer}=await import('../preview/server.mjs'),{server,url}=await startPreviewServer(0),g=await b.newPage({viewport:{width:1304,height:900}});g.on('pageerror',e=>errors.push(e.message)); // (served: opened as a file, the pictures of the games are not found)
++await g.goto(url+'?theme=psp');await g.locator('.dht-xmb-item').first().waitFor();await g.evaluate(()=>window.__updateTheme({trailers:{...window.__getThemeSettings().trailers,preview:true}}));await g.waitForTimeout(400);const game=g.locator('.dht-xmb-item[data-selected="true"] .dht-xmb-game-icon'),back=g.locator('.dht-xmb-game-backdrop');
++if(!await g.locator('.dht-xmb-game-icon').count())await g.locator('.dht-xmb-item[data-selected="true"]').click();await g.locator('.dht-xmb-game-icon').first().waitFor();
++for(let i=0;i<8&&!await game.count();i++){assert.equal(await back.count(),0,'folders have no background');await g.keyboard.press('ArrowDown');await g.waitForTimeout(250);} // the folders come first
++assert.equal(await game.count(),1);assert.equal(await back.count(),0,'not before the cursor rests');await back.waitFor({timeout:4000});await g.locator('.dht-xmb-game-icon[data-preview=true]').waitFor({state:'attached',timeout:6000});
++await g.close();server.closeAllConnections();server.close();}
+ for(const theme of ['psp','ps3']){await p.goto(url+'?theme='+theme);await p.locator('.dht-xmb-title').first().waitFor();assert.ok(await p.locator('.dht-xmb-title').evaluateAll(es=>es.every(e=>getComputedStyle(e).boxShadow==='none'&&getComputedStyle(e).filter==='none')));}
+ await p.goto(url+'?theme=vita');await p.locator('.dht-bubble-float').first().waitFor();assert.equal(await p.locator('.dht-bubble-float').first().getAttribute('data-sway'),'gentle');await p.locator('[data-dht-root]').screenshot({path:'preview/revision-vita.png'});await p.keyboard.press('y');await p.getByText('Bubble Settings',{exact:true}).click();await p.getByText('Bubble Sway',{exact:true}).click();await p.getByText('Off',{exact:true}).click();assert.equal(await p.locator('.dht-bubble-float').first().getAttribute('data-sway'),'off');
+ await p.goto(url+'?theme=vita&still=1');await p.locator('.dht-bubble-float').first().waitFor();assert.equal(await p.locator('.dht-bubble-float').first().evaluate(e=>getComputedStyle(e).animationName),'none');

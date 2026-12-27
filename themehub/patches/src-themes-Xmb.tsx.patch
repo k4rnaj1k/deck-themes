@@ -1,0 +1,153 @@
+The PSP home has files of its own (new/src/themes/psp/home). What it shares with the PS3 home is exported from here.
+
+diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
+index c51796f..c5585bb 100644
+--- a/src/themes/Xmb.tsx
++++ b/src/themes/Xmb.tsx
+@@ -27,7 +27,7 @@ import { createPspScene, createPspWave, PSP_NATIVE_Y, modelWave, nativeModel, Ps
+ import { Badges } from "../badges";
+ import { useCssVar } from "../cssvars";
+ /** "0.4" or "40" (percent) → 0…1; empty/invalid → 0 */
+-const cssFraction = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? clamp(n > 1 ? n / 100 : n, 0, 1) : 0; };
++export const cssFraction = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? clamp(n > 1 ? n / 100 : n, 0, 1) : 0; };
+ import { fmtDuration, fmtSize, LocalVideo, LocalVideoView, TrailerVideo, useScreenshots, useVideos } from "../media";
+ import { applyPreset, currentPresetId, presetGroups } from "../presets";
+ import { downloadLine, pauseDownload, removeDownload, resumeDownload, useDownloads } from "../downloads";
+@@ -38,7 +38,7 @@ import {Ps3Pointers} from './Ps3Pointers';
+ // PSP shadow pictures are grey and opaque: brightness is how dark the shadow gets. Turn that into a
+ // black picture with matching transparency (done once per picture).
+ const shadowCache = new Map<string, string>();
+-function useShadowPic(src?: string): string | undefined {
++export function useShadowPic(src?: string): string | undefined {
+   const [out, setOut] = useState(() => (src ? shadowCache.get(src) : undefined));
+   useEffect(() => {
+     if (!src) return setOut(undefined);
+@@ -76,7 +76,7 @@ const PS3_FONT_STYLES: Record<number, string> = {
+   4: '"Helvetica Neue", "Segoe UI Light", "Noto Sans", sans-serif',
+ };
+ /** Focus glow size for a strength in % (100 = as the theme draws it). */
+-const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
++export const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
+ 
+ type Variant = "ps3" | "psp";
+ 
+@@ -98,7 +98,7 @@ function StockXmbIcon({name,size,variant,skinFallback=false}:{name:string;size:n
+  *  text in one part. Those are cropped to the text and shown as the category's name. */
+ type Word = { url: string; aspect: number } | null;
+ const wideLabels = new Map<string, Word>();
+-const wideLabel = (src: string) => wideLabels.get(src) ?? null;
++export const wideLabel = (src: string) => wideLabels.get(src) ?? null;
+ function useWideLabel(src: string, onReady?: () => void) {
+   const [v, setV] = useState<Word | undefined>(() => wideLabels.get(src));
+   useEffect(() => {
+@@ -136,7 +136,7 @@ function useWideLabel(src: string, onReady?: () => void) {
+   }, [src]);
+   return v;
+ }
+-function CatSkinIcon({ src, size, fallback, wordH, onReady }: { src: string; size: number; fallback: ReactNode; wordH: number; onReady: () => void }) {
++export function CatSkinIcon({ src, size, fallback, wordH, onReady }: { src: string; size: number; fallback: ReactNode; wordH: number; onReady: () => void }) {
+   const wide = useWideLabel(src, onReady);
+   if (wide === undefined) return <div style={{ width: size * 1.3, height: size * 1.3 }} />;
+   if (wide) return <img src={wide.url} alt="" data-icon-source="skin" className="dht-xmb-cat-word" style={{ height: wordH, width: "auto", display: "block", maxWidth: "none" }} />;
+@@ -144,7 +144,7 @@ function CatSkinIcon({ src, size, fallback, wordH, onReady }: { src: string; siz
+ }
+ 
+ // A removed screenshot or malformed imported icon must not expose a broken-image glyph.
+-function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fallback:ReactNode;source?:string}){
++export function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fallback:ReactNode;source?:string}){
+   const [failed,setFailed]=useState<string>();
+   return failed===src?<>{fallback}</>:<img src={src} alt="" data-icon-source={source} data-dht-from-skin={source === "skin" ? "" : undefined} style={style} onError={()=>setFailed(src)}/>;
+ }
+@@ -175,7 +175,7 @@ interface XCat {
+ }
+ 
+ type XmbLayout = (typeof LAYOUT)["psp"] & { box?: number; pitch?: number };
+-const LAYOUT = {
++export const LAYOUT = {
+   ps3: {
+     catY: 0.27,
+     catX: 300,
+@@ -325,7 +325,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+ }
+ 
+ /** A .ctf's own background: its layout (pictures + animation scripts) and its 3D wave model. */
+-function PspThemeBg({ fps = 30, scene, background, wallpaper, animate, wave, level, tint, waveTint }: { fps?: number; scene: PspSceneData; background: string | null; wallpaper: string | null; animate: boolean; wave: boolean; level: number; tint?: number[] | null; waveTint?: number[] | null }) {
++export function PspThemeBg({ fps = 30, scene, background, wallpaper, animate, wave, level, tint, waveTint }: { fps?: number; scene: PspSceneData; background: string | null; wallpaper: string | null; animate: boolean; wave: boolean; level: number; tint?: number[] | null; waveTint?: number[] | null }) {
+   const { W, H } = useStage();
+   const active = useThemeActive(), activeRef = useRef(active); activeRef.current = active;
+   const redraw = useRef<(() => void) | null>(null);
+@@ -376,7 +376,7 @@ function PspThemeBg({ fps = 30, scene, background, wallpaper, animate, wave, lev
+ 
+ /** Slideshow themes: one image at a time with a crossfade. Images still being decoded
+  *  (404 for now) are skipped and retried; until one loads, the fallback shows. */
+-function XmbSlides({ urls, animate, fallback, fx, staticSlides = false }: { urls: string[]; animate: boolean; fallback: ReactNode; fx: ThemeFx; staticSlides?: boolean }) {
++export function XmbSlides({ urls, animate, fallback, fx, staticSlides = false }: { urls: string[]; animate: boolean; fallback: ReactNode; fx: ThemeFx; staticSlides?: boolean }) {
+   const [idx, setIdx] = useState(0);
+   const [prev, setPrev] = useState<number | null>(null);
+   const [round, setRound] = useState(0);
+@@ -520,13 +520,13 @@ function useThemeFont(font: { name: string; ttf: string } | null) {
+   }, [font?.ttf]);
+   return family;
+ }
+-function ThemeFontStyle({ font }: { font: { name: string; ttf: string } | null }) {
++export function ThemeFontStyle({ font }: { font: { name: string; ttf: string } | null }) {
+   const family = useThemeFont(font);
+   return family ? <style>{`.dht-root{--dht-xmb-font:"${family}"}`}</style> : null;
+ }
+ 
+ /** Text colours a .ctf sets in its firmware layout files, as CSS variables for the XMB's text. */
+-function themeTextCss(t: NonNullable<P3tSkin["text"]>) {
++export function themeTextCss(t: NonNullable<P3tSkin["text"]>) {
+   const sh = (x?: ThemeText) => (x ? `${x.shadowX * 1.4}px ${x.shadowY * 1.4}px ${Math.max(1, Math.hypot(x.shadowX, x.shadowY))}px ${x.shadow}` : "");
+   const v: string[] = [];
+   if (t.label) v.push(`--dht-xmb-text:${t.label.color}`, `--dht-xmb-text-shadow:${sh(t.label)}`);
+@@ -547,7 +547,7 @@ function themeTextCss(t: NonNullable<P3tSkin["text"]>) {
+ 
+ // ───────────── status ─────────────
+ /** A theme's battery picture: frames stacked vertically, full → empty. */
+-function BatterySprite({ src, frames, level, h, band }: { src: string; frames: number; level: number; h: number; band?: boolean }) {
++export function BatterySprite({ src, frames, level, h, band }: { src: string; frames: number; level: number; h: number; band?: boolean }) {
+   const [ar, setAr] = useState(0);
+   const [native, setNative] = useState(0);
+   useEffect(() => {
+@@ -567,7 +567,7 @@ function BatterySprite({ src, frames, level, h, band }: { src: string; frames: n
+ 
+ /** Width and height of a PNG data URL, read from its header (cached). */
+ const pngDims = new Map<string, [number, number] | null>();
+-function pngDim(url: string | undefined): [number, number] | null {
++export function pngDim(url: string | undefined): [number, number] | null {
+   if (!url) return null;
+   if (pngDims.has(url)) return pngDims.get(url)!;
+   let r: [number, number] | null = null;
+@@ -587,20 +587,20 @@ function pngDim(url: string | undefined): [number, number] | null {
+ 
+ /** An item picture's own name (console_themes._baked_name): its band in picture rows, the letters' colour, and for letters inside a
+  *  tile the tile's colour and the letters' columns. */
+-type BakedName = { h: number; top: number; bottom: number; color: string; fill?: string; x0?: number; x1?: number };
++export type BakedName = { h: number; top: number; bottom: number; color: string; fill?: string; x0?: number; x1?: number };
+ 
+ // where the PSP firmware draws the clock (480 × 272 screen, centre origin, y up): the right end of the text and the middle of its line
+-const CLOCK_HOME = { x: 203, y: 123 };
++export const CLOCK_HOME = { x: 203, y: 123 };
+ /** The clock's letter size (em) in layout units at object scale 1. Real shots put the capitals 8.6 to 12.9 units tall at scale 1
+  *  (Midnight Black 6 at 0.7, Organ Final 7 at 0.7, Persona 3 11 at 1.0, Blackstorm 9 at 0.7): about 10, which is an em of 14. */
+-const CLOCK_PX = 14;
++export const CLOCK_PX = 14;
+ /** The console's date and time take about 8.9 layout units per character at object scale 1 (107 units for "16/5 6:59 PM"). */
+-const CLOCK_CHAR = 8.9;
++export const CLOCK_CHAR = 8.9;
+ 
+ /** Persona 3's battery readout: the words "BATTERY" "CHARGE" and the percentage, each sliding down-left along a line turned
+  *  17 degrees, one after another, over a faint band (layout: system_plugin_fg.rco; the places are layout units from the
+  *  screen's top-left corner region, so they follow the 480 × 272 screen's scale). */
+-function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner: NonNullable<NonNullable<P3tSkin["status"]>["banner"]>; u: number; W: number; level: number; charging: boolean; animate: boolean }) {
++export function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner: NonNullable<NonNullable<P3tSkin["status"]>["banner"]>; u: number; W: number; level: number; charging: boolean; animate: boolean }) {
+   const px = (x: number) => W / 2 + x * u, py = (y: number) => (136 - y) * u;
+   const frame = level > 0.66 ? 0 : level > 0.33 ? 1 : level > 0.1 ? 2 : 3;
+   const bg = banner.bg;
+@@ -1452,4 +1452,4 @@ export function XmbHome({ variant }: { variant: Variant }) {
+ }
+ 
+ export const Ps3Home = () => <XmbHome variant="ps3" />;
+-export const PspHome = () => <XmbHome variant="psp" />;
++export { PspHome } from "./psp/home/Home"; // the PSP's menu has files of its own

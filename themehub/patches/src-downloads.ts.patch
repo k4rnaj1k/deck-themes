@@ -1,0 +1,189 @@
+Downloads: updates that are not queued, reasons why one stopped, only this computer's own list.
+
+diff --git a/src/downloads.ts b/src/downloads.ts
+index b408dff..22ed78d 100644
+--- a/src/downloads.ts
++++ b/src/downloads.ts
+@@ -14,6 +14,9 @@ export interface DownloadState {
+   total: number;
+   rate: number; // bytes per second (active item)
+   secondsLeft: number; // active item, 0 when unknown
++  update: boolean; // has an update that is not in the queue
++  scheduled: number; // …which Steam starts by itself at this time (seconds)
++  failed: string; // why Steam stopped it, "" when it did not
+ }
+ export interface Downloads {
+   items: DownloadState[];
+@@ -21,6 +24,24 @@ export interface Downloads {
+   running: boolean; // something is downloading right now
+ }
+ 
++// Steam's EAppUpdateError (0 none, 2 paused and 4 suspended are no failures)
++const REASONS: Record<number, string> = {
++  3: "The download was canceled.", 5: "There is no license for this game.", 6: "There is no internet connection.", 7: "The connection timed out.", 8: "Steam has no key for the content.", 9: "Steam has no information about the content.",
++  10: "The storage could not be read.", 11: "The storage could not be written to.", 12: "Not enough free disk space.", 13: "Game files are damaged.", 14: "Waiting for the next disc.", 15: "The installation folder is not valid.", 16: "The game is running.",
++  17: "Another required app could not be updated.", 18: "The game is not installed.", 19: "An update is required.", 20: "Steam is busy with this game.", 21: "No download server could be reached.", 22: "The game's configuration is not valid.", 23: "The content's configuration is not valid.",
++  24: "The content list is missing.", 25: "The game is not released yet.", 26: "The game is not available in your region.", 27: "Steam's download cache is damaged.", 28: "The game's program file is missing.", 29: "The game does not support this system.",
++  30: "The storage has an unsupported file system.", 31: "The update files are damaged.", 32: "Downloads are turned off.", 33: "The shared library is in use.", 34: "The license is still pending.", 35: "Your account is playing on another device.", 36: "The downloaded data is damaged.",
++  37: "The storage has errors.", 38: "Steam may not write to the game's folder.", 39: "A game file is in use.", 40: "Game content is missing.", 41: "The game needs a 64-bit system.", 42: "Update files are missing.", 43: "Not enough disk quota.", 44: "The license is in use elsewhere.",
++  45: "Blocked by parental controls.", 47: "Steam must be updated first.", 50: "Installed files are missing.", 51: "The compatibility tool could not be started.", 55: "The game is updated by another program.",
++};
++/** In Steam's own words where this client offers them. */
++export function updateErrorText(code: unknown): string {
++  const n = Number(code) || 0;
++  if (!n || n === 2 || n === 4) return "";
++  try { const own = (globalThis as any).LocalizationManager?.LocalizeString?.(`#Steam_AppUpdateError_${n}`); if (typeof own === "string" && own && !own.startsWith("#")) return own; } catch { /* the words above */ }
++  return REASONS[n] ?? `Steam stopped it (error ${n}).`;
++}
++
+ const EMPTY: Downloads = { items: [], byApp: new Map(), running: false };
+ let state: Downloads = EMPTY;
+ let rawItems: any[] = [];
+@@ -28,31 +49,54 @@ let overview: any = null;
+ const listeners = new Set<(d: Downloads) => void>();
+ let unreg: (() => void)[] = [];
+ 
++const LOCAL = "0"; // Steam lists the downloads of every computer you are signed in on; this is the one it runs on
++const DOWNLOADING = 2; // EAppUpdateProgress: the step that downloads (others prepare, check and copy files)
++let grouped = false; // the client that groups them by computer also wants to be told which one a command is for
++/** Steam's list for this device, from either shape: [{ remote_client_id, item_data }] (2026 clients) or the items themselves. */
++export function localItems(list: any): any[] | undefined {
++  if (list instanceof Map || (typeof list?.get === "function" && typeof list?.forEach === "function" && !Array.isArray(list))) { grouped = true; return localItems(list.get(LOCAL) ?? []); }
++  if (!Array.isArray(list)) return undefined;
++  if (!list.some((x) => Array.isArray(x?.item_data))) return Array.from(list);
++  grouped = true;
++  const mine = list.find((x) => String(x?.remote_client_id) === LOCAL);
++  return mine ? Array.from(mine.item_data ?? []) : undefined; // (only another computer changed)
++}
++const localOverview = (ov: any) => (typeof ov?.get === "function" ? ov.get(LOCAL) : ov);
++const sum = (i: any, old: string, now: string) => (i.update_type_info ?? []).reduce((n: number, t: any) => n + (Number(t?.progress?.[DOWNLOADING]?.[now] ?? t?.[old]) || 0), 0);
++
+ function rebuild() {
+   const ov = overview ?? {};
+   const items: DownloadState[] = rawItems
+     .filter((i) => i && typeof i.appid === "number")
+     .map((i) => {
+-      const active = !!i.active || (ov.update_appid === i.appid && ov.update_state === "Updating");
+-      let bytes = Number(i.downloaded_bytes) || 0, total = Number(i.total_bytes) || 0;
+-      if (active && Number(ov.update_bytes_to_download) > 0) {
++      const current = ov.update_appid === i.appid, active = !i.completed && (!!i.active || (current && !["None", "Stopping", ""].includes(String(ov.update_state ?? "None"))));
++      let bytes = Number(i.downloaded_bytes) || sum(i, "downloaded_bytes", "bytes_in_progress"), total = Number(i.total_bytes) || sum(i, "total_bytes", "bytes_total");
++      const step = current ? ov.progress?.[DOWNLOADING] : undefined;
++      if (Number(step?.bytes_total) > 0) { bytes = Number(step.bytes_in_progress) || 0; total = Number(step.bytes_total); }
++      else if (active && Number(ov.update_bytes_to_download) > 0) {
+         bytes = Number(ov.update_bytes_downloaded) || bytes;
+         total = Number(ov.update_bytes_to_download) || total;
+       }
++      const done = current && ov.overall_percent_complete != null ? Number(ov.overall_percent_complete) / 100 : i.overall_percent_complete != null ? Number(i.overall_percent_complete) / 100 : total > 0 ? bytes / total : -1;
++      const waits = !i.completed && !active && Number(i.queue_index) === -1;
+       return {
+         appid: i.appid,
+-        progress: i.completed ? 1 : total > 0 ? Math.max(0, Math.min(1, bytes / total)) : -1,
+-        paused: !!i.paused || (active && !!ov.paused),
++        progress: i.completed ? 1 : done >= 0 ? Math.min(1, done) : -1,
++        paused: !i.completed && (!!i.paused || (active && !!ov.paused)),
+         completed: !!i.completed,
+         active,
+         queue: Number(i.queue_index) || 0,
+         bytes,
+         total,
+         rate: active ? Number(ov.update_network_bytes_per_second) || 0 : 0,
+-        secondsLeft: active ? Number(ov.update_seconds_remaining) || 0 : 0,
++        secondsLeft: active ? Math.max(0, Number(ov.overall_estimated_time_remaining_sec ?? ov.update_seconds_remaining) || 0) : 0,
++        update: waits && !Number(i.deferred_time),
++        scheduled: waits ? Number(i.deferred_time) || 0 : 0,
++        failed: i.completed || active ? "" : updateErrorText(i.update_result),
+       };
+-    })
+-    .sort((a, b) => Number(a.completed) - Number(b.completed) || Number(b.active) - Number(a.active) || a.queue - b.queue);
++    });
++  const rank = (d: DownloadState) => (d.completed ? 5 : d.active ? 0 : d.failed ? 1 : d.scheduled ? 4 : d.update ? 3 : 2);
++  items.sort((a, b) => rank(a) - rank(b) || a.queue - b.queue || a.scheduled - b.scheduled);
+   state = { items, byApp: new Map(items.map((d) => [d.appid, d])), running: items.some((d) => d.active && !d.paused && !d.completed) };
+   listeners.forEach((l) => l(state));
+ }
+@@ -60,12 +104,21 @@ function rebuild() {
+ function subscribe() {
+   const dl = (globalThis as any).SteamClient?.Downloads;
+   if (!dl || unreg.length) return;
++  // a store that already has the list (the callbacks only fire on changes)
++  const ds = (globalThis as any).downloadsStore;
++  try {
++    const items = localItems(ds?.m_DownloadItems ?? ds?.downloadItems);
++    if (items) { rawItems = items; overview = localOverview(ds?.m_DownloadOverview ?? ds?.downloadOverview) ?? overview; rebuild(); }
++  } catch { /* the callbacks bring it */ }
+   try {
+     const a = dl.RegisterForDownloadItems?.((_busy: boolean, items: any[]) => {
+-      rawItems = Array.isArray(items) ? items : [];
++      const mine = localItems(items);
++      if (!mine) return;
++      rawItems = mine;
+       rebuild();
+     });
+     const b = dl.RegisterForDownloadOverview?.((ov: any) => {
++      if (ov?.remote_client_id != null && String(ov.remote_client_id) !== LOCAL) return;
+       overview = ov;
+       rebuild();
+     });
+@@ -73,14 +126,19 @@ function subscribe() {
+   } catch {
+     unreg = [];
+   }
+-  // a store that already has the list (the callbacks only fire on changes)
+-  const ds = (globalThis as any).downloadsStore;
+-  const items = ds?.m_DownloadItems ?? ds?.downloadItems;
+-  if (Array.isArray(items) && !rawItems.length) {
+-    rawItems = items;
+-    overview = ds?.m_DownloadOverview ?? ds?.downloadOverview ?? overview;
+-    rebuild();
++}
++
++// Steam's EDisplayStatus: update paused, queued, required, failed; the same for a first download
++const WANTS = new Set([18, 19, 20, 39, 22, 23, 24, 38]);
++const BROKEN = new Set([22, 23, 38]); // a first download that is paused, queued or has failed
++/** Installed games Steam marks as not up to date and that are not in its list (some clients only list what is queued). */
++export function gamesToUpdate(games: Iterable<any>, listed: Downloads): number[] {
++  const out: number[] = [];
++  for (const g of games) {
++    const a = g?.overview, st = Number(a?.local_per_client_data?.display_status ?? a?.per_client_data?.[0]?.display_status ?? a?.display_status);
++    if ((g?.installed ? WANTS.has(st) : BROKEN.has(st)) && !listed.byApp.has(g.appid)) out.push(g.appid);
+   }
++  return out;
+ }
+ 
+ export function useDownloads(): Downloads {
+@@ -100,16 +158,14 @@ export function useDownloads(): Downloads {
+   return d;
+ }
+ 
+-/** Steam's own controls for one queued app. */
+-export function pauseDownload(appid: number) {
+-  try { (globalThis as any).SteamClient?.Downloads?.PauseAppUpdate?.(appid); } catch { /* not available */ }
+-}
+-export function resumeDownload(appid: number) {
+-  try { (globalThis as any).SteamClient?.Downloads?.ResumeAppUpdate?.(appid); } catch { /* not available */ }
+-}
+-export function removeDownload(appid: number) {
+-  try { (globalThis as any).SteamClient?.Downloads?.RemoveFromDownloadList?.(appid); } catch { /* not available */ }
++/** Steam's own controls for one app. */
++function command(name: string, appid: number) {
++  try { const d = (globalThis as any).SteamClient?.Downloads; if (grouped) d?.[name]?.(appid, LOCAL); else d?.[name]?.(appid); } catch { /* not available */ }
+ }
++export const pauseDownload = (appid: number) => command("PauseAppUpdate", appid);
++export const resumeDownload = (appid: number) => command("ResumeAppUpdate", appid);
++export const queueDownload = (appid: number) => command("QueueAppUpdate", appid);
++export const removeDownload = (appid: number) => command("RemoveFromDownloadList", appid);
+ 
+ const units = ["B", "KB", "MB", "GB", "TB"];
+ export function fmtBytes(n: number): string {
+@@ -127,6 +183,10 @@ export function fmtLeft(sec: number): string {
+ export function downloadLine(d: DownloadState): string {
+   if (d.completed) return t("downloadComplete");
+   const pct = d.progress >= 0 ? `${Math.floor(d.progress * 100)}%` : "";
++  if (d.failed) return [d.failed, pct].filter(Boolean).join(" · ");
++  if (d.scheduled) return `Update scheduled for ${new Date(d.scheduled * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`;
++  if (d.update && !(d.progress > 0)) return ["Update available", d.total > 0 ? fmtBytes(d.total) : ""].filter(Boolean).join(" · ");
++  if (d.update) return `${t("paused")} · ${pct}`;
+   if (d.paused) return [t("paused"), pct].filter(Boolean).join(" · ");
+   if (!d.active) return [t("waitingToDownload"), pct].filter(Boolean).join(" · ");
+   return [`${t("downloading")}… ${pct}`.trim(), d.rate ? `${fmtBytes(d.rate)}/s` : "", fmtLeft(d.secondsLeft)].filter(Boolean).join(" · ");

@@ -1,0 +1,37 @@
+Counts only this computer's downloads; the sound engine can be closed when the theme is unloaded.
+
+diff --git a/src/steam.ts b/src/steam.ts
+index 55b8aee..6ac4599 100644
+--- a/src/steam.ts
++++ b/src/steam.ts
+@@ -12,6 +12,7 @@ import { onResourcesChanged } from "./marketplaceState";
+ // bar, battery and user info. None of this is public API, so all of it is
+ // defensive and every DOM change is undone on teardown.
+ import { findClassModule, Navigation, showContextMenu } from "@decky/ui";
++import { localItems } from "./downloads";
+ import { callable } from "@decky/api";
+ import { createElement, useEffect, useRef, useState } from "react";
+ import { getUiDocument } from "./cssvars";
+@@ -392,6 +393,11 @@ function audioCtx(): AudioContext | null {
+     return null;
+   }
+ }
++/** Ends the sound engine; the next sound starts a new one. A theme that brings its own copy of this file calls it when it is unloaded. */
++export function closeAudio() {
++  const old = ctx; ctx = null; buffers.clear();
++  try { void old?.close().catch(() => {}); } catch { /* it is gone already */ }
++}
+ const bufferBytes = new WeakMap<Promise<AudioBuffer | null>, number>();
+ const buffers = new BoundedCache<string, Promise<AudioBuffer | null>>(48, 32 * 1024 * 1024, p => bufferBytes.get(p) ?? 0);
+ function loadBuffer(url: string): Promise<AudioBuffer | null> {
+@@ -1121,8 +1127,8 @@ function readStatus(): SteamStatus {
+   }
+   try {
+     const ds = g.downloadsStore;
+-    const items: any[] = ds?.m_DownloadItems ?? ds?.downloadItems ?? [];
+-    if (Array.isArray(items)) st.downloads = items.filter((i) => !i?.completed).length;
++    const items = localItems(ds?.m_DownloadItems ?? ds?.downloadItems);
++    if (items) st.downloads = items.filter((i) => !i?.completed).length;
+   } catch {
+     /* ignore */
+   }

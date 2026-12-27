@@ -1,0 +1,314 @@
+Trailers: kept on the device and fetched ahead, jumps and total length for the player. Screenshots: whether they are published.
+
+diff --git a/src/media.tsx b/src/media.tsx
+index 5c241a8..a755ccd 100644
+--- a/src/media.tsx
++++ b/src/media.tsx
+@@ -2,6 +2,8 @@
+ // Steam store, streamed as DASH and played with Media Source Extensions — no
+ // external player library).
+ import { callable, fetchNoCors } from "@decky/api";
++import { cachedPiece, rememberTrailer, startTrailerJob, trailerInfo, trailerWanted } from "./trailerCache";
++import type { Game } from "./library";
+ import { CSSProperties, useEffect, useRef, useState } from "react";
+ import { useVideoAudio } from "./videoAudio";
+ 
+@@ -15,6 +17,10 @@ export interface Shot {
+   caption: string;
+   w: number;
+   h: number;
++  handle?: number; // Steam's number for it among the game's screenshots
++  gameid?: string;
++  uploaded?: boolean; // it is on the player's Steam profile
++  privacy?: number; // who can see it there: 2 private, 4 friends, 8 public, 16 unlisted
+ }
+ let previewShots: Shot[] | null = null;
+ export function setPreviewShots(s: Shot[]) {
+@@ -33,18 +39,30 @@ export async function loadScreenshots(): Promise<Shot[]> {
+   }
+   const list: Shot[] = raw
+     .filter((s: any) => s?.strUrl)
+-    .map((s: any) => ({ appid: Number(s.nAppID) || 0, url: s.strUrl, created: Number(s.nCreated) || 0, caption: s.strCaption || "", w: s.nWidth, h: s.nHeight }))
++    .map((s: any) => ({ appid: Number(s.nAppID) || 0, url: s.strUrl, created: Number(s.nCreated) || 0, caption: s.strCaption || "", w: s.nWidth, h: s.nHeight, handle: Number.isFinite(s.hHandle) ? s.hHandle : undefined, gameid: s.strGameID ? String(s.strGameID) : undefined, uploaded: !!s.bUploaded, privacy: Number(s.ePrivacy) || undefined }))
+     .sort((a, b) => b.created - a.created);
+   shotCache = { at: Date.now(), list };
+   return list;
+ }
++const shotViews = new Set<(l: Shot[]) => void>();
++/** A screenshot has been published: known at once everywhere, without asking Steam for all of them again. */
++export function notePublished(shot: Shot, privacy: number) {
++  Object.assign(shot, { uploaded: true, privacy });
++  const now = (l: Shot[]) => l.map((x) => (x.url === shot.url ? { ...x, uploaded: true, privacy } : x));
++  if (previewShots) previewShots = now(previewShots);
++  if (shotCache) shotCache = { ...shotCache, list: now(shotCache.list) };
++  const list = previewShots ?? shotCache?.list;
++  if (list) shotViews.forEach((f) => f(list));
++}
+ export function useScreenshots(): Shot[] | null {
+   const [s, setS] = useState<Shot[] | null>(shotCache?.list ?? previewShots);
+   useEffect(() => {
+     let alive = true;
+     loadScreenshots().then((l) => alive && setS(l));
++    shotViews.add(setS);
+     return () => {
+       alive = false;
++      shotViews.delete(setS);
+     };
+   }, []);
+   return s;
+@@ -73,9 +91,11 @@ async function getBytes(url: string): Promise<ArrayBuffer> {
+   return await r.arrayBuffer();
+ }
+ 
+-export async function getTrailer(appid: number): Promise<Trailer | null> {
++export async function getTrailer(appid: number, strict = false): Promise<Trailer | null> {
+   if (previewTrailer) return previewTrailer(appid);
+   if (trailerCache.has(appid)) return trailerCache.get(appid)!;
++  const kept = trailerInfo<Trailer>(appid);
++  if (kept !== undefined) { trailerCache.set(appid, kept); return kept; }
+   let t: Trailer | null = null;
+   try {
+     const j = JSON.parse(await getText(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=movies`));
+@@ -83,8 +103,11 @@ export async function getTrailer(appid: number): Promise<Trailer | null> {
+     const m = movies.find((x) => x?.highlight) ?? movies[0];
+     const mpd = m?.dash_h264 || m?.dash_av1;
+     if (mpd) t = { name: m.name ?? "Trailer", thumb: m.thumbnail ?? "", mpd };
+-  } catch {
+-    t = null;
++    if (j?.[appid]) rememberTrailer(appid, t); // an answer, not a refusal
++    else throw new Error("no answer");
++  } catch (e) {
++    if (strict) throw e;
++    return null; // no answer: asked again the next time
+   }
+   trailerCache.set(appid, t);
+   return t;
+@@ -151,20 +174,26 @@ export interface PlanStream {
+   codecs: string;
+   urls: string[];
+   inits?: Set<number>; // indexes in `urls` that are init segments (besides 0)
++  at?: number[]; // when each of `urls` starts, in seconds: allows jumps to what is not loaded
+ }
+ export interface Plan {
+   streams: PlanStream[];
+   fetch: (url: string) => Promise<ArrayBuffer>;
+   sequence?: boolean; // ignore the segments' own timestamps (Steam recordings start mid-timeline)
++  total?: number; // seconds, known before everything is loaded
+ }
+ 
+-async function trailerPlan(appid: number, sound: boolean, seconds: number | undefined, quality: "low" | "high"): Promise<Plan | null> {
+-  const t = await getTrailer(appid);
++async function trailerPlan(appid: number, sound: boolean, seconds: number | undefined, quality: "low" | "high", ahead = false): Promise<Plan | null> {
++  const t = await getTrailer(appid, ahead);
++  // the short ones in icons stay on the device; a whole trailer is only watched
++  const keep = quality === "low" && !!seconds && !previewTrailer;
++  const get = keep ? (url: string) => cachedPiece(appid, url, (u) => { if (!ahead) trailerWanted(); return getBytes(u); }) : getBytes;
+   if (!t) return null;
+   let mpd: Mpd | null = null;
+   try {
+-    mpd = parseMpd(await getText(t.mpd));
+-  } catch {
++    mpd = parseMpd(keep ? new TextDecoder().decode(await get(t.mpd)) : await getText(t.mpd));
++  } catch (e) {
++    if (ahead) throw e;
+     mpd = null;
+   }
+   if (!mpd) return null;
+@@ -173,12 +202,17 @@ async function trailerPlan(appid: number, sound: boolean, seconds: number | unde
+   const vrep = quality === "high" ? mpd.video[mpd.video.length - 1] : mpd.video.find((r) => r.height >= 340) ?? mpd.video[0];
+   const count = Math.max(1, Math.ceil(Math.min(seconds ?? mpd.total, mpd.total || 9999) / mpd.segSeconds));
+   const urls = (rep: Rep) => [base + fill(mpd!.init, rep.id) + q, ...Array.from({ length: count }, (_, i) => base + fill(mpd!.media, rep.id, mpd!.start + i) + q)];
+-  const streams: PlanStream[] = [{ kind: "video", mime: "video/mp4", codecs: vrep.codecs, urls: urls(vrep) }];
+-  if (sound && mpd.audio) streams.push({ kind: "audio", mime: "audio/mp4", codecs: mpd.audio.codecs, urls: urls(mpd.audio) });
+-  return { streams, fetch: getBytes };
++  const at = [0, ...Array.from({ length: count }, (_, i) => i * mpd!.segSeconds)];
++  const streams: PlanStream[] = [{ kind: "video", mime: "video/mp4", codecs: vrep.codecs, urls: urls(vrep), at }];
++  if (sound && mpd.audio) streams.push({ kind: "audio", mime: "audio/mp4", codecs: mpd.audio.codecs, urls: urls(mpd.audio), at });
++  return { streams, fetch: get, total: seconds ? undefined : mpd.total };
+ }
+ 
+-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
++/** Fetches the icons' trailers ahead of time, slowly, while `free()`. */
++export function cacheTrailers(games: Game[], sound: boolean, seconds: number, free: () => boolean): () => void {
++  if (previewTrailer) return () => {};
++  return startTrailerJob(games, free, async (appid) => (await trailerPlan(appid, sound, seconds, "low", true))?.streams.flatMap((s) => s.urls) ?? null, getBytes);
++}
+ 
+ /**
+  * <video> fed segment by segment. Loads ahead of the playhead (not the whole
+@@ -218,6 +252,12 @@ export function SegmentVideo({
+     if (!video) return;
+     let dead = false;
+     let url = "";
++    let shown = false;
++    const naps = new Set<() => void>();
++    /** Waits, but not longer than until the next jump. */
++    const nap = (ms: number) => new Promise<void>((res) => { const end = () => { clearTimeout(t); naps.delete(end); res(); }, t = setTimeout(end, ms); naps.add(end); });
++    const wake = () => [...naps].forEach((f) => f());
++    video.addEventListener("seeking", wake);
+     setReady(false);
+     const none = () => !dead && cb.current.onNone?.();
+     (async () => {
+@@ -241,10 +281,12 @@ export function SegmentVideo({
+       video.src = url;
+       await new Promise((res) => ms.addEventListener("sourceopen", res, { once: true }));
+       if (dead) return;
++      if (p.total) ms.duration = p.total; // otherwise the length is only known once everything is loaded
+       const AHEAD = 40; // seconds buffered ahead of the playhead
+       const KEEP = 60; // seconds kept behind it
++      const complete = new Set<PlanStream>();
+       const feed = async (st: PlanStream) => {
+-        const sb = ms.addSourceBuffer(type(st));
++        const sb = ms.addSourceBuffer(type(st)), at = st.at;
+         if (p!.sequence) sb.mode = "sequence";
+         const wait = () =>
+           new Promise<void>((res, rej) => {
+@@ -266,28 +308,68 @@ export function SegmentVideo({
+           sb.appendBuffer(buf);
+           await w;
+         };
++        const remove = async (from: number, to: number) => {
++          const w = wait();
++          sb.remove(from, to);
++          await w;
++        };
+         const ahead = () => {
+           const b = sb.buffered;
+           return b.length ? b.end(b.length - 1) - video.currentTime : 0;
+         };
+-        for (let i = 0; i < st.urls.length && !dead; i++) {
+-          while (!dead && i > 1 && ahead() > AHEAD) await sleep(400);
+-          if (dead) return;
++        /** The piece to go on with when the playhead has jumped out of what is loaded; -1: it has not. */
++        const jumped = () => {
++          const b = sb.buffered, t = video.currentTime;
++          if (!at || !b.length) return -1;
++          const soon = 2 * (at[at.length - 1] - at[at.length - 2] || 0); // what comes next anyway
++          if (t >= b.start(0) - 0.3 && t <= b.end(b.length - 1) + soon) return -1;
++          let j = 1;
++          for (let k = 1; k < at.length; k++) if (at[k] <= t) j = k;
++          return st.inits?.has(j) ? Math.min(j + 1, at.length - 1) : j;
++        };
++        let dropped = false; // something is no longer loaded: the way back needs it again
++        for (let i = 0; !dead; ) {
++          const to = i > 1 ? jumped() : -1;
++          if (to >= 0) {
++            complete.delete(st);
++            await remove(0, Infinity);
++            if (dead) return;
++            const init = Math.max(0, ...[...(st.inits ?? [])].filter((k) => k < to));
++            await append(await p!.fetch(st.urls[init]));
++            if (dead) return;
++            if (p!.sequence) sb.timestampOffset = at![to];
++            dropped = true;
++            i = to;
++          }
++          if (i >= st.urls.length) {
++            if (!complete.has(st)) {
++              complete.add(st);
++              if (complete.size === p!.streams.length && ms.readyState === "open") ms.endOfStream();
++            }
++            if (!dropped) return;
++            await nap(400);
++            continue;
++          }
++          if (i > 1 && ahead() > AHEAD) {
++            await nap(400);
++            continue;
++          }
+           if (sb.buffered.length && video.currentTime - sb.buffered.start(0) > KEEP + 20) {
+-            const w = wait();
+-            sb.remove(0, video.currentTime - KEEP);
+-            await w;
++            await remove(0, video.currentTime - KEEP);
++            dropped = !!at;
+           }
+           let buf: ArrayBuffer;
+           try {
+             buf = await p!.fetch(st.urls[i]);
+           } catch (e) {
+             if (i <= 1) throw e;
+-            break; // ran past the end
++            i = st.urls.length; // ran past the end
++            continue;
+           }
+           if (dead) return;
+           await append(buf);
+-          if (st.kind === "video" && i === 1 && !dead) {
++          if (st.kind === "video" && i === 1 && !dead && !shown) {
++            shown = true;
+             // recordings can start mid-timeline: jump to the first frame
+             if (sb.buffered.length && sb.buffered.start(0) > video.currentTime + 0.1) video.currentTime = sb.buffered.start(0);
+             setReady(true);
+@@ -299,17 +381,19 @@ export function SegmentVideo({
+                 video.play?.().catch(() => {});
+               });
+           }
++          i++;
+         }
+       };
+       try {
+         await Promise.all(p.streams.map(feed));
+-        if (!dead && ms.readyState === "open") ms.endOfStream();
+       } catch {
+         none();
+       }
+     })();
+     return () => {
+       dead = true;
++      video.removeEventListener("seeking", wake);
++      wake();
+       try {
+         video.pause();
+         video.removeAttribute("src");
+@@ -352,11 +436,13 @@ export function TrailerVideo({
+   loop = true,
+   quality = "low",
+   style,
++  videoRef,
+   onReady,
+   onEnded,
+   onNone,
+ }: {
+   appid: number;
++  videoRef?: (v: HTMLVideoElement | null) => void;
+   sound?: boolean;
+   seconds?: number;
+   loop?: boolean;
+@@ -373,6 +459,7 @@ export function TrailerVideo({
+       muted={!sound}
+       loop={loop}
+       style={style}
++      videoRef={videoRef}
+       onReady={onReady}
+       onEnded={onEnded}
+       onNone={onNone}
+@@ -440,20 +527,25 @@ async function localBytes(url: string): Promise<ArrayBuffer> {
+ 
+ export function recordingPlan(v: LocalVideo, sound: boolean): Plan | null {
+   const out: PlanStream[] = [];
++  const parts = v.parts ?? [], timed = parts.every((x) => x.duration > 0);
+   for (const kind of ["video", "audio"] as const) {
+     if (kind === "audio" && !sound) continue;
+     let st: PlanStream | null = null;
+-    for (const part of v.parts ?? []) {
++    let from = 0;
++    for (const part of parts) {
++      const start = from;
++      from += part.duration || 0;
+       const s = part.streams.find((x) => x.kind === kind);
+       if (!s) continue;
+-      if (!st) st = { kind, mime: s.mime, codecs: s.codecs, urls: [], inits: new Set() };
++      if (!st) st = { kind, mime: s.mime, codecs: s.codecs, urls: [], inits: new Set(), at: timed ? [] : undefined };
+       else if (s.codecs !== st.codecs) continue; // a part in another format can't join this stream
+       if (st.urls.length) st.inits!.add(st.urls.length);
+       st.urls.push(s.init, ...s.chunks);
++      st.at?.push(start, ...s.chunks.map((_, i) => start + (i * part.duration) / s.chunks.length));
+     }
+     if (st) out.push(st);
+   }
+-  return out.length ? { streams: out, fetch: localBytes, sequence: true } : null;
++  return out.length ? { streams: out, fetch: localBytes, sequence: true, total: timed && v.duration > 0 ? v.duration : undefined } : null;
+ }
+ 
+ /** A video stored on the Deck: plain files play directly, Steam recordings through the segment player. */

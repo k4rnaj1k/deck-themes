@@ -310,7 +310,7 @@ export function startShell({ settings, face = "", toasts, status }) {
       if (wide > want) line.style.fontSize = `${16.6 * u * Math.max(0.4, want / wide)}px`;
     };
     const tell = () => attempt(() => {
-      const text = status.clock(), now = power ? `${power.level} ${power.charging}` : "";
+      const text = status.clock(), now = power ? `${status.bars(power.level, power.charging)} ${power.charging}` : ""; // (the level alone changes nothing in the picture)
       if (line.textContent !== text) { line.textContent = text; fit(); }
       if (drawn !== now) { drawn = now; bat.innerHTML = power ? status.battery(power.level, power.charging, u) : ""; }
     });

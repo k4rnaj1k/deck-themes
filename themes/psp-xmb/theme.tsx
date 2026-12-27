@@ -12,7 +12,7 @@ import { refreshPresets } from "themehub-src/presets";
 import { closeAudio, fmtDate, fmtTime, refreshPacks } from "themehub-src/steam";
 import { hex } from "themehub-src/color";
 import { setUiDocument } from "themehub-src/cssvars";
-import { XmbHome } from "themehub-src/themes/Xmb";
+import { PspHome } from "themehub-src/themes/psp/home/Home";
 import { host, localModal, syncSettings } from "host-bridge";
 import { batteryBars, batteryDrawing, CHARGE_HOLD } from "themehub-src/themes/psp/battery";
 import { PSP_FAMILY, PSP_FONT_FACE } from "themehub-src/themes/psp/font";
@@ -40,6 +40,7 @@ const startColor = (s: any) => (s.xmb.pspColor < 0 && /^#/.test(s.tint) ? hex(s.
 const status = {
   clock: () => { const now = new Date(); return `${fmtDate(now)} ${fmtTime(now, host.getSettings().clock24)}`.trim(); },
   battery: (level: number, charging: boolean, u: number) => `<div data-bars="${batteryBars(level, charging)}" style="position:relative">${batteryDrawing(level, charging, host.getSettings().animations !== false, u)}</div>`,
+  bars: batteryBars,
   hold: CHARGE_HOLD,
 };
 
@@ -84,7 +85,7 @@ function Home({ home }: { home: any }) {
       <ThemeActivity.Provider value={active}>
         <HomeCtx.Provider value={api}>
           <StageHost>
-            <XmbHome variant="psp" />
+            <PspHome />
             <MenuView menu={menu} variant="psp" />
             <PspStartup host={hostSettings} color={startColor(settings)} />
           </StageHost>

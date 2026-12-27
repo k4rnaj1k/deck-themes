@@ -1,0 +1,40 @@
+Drawn icons: a memory card, friends that are not cut off, and the even tone of the console's own icons beside them.
+
+diff --git a/src/themes/pspFallbackIcons.ts b/src/themes/pspFallbackIcons.ts
+index 322402b..fb46a64 100644
+--- a/src/themes/pspFallbackIcons.ts
++++ b/src/themes/pspFallbackIcons.ts
+@@ -14,6 +14,7 @@ const shapes:Record<string,string>={
+  store:'<path d="M12 22h40l4 34H8zM23 23v-8q9-12 18 0v8"/><path d="M22 36h20M25 43h14"/>',
+  folder:'<path d="M7 17h19l6 7h25v30H7z"/>',
+  library:'<path d="M9 12h11v43H9zM25 12h11v43H25zM40 15l10-3 11 40-10 3z"/>',
++ card:'<g transform="translate(32 32.5) scale(.73) translate(-31.5 -32.5)"><path d="M11 17h41q3 0 3 3v25q0 3-3 3H18L8 39V20q0-3 3-3z"/><path d="M22 27v11l-8-5.500z" fill="#1a2430" fill-opacity=".55" stroke="none"/></g>',
+  disc:'<circle cx="32" cy="32" r="25"/><circle cx="32" cy="32" r="7"/><path d="M15 25q4-11 17-12M32 51q12-1 17-12"/>',
+  download:'<path d="M26 7h12v24h11L32 48 15 31h11zM10 47v10h44V47"/>',
+  update:'<path d="M52 25A21 21 0 0 0 15 17l-4 6M11 10v14h14M12 39a21 21 0 0 0 37 8l4-6M53 54V40H39"/>',
+@@ -23,7 +24,7 @@ const shapes:Record<string,string>={
+  security:'<rect x="13" y="28" width="38" height="29" rx="3"/><path d="M21 28V18q11-19 22 0v10M32 38v9"/>',
+  gear:'<path d="M26 7h12l2 8 8 4 8-1 5 11-7 6-1 9 3 6-9 8-8-4-8 1-6 5-10-6 1-8-4-8-7-3 2-12 8-2 6-6z"/><circle cx="32" cy="33" r="10"/>',
+  user:'<circle cx="32" cy="18" r="11"/><path d="M11 55q0-23 21-23t21 23z"/>',
+- friends:'<circle cx="24" cy="20" r="10"/><circle cx="46" cy="25" r="8"/><path d="M5 55q0-23 19-23t19 23M39 38q17-2 20 17"/>',
++ friends:'<circle cx="45" cy="20" r="8.500"/><path d="M39.500 33.500q2.500-1.500 5.500-1.500 16 0 16 20H47.500q0-12-8-18.500z"/><circle cx="23" cy="22" r="10.500"/><path d="M3 57q0-21 20-21t20 21z"/>',
+  chat:'<path d="M7 10h50v34H34L19 56V44H7zM16 21h32M16 30h25"/>',
+  trophy:'<path d="M19 8h26v16q0 15-13 15T19 24zM19 14H7v10q0 12 15 12M45 14h12v10q0 12-15 12M32 39v13M20 56h24"/>',
+  display:'<rect x="6" y="10" width="52" height="36" rx="3"/><path d="M32 46v10M21 57h22"/>',
+@@ -43,12 +44,14 @@ const shapes:Record<string,string>={
+  rss:'<circle cx="13" cy="51" r="4"/><path d="M9 30q25 0 25 25M9 10q45 0 45 45"/>'
+ };
+ export const PSP_FALLBACK_ROLES=Object.keys(shapes);
+-export function pspFallbackIcon(name:string,style:PspFallbackStyle='classic'){
++/** besideNative: the console's own icons are installed, so the few roles they lack take their even, light tone. */
++export function pspFallbackIcon(name:string,style:PspFallbackStyle='classic',besideNative=false){
++ const plain=besideNative&&style==='classic';
+  const aliases:Record<string,string>={image:'photo',movie:'video',games:'game',mail:'chat',trophies:'trophy',internet:'browser'};
+  const body=shapes[name]??shapes[aliases[name]]??shapes.apps;
+  const colour=style==='flat'?'#f3f6f8':style==='outline'?'#f4f7fa':'url(#silver)';
+  const fill=style==='outline'?'none':colour;
+  // Filled silhouettes with fine contrasting edges; outline uses the same authored topology.
+- const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><defs><linearGradient id="silver" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".46" stop-color="#e7edf1"/><stop offset="1" stop-color="#a4b1ba"/></linearGradient></defs><g fill="${fill}" stroke="${style==='outline'?'#f4f7fa':style==='flat'?'#627783':'#687884'}" stroke-width="${style==='outline'?2.7:1.6}" stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`;
++ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><defs><linearGradient id="silver" x2="0" y2="1">${plain?'<stop stop-color="#e4e6ee"/><stop offset="1" stop-color="#d6d9e4"/>':'<stop stop-color="#fff"/><stop offset=".46" stop-color="#e7edf1"/><stop offset="1" stop-color="#a4b1ba"/>'}</linearGradient></defs><g fill="${fill}" stroke="${style==='outline'?'#f4f7fa':style==='flat'?'#627783':'#687884'}" stroke-width="${style==='outline'?2.7:1.6}" stroke-opacity="${plain?0.28:style==='classic'?0.5:1}" stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`;
+  return 'data:image/svg+xml;base64,'+btoa(svg);
+ }

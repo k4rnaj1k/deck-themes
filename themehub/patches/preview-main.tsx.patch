@@ -1,0 +1,15 @@
+Preview: the sample screenshots carry Steam's number and "published" mark.
+
+diff --git a/preview/main.tsx b/preview/main.tsx
+index 966b854..fbba8d5 100644
+--- a/preview/main.tsx
++++ b/preview/main.tsx
+@@ -157,7 +157,7 @@ setPreviewStatus({ friendsOnline: 3, notifications: 3, downloads: 0, online: tru
+ setPreviewAchievements((id) => (id % 3 === 2 ? null : { unlocked: (id * 7) % 40, total: 57 }));
+ // sample screenshots (drawn) and an optional local test trailer (?trailer=http://…/dash_h264.mpd)
+ setPreviewShots(
+-  apps.slice(0, 7).flatMap((a, k) => [0, 1, 2].slice(0, (k % 3) + 1).map((n) => ({ appid: a.appid, url: a.__art.hero[0], created: now - (k * 3 + n) * 7200, caption: "", w: 1280, h: 800 }))),
++  apps.slice(0, 7).flatMap((a, k) => [0, 1, 2].slice(0, (k % 3) + 1).map((n) => ({ appid: a.appid, url: a.__art.hero[0], created: now - (k * 3 + n) * 7200, caption: "", w: 1280, h: 800, handle: n + 1, gameid: String(a.appid), uploaded: n === 1, privacy: n === 1 ? 8 : 2 }))),
+ );
+ if (new URLSearchParams(location.search).get("trailer")) setPreviewTrailer(() => ({ name: "Test", thumb: "", mpd: new URLSearchParams(location.search).get("trailer")! }));
+ setPreviewTier((id) => (["platinum", "gold", "silver", "bronze", "borked", "native"] as const)[id % 6]);
