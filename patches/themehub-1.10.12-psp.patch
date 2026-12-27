@@ -1,3 +1,16 @@
+diff --git a/preview/main.tsx b/preview/main.tsx
+index 966b854..fbba8d5 100644
+--- a/preview/main.tsx
++++ b/preview/main.tsx
+@@ -157,7 +157,7 @@ setPreviewStatus({ friendsOnline: 3, notifications: 3, downloads: 0, online: tru
+ setPreviewAchievements((id) => (id % 3 === 2 ? null : { unlocked: (id * 7) % 40, total: 57 }));
+ // sample screenshots (drawn) and an optional local test trailer (?trailer=http://…/dash_h264.mpd)
+ setPreviewShots(
+-  apps.slice(0, 7).flatMap((a, k) => [0, 1, 2].slice(0, (k % 3) + 1).map((n) => ({ appid: a.appid, url: a.__art.hero[0], created: now - (k * 3 + n) * 7200, caption: "", w: 1280, h: 800 }))),
++  apps.slice(0, 7).flatMap((a, k) => [0, 1, 2].slice(0, (k % 3) + 1).map((n) => ({ appid: a.appid, url: a.__art.hero[0], created: now - (k * 3 + n) * 7200, caption: "", w: 1280, h: 800, handle: n + 1, gameid: String(a.appid), uploaded: n === 1, privacy: n === 1 ? 8 : 2 }))),
+ );
+ if (new URLSearchParams(location.search).get("trailer")) setPreviewTrailer(() => ({ name: "Test", thumb: "", mpd: new URLSearchParams(location.search).get("trailer")! }));
+ setPreviewTier((id) => (["platinum", "gold", "silver", "bronze", "borked", "native"] as const)[id % 6]);
 diff --git a/src/activity.ts b/src/activity.ts
 index 5ffe0bb..a707900 100644
 --- a/src/activity.ts
@@ -321,7 +334,7 @@ index b408dff..22ed78d 100644
    if (!d.active) return [t("waitingToDownload"), pct].filter(Boolean).join(" · ");
    return [`${t("downloading")}… ${pct}`.trim(), d.rate ? `${fmtBytes(d.rate)}/s` : "", fmtLeft(d.secondsLeft)].filter(Boolean).join(" · ");
 diff --git a/src/media.tsx b/src/media.tsx
-index 5c241a8..96e7a2e 100644
+index 5c241a8..a755ccd 100644
 --- a/src/media.tsx
 +++ b/src/media.tsx
 @@ -2,6 +2,8 @@
@@ -333,7 +346,50 @@ index 5c241a8..96e7a2e 100644
  import { CSSProperties, useEffect, useRef, useState } from "react";
  import { useVideoAudio } from "./videoAudio";
  
-@@ -73,9 +75,11 @@ async function getBytes(url: string): Promise<ArrayBuffer> {
+@@ -15,6 +17,10 @@ export interface Shot {
+   caption: string;
+   w: number;
+   h: number;
++  handle?: number; // Steam's number for it among the game's screenshots
++  gameid?: string;
++  uploaded?: boolean; // it is on the player's Steam profile
++  privacy?: number; // who can see it there: 2 private, 4 friends, 8 public, 16 unlisted
+ }
+ let previewShots: Shot[] | null = null;
+ export function setPreviewShots(s: Shot[]) {
+@@ -33,18 +39,30 @@ export async function loadScreenshots(): Promise<Shot[]> {
+   }
+   const list: Shot[] = raw
+     .filter((s: any) => s?.strUrl)
+-    .map((s: any) => ({ appid: Number(s.nAppID) || 0, url: s.strUrl, created: Number(s.nCreated) || 0, caption: s.strCaption || "", w: s.nWidth, h: s.nHeight }))
++    .map((s: any) => ({ appid: Number(s.nAppID) || 0, url: s.strUrl, created: Number(s.nCreated) || 0, caption: s.strCaption || "", w: s.nWidth, h: s.nHeight, handle: Number.isFinite(s.hHandle) ? s.hHandle : undefined, gameid: s.strGameID ? String(s.strGameID) : undefined, uploaded: !!s.bUploaded, privacy: Number(s.ePrivacy) || undefined }))
+     .sort((a, b) => b.created - a.created);
+   shotCache = { at: Date.now(), list };
+   return list;
+ }
++const shotViews = new Set<(l: Shot[]) => void>();
++/** A screenshot has been published: known at once everywhere, without asking Steam for all of them again. */
++export function notePublished(shot: Shot, privacy: number) {
++  Object.assign(shot, { uploaded: true, privacy });
++  const now = (l: Shot[]) => l.map((x) => (x.url === shot.url ? { ...x, uploaded: true, privacy } : x));
++  if (previewShots) previewShots = now(previewShots);
++  if (shotCache) shotCache = { ...shotCache, list: now(shotCache.list) };
++  const list = previewShots ?? shotCache?.list;
++  if (list) shotViews.forEach((f) => f(list));
++}
+ export function useScreenshots(): Shot[] | null {
+   const [s, setS] = useState<Shot[] | null>(shotCache?.list ?? previewShots);
+   useEffect(() => {
+     let alive = true;
+     loadScreenshots().then((l) => alive && setS(l));
++    shotViews.add(setS);
+     return () => {
+       alive = false;
++      shotViews.delete(setS);
+     };
+   }, []);
+   return s;
+@@ -73,9 +91,11 @@ async function getBytes(url: string): Promise<ArrayBuffer> {
    return await r.arrayBuffer();
  }
  
@@ -346,7 +402,7 @@ index 5c241a8..96e7a2e 100644
    let t: Trailer | null = null;
    try {
      const j = JSON.parse(await getText(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=movies`));
-@@ -83,8 +87,11 @@ export async function getTrailer(appid: number): Promise<Trailer | null> {
+@@ -83,8 +103,11 @@ export async function getTrailer(appid: number): Promise<Trailer | null> {
      const m = movies.find((x) => x?.highlight) ?? movies[0];
      const mpd = m?.dash_h264 || m?.dash_av1;
      if (mpd) t = { name: m.name ?? "Trailer", thumb: m.thumbnail ?? "", mpd };
@@ -360,8 +416,17 @@ index 5c241a8..96e7a2e 100644
    }
    trailerCache.set(appid, t);
    return t;
-@@ -158,13 +165,17 @@ export interface Plan {
+@@ -151,20 +174,26 @@ export interface PlanStream {
+   codecs: string;
+   urls: string[];
+   inits?: Set<number>; // indexes in `urls` that are init segments (besides 0)
++  at?: number[]; // when each of `urls` starts, in seconds: allows jumps to what is not loaded
+ }
+ export interface Plan {
+   streams: PlanStream[];
+   fetch: (url: string) => Promise<ArrayBuffer>;
    sequence?: boolean; // ignore the segments' own timestamps (Steam recordings start mid-timeline)
++  total?: number; // seconds, known before everything is loaded
  }
  
 -async function trailerPlan(appid: number, sound: boolean, seconds: number | undefined, quality: "low" | "high"): Promise<Plan | null> {
@@ -382,22 +447,154 @@ index 5c241a8..96e7a2e 100644
      mpd = null;
    }
    if (!mpd) return null;
-@@ -175,7 +186,13 @@ async function trailerPlan(appid: number, sound: boolean, seconds: number | unde
+@@ -173,12 +202,17 @@ async function trailerPlan(appid: number, sound: boolean, seconds: number | unde
+   const vrep = quality === "high" ? mpd.video[mpd.video.length - 1] : mpd.video.find((r) => r.height >= 340) ?? mpd.video[0];
+   const count = Math.max(1, Math.ceil(Math.min(seconds ?? mpd.total, mpd.total || 9999) / mpd.segSeconds));
    const urls = (rep: Rep) => [base + fill(mpd!.init, rep.id) + q, ...Array.from({ length: count }, (_, i) => base + fill(mpd!.media, rep.id, mpd!.start + i) + q)];
-   const streams: PlanStream[] = [{ kind: "video", mime: "video/mp4", codecs: vrep.codecs, urls: urls(vrep) }];
-   if (sound && mpd.audio) streams.push({ kind: "audio", mime: "audio/mp4", codecs: mpd.audio.codecs, urls: urls(mpd.audio) });
+-  const streams: PlanStream[] = [{ kind: "video", mime: "video/mp4", codecs: vrep.codecs, urls: urls(vrep) }];
+-  if (sound && mpd.audio) streams.push({ kind: "audio", mime: "audio/mp4", codecs: mpd.audio.codecs, urls: urls(mpd.audio) });
 -  return { streams, fetch: getBytes };
-+  return { streams, fetch: get };
-+}
-+
++  const at = [0, ...Array.from({ length: count }, (_, i) => i * mpd!.segSeconds)];
++  const streams: PlanStream[] = [{ kind: "video", mime: "video/mp4", codecs: vrep.codecs, urls: urls(vrep), at }];
++  if (sound && mpd.audio) streams.push({ kind: "audio", mime: "audio/mp4", codecs: mpd.audio.codecs, urls: urls(mpd.audio), at });
++  return { streams, fetch: get, total: seconds ? undefined : mpd.total };
+ }
+ 
+-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 +/** Fetches the icons' trailers ahead of time, slowly, while `free()`. */
 +export function cacheTrailers(games: Game[], sound: boolean, seconds: number, free: () => boolean): () => void {
 +  if (previewTrailer) return () => {};
 +  return startTrailerJob(games, free, async (appid) => (await trailerPlan(appid, sound, seconds, "low", true))?.streams.flatMap((s) => s.urls) ?? null, getBytes);
- }
++}
  
- const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-@@ -352,11 +369,13 @@ export function TrailerVideo({
+ /**
+  * <video> fed segment by segment. Loads ahead of the playhead (not the whole
+@@ -218,6 +252,12 @@ export function SegmentVideo({
+     if (!video) return;
+     let dead = false;
+     let url = "";
++    let shown = false;
++    const naps = new Set<() => void>();
++    /** Waits, but not longer than until the next jump. */
++    const nap = (ms: number) => new Promise<void>((res) => { const end = () => { clearTimeout(t); naps.delete(end); res(); }, t = setTimeout(end, ms); naps.add(end); });
++    const wake = () => [...naps].forEach((f) => f());
++    video.addEventListener("seeking", wake);
+     setReady(false);
+     const none = () => !dead && cb.current.onNone?.();
+     (async () => {
+@@ -241,10 +281,12 @@ export function SegmentVideo({
+       video.src = url;
+       await new Promise((res) => ms.addEventListener("sourceopen", res, { once: true }));
+       if (dead) return;
++      if (p.total) ms.duration = p.total; // otherwise the length is only known once everything is loaded
+       const AHEAD = 40; // seconds buffered ahead of the playhead
+       const KEEP = 60; // seconds kept behind it
++      const complete = new Set<PlanStream>();
+       const feed = async (st: PlanStream) => {
+-        const sb = ms.addSourceBuffer(type(st));
++        const sb = ms.addSourceBuffer(type(st)), at = st.at;
+         if (p!.sequence) sb.mode = "sequence";
+         const wait = () =>
+           new Promise<void>((res, rej) => {
+@@ -266,28 +308,68 @@ export function SegmentVideo({
+           sb.appendBuffer(buf);
+           await w;
+         };
++        const remove = async (from: number, to: number) => {
++          const w = wait();
++          sb.remove(from, to);
++          await w;
++        };
+         const ahead = () => {
+           const b = sb.buffered;
+           return b.length ? b.end(b.length - 1) - video.currentTime : 0;
+         };
+-        for (let i = 0; i < st.urls.length && !dead; i++) {
+-          while (!dead && i > 1 && ahead() > AHEAD) await sleep(400);
+-          if (dead) return;
++        /** The piece to go on with when the playhead has jumped out of what is loaded; -1: it has not. */
++        const jumped = () => {
++          const b = sb.buffered, t = video.currentTime;
++          if (!at || !b.length) return -1;
++          const soon = 2 * (at[at.length - 1] - at[at.length - 2] || 0); // what comes next anyway
++          if (t >= b.start(0) - 0.3 && t <= b.end(b.length - 1) + soon) return -1;
++          let j = 1;
++          for (let k = 1; k < at.length; k++) if (at[k] <= t) j = k;
++          return st.inits?.has(j) ? Math.min(j + 1, at.length - 1) : j;
++        };
++        let dropped = false; // something is no longer loaded: the way back needs it again
++        for (let i = 0; !dead; ) {
++          const to = i > 1 ? jumped() : -1;
++          if (to >= 0) {
++            complete.delete(st);
++            await remove(0, Infinity);
++            if (dead) return;
++            const init = Math.max(0, ...[...(st.inits ?? [])].filter((k) => k < to));
++            await append(await p!.fetch(st.urls[init]));
++            if (dead) return;
++            if (p!.sequence) sb.timestampOffset = at![to];
++            dropped = true;
++            i = to;
++          }
++          if (i >= st.urls.length) {
++            if (!complete.has(st)) {
++              complete.add(st);
++              if (complete.size === p!.streams.length && ms.readyState === "open") ms.endOfStream();
++            }
++            if (!dropped) return;
++            await nap(400);
++            continue;
++          }
++          if (i > 1 && ahead() > AHEAD) {
++            await nap(400);
++            continue;
++          }
+           if (sb.buffered.length && video.currentTime - sb.buffered.start(0) > KEEP + 20) {
+-            const w = wait();
+-            sb.remove(0, video.currentTime - KEEP);
+-            await w;
++            await remove(0, video.currentTime - KEEP);
++            dropped = !!at;
+           }
+           let buf: ArrayBuffer;
+           try {
+             buf = await p!.fetch(st.urls[i]);
+           } catch (e) {
+             if (i <= 1) throw e;
+-            break; // ran past the end
++            i = st.urls.length; // ran past the end
++            continue;
+           }
+           if (dead) return;
+           await append(buf);
+-          if (st.kind === "video" && i === 1 && !dead) {
++          if (st.kind === "video" && i === 1 && !dead && !shown) {
++            shown = true;
+             // recordings can start mid-timeline: jump to the first frame
+             if (sb.buffered.length && sb.buffered.start(0) > video.currentTime + 0.1) video.currentTime = sb.buffered.start(0);
+             setReady(true);
+@@ -299,17 +381,19 @@ export function SegmentVideo({
+                 video.play?.().catch(() => {});
+               });
+           }
++          i++;
+         }
+       };
+       try {
+         await Promise.all(p.streams.map(feed));
+-        if (!dead && ms.readyState === "open") ms.endOfStream();
+       } catch {
+         none();
+       }
+     })();
+     return () => {
+       dead = true;
++      video.removeEventListener("seeking", wake);
++      wake();
+       try {
+         video.pause();
+         video.removeAttribute("src");
+@@ -352,11 +436,13 @@ export function TrailerVideo({
    loop = true,
    quality = "low",
    style,
@@ -411,7 +608,7 @@ index 5c241a8..96e7a2e 100644
    sound?: boolean;
    seconds?: number;
    loop?: boolean;
-@@ -373,6 +392,7 @@ export function TrailerVideo({
+@@ -373,6 +459,7 @@ export function TrailerVideo({
        muted={!sound}
        loop={loop}
        style={style}
@@ -419,6 +616,35 @@ index 5c241a8..96e7a2e 100644
        onReady={onReady}
        onEnded={onEnded}
        onNone={onNone}
+@@ -440,20 +527,25 @@ async function localBytes(url: string): Promise<ArrayBuffer> {
+ 
+ export function recordingPlan(v: LocalVideo, sound: boolean): Plan | null {
+   const out: PlanStream[] = [];
++  const parts = v.parts ?? [], timed = parts.every((x) => x.duration > 0);
+   for (const kind of ["video", "audio"] as const) {
+     if (kind === "audio" && !sound) continue;
+     let st: PlanStream | null = null;
+-    for (const part of v.parts ?? []) {
++    let from = 0;
++    for (const part of parts) {
++      const start = from;
++      from += part.duration || 0;
+       const s = part.streams.find((x) => x.kind === kind);
+       if (!s) continue;
+-      if (!st) st = { kind, mime: s.mime, codecs: s.codecs, urls: [], inits: new Set() };
++      if (!st) st = { kind, mime: s.mime, codecs: s.codecs, urls: [], inits: new Set(), at: timed ? [] : undefined };
+       else if (s.codecs !== st.codecs) continue; // a part in another format can't join this stream
+       if (st.urls.length) st.inits!.add(st.urls.length);
+       st.urls.push(s.init, ...s.chunks);
++      st.at?.push(start, ...s.chunks.map((_, i) => start + (i * part.duration) / s.chunks.length));
+     }
+     if (st) out.push(st);
+   }
+-  return out.length ? { streams: out, fetch: localBytes, sequence: true } : null;
++  return out.length ? { streams: out, fetch: localBytes, sequence: true, total: timed && v.duration > 0 ? v.duration : undefined } : null;
+ }
+ 
+ /** A video stored on the Deck: plain files play directly, Steam recordings through the segment player. */
 diff --git a/src/steam.ts b/src/steam.ts
 index 55b8aee..6ac4599 100644
 --- a/src/steam.ts
@@ -627,7 +853,7 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..adff6c7 100644
+index c51796f..6296369 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
 @@ -1,3 +1,4 @@
@@ -635,7 +861,7 @@ index c51796f..adff6c7 100644
  import { t as localText } from "../i18n";
  import {useGameBackgroundPicker,useGameBackground,GameBackgroundLayer} from "../gameBackgrounds";
  import {pspFallbackIcon} from "./pspFallbackIcons";
-@@ -12,25 +13,62 @@ import { frameLoop, useThemeActive } from "../performance";
+@@ -12,25 +13,64 @@ import { frameLoop, useThemeActive } from "../performance";
  import { openDestination } from "../destinations";
  // XrossMediaBar for the PS3 and PSP themes: a horizontal category bar
  // crossing a vertical item list, over a month-coloured gradient and wave.
@@ -674,12 +900,14 @@ index c51796f..adff6c7 100644
 +import { PspChoice, PspChoicePanel, PspOptionsMenu, sortPanels } from "./psp/menus";
 +import { PspMusicScreen } from "./psp/music";
 +import { PspPhotoViewer } from "./psp/photo";
++import { canPublish, PspPublishPage, PublishedIcon, whoSees } from "./psp/publish";
 +import { PspVideoPlayer, trailerEntry } from "./psp/video";
 +import { FormatBadge, PspBar, PspOptionsHint, TrackNumber, Wrench } from "./psp/ui";
 +import { useArtBox } from "./psp/artBox";
 +import { PspGameIcon, PspHero } from "./psp/gamePictures";
 +import { musicCard, photoCard, videoCard } from "./psp/mediaLists";
 +import { InfoPage, pspSettings } from "./psp/settingsMenu";
++import { dateTime, longClock } from "./psp/time";
 +import { triggersSwitch } from "./psp/triggers";
 +import { PspStore } from "./psp/store";
 +import { PSP_FONT_CSS } from "./psp/font";
@@ -705,7 +933,7 @@ index c51796f..adff6c7 100644
  import { fmtClock, MusicAlbum, musicPlaybackItems, musicPlayer, useMusic, usePlayer } from "../musicPlayer";
  import { HudArt, Ps3Notifications, XmbBar, XmbBusy, XmbInfoBar, XmbMusicScreen } from "./XmbHud";
  import {Ps3Pointers} from './Ps3Pointers';
-@@ -80,14 +118,19 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
+@@ -80,14 +120,19 @@ const glowSize = (pct: number) => 0.7 + 0.3 * (pct / 100);
  
  type Variant = "ps3" | "psp";
  
@@ -729,7 +957,7 @@ index c51796f..adff6c7 100644
    if(variant==="psp" && name==="music") return <svg viewBox="0 0 64 64" style={style} aria-hidden="true"><defs><linearGradient id="pspNote" x2="0" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#bfc0c1"/></linearGradient></defs><path d="M28 5 L52 10 V45 C52 57 32 62 32 51 C32 45 40 41 47 42 V17 L33 13 V48 C33 60 12 65 12 54 C12 47 21 43 28 45 Z" fill="url(#pspNote)" stroke="#efefef" strokeWidth="1"/></svg>;
    if(variant==="psp" && (name==="globe"||name==="network")) return <svg data-icon-source="authored-fallback" viewBox="0 0 64 64" style={style} aria-hidden="true"><g fill="none" stroke="#eee" strokeWidth="3"><circle cx="32" cy="32" r="25"/><ellipse cx="32" cy="32" rx="11" ry="25"/><path d="M7 32h50M12 18h40M12 46h40"/></g></svg>;
    const recreated=PS3_ICONS[name];
-@@ -149,7 +192,7 @@ function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fa
+@@ -149,7 +194,7 @@ function XmbImage({src,style,fallback,source}:{src:string;style:CSSProperties;fa
    return failed===src?<>{fallback}</>:<img src={src} alt="" data-icon-source={source} data-dht-from-skin={source === "skin" ? "" : undefined} style={style} onError={()=>setFailed(src)}/>;
  }
  
@@ -738,10 +966,12 @@ index c51796f..adff6c7 100644
    key: string;
    label: string;
    sub?: string;
-@@ -158,14 +201,27 @@ interface XItem {
+@@ -158,14 +203,29 @@ interface XItem {
    visual?: XmbVisual; // theme-supplied state picture (loading…), only when the theme has one
    game?: Game;
    image?: string; // picture icon (screenshots)
++  shot?: Shot; // the screenshot behind the row
++
 +  photo?: string; // PSP look: a picture in the Photo column, shown as the console's thumbnail (its file format)
 +  slot?: boolean; // PSP look: a folder among the games, in a game picture's place
 +  inFolder?: string; // PSP look: the picture shown inside a folder's icon
@@ -767,7 +997,7 @@ index c51796f..adff6c7 100644
    key: string;
    label: string;
    icon: IconName;
-@@ -174,7 +230,7 @@ interface XCat {
+@@ -174,7 +234,7 @@ interface XCat {
    start?: number;
  }
  
@@ -776,7 +1006,7 @@ index c51796f..adff6c7 100644
  const LAYOUT = {
    ps3: {
      catY: 0.27,
-@@ -232,33 +288,57 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
+@@ -232,33 +292,57 @@ export const xmbFxKey = (s: Settings, variant: Variant) =>
  
  /** The PSP's own proportions, measured on console screenshots (480 × 272) and fitted to the
   *  screen. TV mode's safe margins shrink the stage, so they are respected automatically; its
@@ -849,7 +1079,7 @@ index c51796f..adff6c7 100644
  // ───────────── background ─────────────
  function nightFactor(d: Date) {
    // Darker late at night, brightest mid-day (the PS3 dims through the day).
-@@ -267,7 +347,7 @@ function nightFactor(d: Date) {
+@@ -267,7 +351,7 @@ function nightFactor(d: Date) {
    return 0.18 + 0.82 * day;
  }
  
@@ -858,7 +1088,7 @@ index c51796f..adff6c7 100644
    const surface = styleOf(useSettings(), "ps3");
    const themeBackground = surface<boolean>("themeBackground");
    const themeEffects = surface<boolean>("themeEffects");
-@@ -292,9 +372,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -292,9 +376,11 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
    const bg =
      variant === "ps3"
        ? `radial-gradient(ellipse at 30% 35%, ${rgb(lighten(mid, 0.12))} 0%, transparent 60%), linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(mid)} 55%, ${rgb(bot)} 100%)`
@@ -872,7 +1102,7 @@ index c51796f..adff6c7 100644
    ) : null;
    return (
      <div style={{ position: "absolute", inset: 0 }}>
-@@ -317,9 +399,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
+@@ -317,9 +403,7 @@ function XmbBackground({ variant, color, animate, now, skin, fx, month = now.get
            {/* your own wallpaper is dimmed for legibility; a theme's background is shown as the console shows it */}
            {userWall && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.3)" }} />}
          </>
@@ -883,7 +1113,7 @@ index c51796f..adff6c7 100644
      </div>
    );
  }
-@@ -460,38 +540,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
+@@ -460,38 +544,6 @@ function drawPs3Wave(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
    ctx.globalCompositeOperation = "source-over";
  }
  
@@ -922,7 +1152,7 @@ index c51796f..adff6c7 100644
  /** A .ctf's own font (its .pgf, converted to TrueType by the backend) for the XMB's text. */
  const loadedFonts = new Map<string, Promise<string | null>>();
  function useThemeFont(font: { name: string; ttf: string } | null) {
-@@ -634,8 +682,12 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
+@@ -634,8 +686,12 @@ function BatteryBannerView({ banner, u, W, level, charging, animate }: { banner:
    );
  }
  
@@ -937,7 +1167,7 @@ index c51796f..adff6c7 100644
    const { W, H } = useStage();
    const date = fmtDate(now);
    // The clock is drawn at the layout's size: the console's date and time are about 8.9 layout units per character at object scale 1.
-@@ -644,7 +696,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -644,7 +700,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
    const clockText = `${date} ${fmtTime(now, h24)}`;
    const spanRef = useRef<HTMLSpanElement>(null);
    const [{ fit, ls }, setFitting] = useState({ fit: 1, ls: 0 });
@@ -946,7 +1176,7 @@ index c51796f..adff6c7 100644
    useEffect(() => {
      const measure = () => {
        const el = spanRef.current;
-@@ -655,7 +707,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -655,7 +711,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        if (!w) return;
        const n = clockText.length, natural = (w - ls * n) / fit; // the width at fit 1 without spacing
        const want = CLOCK_CHAR * n * clockU * clockK;
@@ -955,7 +1185,7 @@ index c51796f..adff6c7 100644
        if (Math.abs(next.fit - fit) > 0.015 || Math.abs(next.ls - ls) > 0.25) setFitting(next);
      };
      measure();
-@@ -664,7 +716,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -664,7 +720,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      if (ro && spanRef.current) ro.observe(spanRef.current);
      const timers = [150, 500, 1200, 3000].map((ms) => setTimeout(measure, ms)); // …and a few more looks in case the observer misses it
      return () => { ro?.disconnect(); timers.forEach(clearTimeout); };
@@ -964,7 +1194,7 @@ index c51796f..adff6c7 100644
    if (variant === "psp") {
      // a theme can move the clock (e.g. to the bottom of the screen)
      const u = clockU;
-@@ -672,7 +724,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -672,7 +728,7 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
      // from the centre, y up), moved by a theme's module patch (console_themes reads them as "right" and "mid"; checked on 276 real
      // shots). The layout's own x/y are not used by the console.
      const place = clock as (ThemeText & { right?: number; mid?: number }) | undefined;
@@ -973,7 +1203,7 @@ index c51796f..adff6c7 100644
      const cy = (136 - (place?.mid ?? CLOCK_HOME.y)) * u;
      const banner = battery?.banner;
      const level = bat ? (bat.charging ? 1 : bat.level) : 1;
-@@ -681,14 +733,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -681,14 +737,14 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
        {battery && !banner && <BatterySprite src={battery.battery} frames={battery.frames} level={bat ? (bat.charging ? 1 : bat.level) : 1} h={u} band />}
        {banner && bat && <BatteryBannerView banner={banner} u={u} W={W} level={level} charging={!!bat.charging} animate={animate} />}
        {/* the text: its right end at the place (stock 443 of 480), its line's middle at the height (stock 13 from the top) */}
@@ -991,7 +1221,7 @@ index c51796f..adff6c7 100644
          </div>
        )}
        </>
-@@ -720,14 +772,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
+@@ -720,14 +776,16 @@ function XmbStatus({ variant, now, h24, k = 1, battery, clock, animate = true }:
  
  // ───────────── main ─────────────
  export function XmbHome({ variant }: { variant: Variant }) {
@@ -1013,7 +1243,7 @@ index c51796f..adff6c7 100644
    const now = useClock(15000);
    const menu = useMenu();
    const p3tSkin = useP3t();
-@@ -736,6 +790,10 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -736,6 +794,10 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // Existing vector recreations and drawn glyphs remain the fallback.
    const vids = useVideos();
    const downloads = useDownloads();
@@ -1024,7 +1254,7 @@ index c51796f..adff6c7 100644
    const music = useMusic();
    const player = usePlayer();
    const downloadsRef = useRef(downloads);
-@@ -764,15 +822,97 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -764,15 +826,98 @@ export function XmbHome({ variant }: { variant: Variant }) {
    const colorIdx = variant === "ps3" ? s.xmb.ps3Color : s.xmb.pspColor;
    // a PS3 theme can set the XMB colour (1–12 = a month's colour; 0 = by month); your own choice wins
    const themeColor = variant === "ps3" && fx.labels ? rawSkin?.look?.color ?? 0 : 0;
@@ -1038,7 +1268,9 @@ index c51796f..adff6c7 100644
 +  const ownColor = cssColor || tint;
 +  const palette = useMemo(() => (ownColor ? pspPaletteFrom(hex(ownColor)) : PSP_STOCK_MONTHS[month]), [ownColor, month]);
 +  const glassTint = palette.grid[0].map((v) => Math.round(v * 0.58)).join(","); // the panels' colour
-+
+ 
+-  const gameItem = (g: Game): XItem => ({ key: `g${g.appid}`, label: g.name, sub: fmtPlaytime(g.playtime, g.lastPlayed, true), game: g });
+-  const folderItems = (games: Game[]) => () => games.map(gameItem);
 +  const gameItem = (g: Game): XItem => ({ key: `g${g.appid}`, label: g.name, sub: (stockLook && remoteLine(g)) || fmtPlaytime(g.playtime, g.lastPlayed, true), game: g });
 +  const remoteLine = (g: Game) => { const from = remoteOf(g); return from ? `Stream from ${from.name}` : ""; };
 +  // the console's order in place of "recently played"; A–Z and most played stay as chosen in ThemeHub
@@ -1060,8 +1292,6 @@ index c51796f..adff6c7 100644
 +  const inCol = (games: Game[]) => (accurate && !remote ? games.filter((g) => !remoteOf(g)) : games);
 +  const folderItems = (games: Game[]) => () => ordered(inCol(games)).map(gameItem);
  
--  const gameItem = (g: Game): XItem => ({ key: `g${g.appid}`, label: g.name, sub: fmtPlaytime(g.playtime, g.lastPlayed, true), game: g });
--  const folderItems = (games: Game[]) => () => games.map(gameItem);
 +  const nestGames = accurate && api.lib.games.length > 0;
 +  const [storeOpen, setStoreOpen] = useState(false);
 +  const [profile, setProfile] = useState<boolean | Game>(false); // …or one game's trophies
@@ -1072,7 +1302,8 @@ index c51796f..adff6c7 100644
 +  const [, setCountryRev] = useState(0), countryAsked = useRef(false);
 +  const [cacheRun, setCacheRun] = useState(0); // the job that fetches trailers ahead starts anew with other settings
 +  const [playing, setPlaying] = useState<{ list: LocalVideo[]; index: number } | null>(null);
-+  const [viewer, setViewer] = useState<{ list: Shot[]; index: number } | null>(null);
++  const [viewer, setViewer] = useState<{ list: Shot[]; index: number; play?: boolean } | null>(null);
++  const [publishing, setPublishing] = useState<{ shot: Shot; name: string } | null>(null);
 +  // like the console, the games are inside the Memory Stick, and so are the folders (Steam's collections), before them
 +  const colItems = (): XItem[] => !s.xmb.collectionFolders ? [] : api.lib.collections.filter((c) => !nestGames || !hidden.includes(c.id)).map((c) => ({ key: `col-${c.id}`, label: c.name, icon: "folder", p3t: "icon_savedata", ...(nestGames ? { slot: true, inFolder: c.games[0]?.art.landscape[0] ?? "", sub: `${c.games.length} game${c.games.length === 1 ? "" : "s"}` } : { sub: `${c.games.length} items` }), children: folderItems(c.games) }));
 +  const [twice, setTwice] = useState(showsTwice); // games of a folder also in the list below the folders
@@ -1084,7 +1315,7 @@ index c51796f..adff6c7 100644
 +  const [wall, setWall] = useState(libraryOrder), wallNow = useRef(wall); wallNow.current = wall;
 +  const sortLibrary = () => { playSound("select"); setChoice(sortPanels(() => wallNow.current, (order, turned) => { saveLibraryOrder(order, turned); setWall({ order, turned }); }, (c) => setChoice(c)).orders("Sort Games")); };
 +  useEffect(() => (library && wall.order === "installed" ? findDates(api.lib.byId.values(), () => setDated((n) => n + 1)) : undefined), [library, wall.order, api.lib]);
- 
++
 +  // Steam's downloads: the running one, the queue, then games with an update that is not queued; ✕ opens the console's download page
 +  const [incoming, setIncoming] = useState<Game | null>(null); // the game being installed
 +  const [download, setDownload] = useState<{ appid: number; name: string } | null>(null);
@@ -1125,7 +1356,7 @@ index c51796f..adff6c7 100644
    const cats: XCat[] = useMemo(() => {
      const themeItems = (): XItem[] => presetGroups().map(group=>({key:group.name,label:group.name,icon:"folder",children:()=>group.presets.map(p=>({key:p.id,label:p.label,icon:"palette",sub:p.id===currentPresetId()?"Current preset":undefined,action:()=>applyPreset(p)}))}));
      const colorItems = (): XItem[] => [
-@@ -781,12 +921,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -781,12 +926,12 @@ export function XmbHome({ variant }: { variant: Variant }) {
      ];
      const setColor = (i: number) => updateSettings((p) => ({ xmb: { ...p.xmb, [variant === "ps3" ? "ps3Color" : "pspColor"]: i } }));
      const games: XItem[] = [];
@@ -1143,7 +1374,7 @@ index c51796f..adff6c7 100644
      const settingsCat: XCat = {
        key: "settings",
        label: "Settings",
-@@ -803,30 +943,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -803,30 +948,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
          { key: "steam", p3t: "icon_system_setting", label: "System Settings", icon: "steam", sub: "Steam settings", action: () => openSteam("settings") },
        ],
      };
@@ -1177,7 +1408,7 @@ index c51796f..adff6c7 100644
      const network: XCat = {
        key: "network",
        label: "Network",
-@@ -856,6 +975,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -856,6 +980,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
          });
        }
      }
@@ -1187,7 +1418,7 @@ index c51796f..adff6c7 100644
      const photo: XCat = { key: "photo", label: "Photo", icon: "photo", p3t: "icon_photo", items: photoItems };
      // Video: videos stored on the Deck (Steam recordings, files); store trailers optional
      const videoItems: XItem[] = [];
-@@ -872,7 +994,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -872,7 +999,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
      else {
        for (const v of vids) {
          const g = v.appid ? api.lib.byId.get(v.appid) : undefined;
@@ -1196,7 +1427,7 @@ index c51796f..adff6c7 100644
          const date = v.created ? new Date(v.created * 1000).toLocaleDateString() : "";
          videoItems.push({
            key: `lv${v.id}`,
-@@ -887,6 +1009,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -887,6 +1014,9 @@ export function XmbHome({ variant }: { variant: Variant }) {
        }
        if (!vids.length) videoItems.push({ key: "vnone", label: "No videos", icon: "video", p3t: "icon_video", visual: "unknown", sub: "Steam game recordings and videos in Videos, Downloads or on an SD card show up here" });
      }
@@ -1206,7 +1437,7 @@ index c51796f..adff6c7 100644
      const video: XCat = { key: "video", label: "Video", icon: "video", p3t: "icon_video", items: videoItems };
      // PSP: Extras only exists when the theme has an Extras ("+") icon, like on firmware that shows it
      // …and only when that icon belongs to the theme's category row: a one-bar theme whose bar has no "+" (Large Original Midnight
-@@ -922,11 +1047,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -922,11 +1052,14 @@ export function XmbHome({ variant }: { variant: Variant }) {
        if (!music.length) musicItems.push({ key: "m-none", label: "No music", icon: "music", p3t: "icon_music", visual: "unknown", sub: "Steam soundtracks and music in Music or on an SD card show up here" });
      }
      musicItems.push({ key: "player", label: "Music Player", icon: "music", p3t: "icon_music", sub: "Albums, queue, shuffle and repeat", action: () => openDestination({ place: "music" }) });
@@ -1223,7 +1454,7 @@ index c51796f..adff6c7 100644
      if (variant === "psp") {
        // Extras (the "+" category of later PSP firmware): Steam's tools, non-Steam shortcuts and apps
        const shortcuts = api.lib.games.filter((g) => g.shortcut);
-@@ -959,15 +1087,66 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -959,15 +1092,66 @@ export function XmbHome({ variant }: { variant: Variant }) {
      };
      const friends: XCat = { key: "friends", label: "Friends", icon: "friends", p3t: "icon_friend", items: [{ key: "chat", p3t: "icon_chatroom", label: "Friends & Chat", icon: "friends", action: () => openSteam("friends") }] };
      return [users, settingsCat, photo, music_, video, tv, game, network, psn, friends];
@@ -1292,7 +1523,7 @@ index c51796f..adff6c7 100644
    const items = inFolder ? stack[stack.length - 1].items : cat.items;
    const selRaw = inFolder ? stack[stack.length - 1].sel : sels[cat.key] ?? cat.start ?? 0;
    const sel = clamp(selRaw, 0, Math.max(0, items.length - 1));
-@@ -984,32 +1163,54 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -984,32 +1168,54 @@ export function XmbHome({ variant }: { variant: Variant }) {
    useEffect(() => {
      setPreviewKey("");
      setBackdrop(null);
@@ -1361,7 +1592,7 @@ index c51796f..adff6c7 100644
    useEffect(() => {
      if (!infoMsg) return;
      const t = setTimeout(() => setInfoMsg(""), 4500);
-@@ -1023,20 +1224,43 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1023,20 +1229,43 @@ export function XmbHome({ variant }: { variant: Variant }) {
  
    // the Game, Music and Photo areas have their own confirm / cancel sounds on a PSP
    const area = cat.key === "game" ? "game" : cat.key === "music" ? "music" : cat.key === "photo" ? "photo" : null;
@@ -1408,7 +1639,7 @@ index c51796f..adff6c7 100644
        });
      } else if (it.action) {
        selectSound();
-@@ -1044,11 +1268,81 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1044,11 +1273,102 @@ export function XmbHome({ variant }: { variant: Variant }) {
      }
    };
  
@@ -1448,8 +1679,8 @@ index c51796f..adff6c7 100644
 +  // SELECT (the Deck's ⧉ View button) is not one of ThemeHub's own buttons: taken from Steam's event, only while the column itself is in front
 +  const mark = useRef<HTMLElement>(null), pressSelect = useRef<() => boolean>(() => false);
 +  pressSelect.current = () => {
-+    if (library && !(menu.isOpen || choice || storeOpen || profile || infoPage || doomed || incoming || download || their || viewer || playing || musicOpen || api.busy || gameBackgroundPicker.isOpen)) { sortLibrary(); return true; }
-+    if (!gameHome || !shown || api.busy || menu.isOpen || choice || storeOpen || profile || infoPage || doomed || incoming || viewer || playing || musicOpen || gameBackgroundPicker.isOpen) return false;
++    if (library && !(menu.isOpen || choice || storeOpen || profile || infoPage || publishing || doomed || incoming || download || their || viewer || playing || musicOpen || api.busy || gameBackgroundPicker.isOpen)) { sortLibrary(); return true; }
++    if (!gameHome || !shown || api.busy || menu.isOpen || choice || storeOpen || profile || infoPage || publishing || doomed || incoming || viewer || playing || musicOpen || gameBackgroundPicker.isOpen) return false;
 +    playSound("select"); chooseItems();
 +    return true;
 +  };
@@ -1487,12 +1718,33 @@ index c51796f..adff6c7 100644
 +    ], g.name, { page: true });
 +    else menu.open([start, trailer, gameBackgroundPicker.item(g), { label: "Information", action: () => api.details(g) }, { label: "Game Options", action: () => api.nativeMenu(g) }, ...homeItems()], g.name);
 +  };
++  const videoName = (v: LocalVideo) => (v.kind === "file" || "trailer" in v ? v.name : (v.appid && api.lib.byId.get(v.appid)?.name) || "Steam");
++  const pageBackdrop = <XmbBackground variant={variant} color={color} animate={s.animations} now={now} skin={skin} fx={fx} palette={palette} month={month} />;
++  /** △ on a screenshot and on a video, as on the console; "Publish" stands where the console sends a picture to another PSP. */
++  const shotOptions = (it: XItem) => {
++    const sh = it.shot!, list = items.filter((x) => x.shot).map((x) => x.shot!), index = list.indexOf(sh), game = api.lib.byId.get(sh.appid)?.name;
++    menu.open([
++      { label: "View", action: () => setViewer({ list, index }) },
++      ...(list.length > 1 ? [{ label: "Slideshow", action: () => setViewer({ list, index, play: true }) }] : []),
++      ...(canPublish(sh) ? [{ label: "Publish", action: () => setPublishing({ shot: sh, name: it.label }) }] : []),
++      { label: "Information", action: () => setInfoPage({ image: <img src={sh.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />, rows: [["Title", it.label], ...(game ? [["Game", game] as [string, string]] : []), ["Date", sh.created ? dateTime(sh.created) : "-"], ...(sh.w && sh.h ? [["Size", `${sh.w} × ${sh.h}`] as [string, string]] : []), ["Published", sh.uploaded ? <span style={{ display: "inline-flex", alignItems: "center", gap: 5 * nat }}><PublishedIcon size={11 * nat} />{whoSees(sh)}</span> : "No"]] }) },
++    ], it.label, { page: true });
++  };
++  const videoOptions = (it: XItem) => {
++    const v = it.video!;
++    menu.open([
++      { label: "Play", action: () => it.action?.() },
++      { label: "Information", action: () => setInfoPage({ image: v.thumb ? <img src={v.thumb} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : undefined, rows: [["Title", it.label], ...(v.kind !== "file" && v.appid ? [["Game", videoName(v)] as [string, string]] : []), ["Date", v.created ? dateTime(v.created) : "-"], ["Length", v.duration > 0 ? longClock(v.duration) : "-"], ...(v.size > 0 ? [["Size", fmtSize(v.size)] as [string, string]] : [])] }) },
++    ], it.label, { page: true });
++  };
 +  const options = () => {
++    if (stockLook && cur?.shot) return shotOptions(cur);
++    if (stockLook && cur?.video) return videoOptions(cur);
 +    const extra = homeItems();
      // music (a track, the album folders, "Now Playing", "Music Player"): the options of the console's music player —
      // Shuffle and Repeat like the PS3's mini control panel, Crossfade like its Music Settings
      if (cur && (cur.track || cat?.key === "music")) {
-@@ -1056,30 +1350,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1056,30 +1376,50 @@ export function XmbHome({ variant }: { variant: Variant }) {
        menu.open([...musicPlaybackItems(), ...(playing ? [{ label: "Stop", action: () => musicPlayer.stop() }] : []), ...extra], "Music");
        return;
      }
@@ -1554,7 +1806,7 @@ index c51796f..adff6c7 100644
          if (next !== sel) {
            setSel(next);
            playSound("move");
-@@ -1098,7 +1412,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1098,7 +1438,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
          const next = clamp(catIdx + (p.btn === "left" ? -1 : 1), 0, cats.length - 1);
          if (next !== catIdx) {
            setCatIdx(next);
@@ -1563,7 +1815,7 @@ index c51796f..adff6c7 100644
          }
          return true;
        }
-@@ -1139,7 +1453,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1139,7 +1479,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // …and the item list hangs from the layout's category container, not from the bar: the selected row sits at the container's
    // place (Blackstorm, Midnight Black: the middle of the screen; Persona 3: turned with the bar, just above its left end),
    // the rows above and below it in a column through that place, and the bar is drawn over the rows that run under it
@@ -1572,7 +1824,7 @@ index c51796f..adff6c7 100644
    const hang = bar && bar.ix != null && bar.iy != null ? { x: W / 2 + bar.ix * nat, y: bar.tilt ? H - (136 + bar.iy) * nat : H / 2 - bar.iy * nat } : null;
    const itemX = hang ? hang.x : L.catX; // column centre
    // The "large" XMB family (Large Original, Midnight Black, Blue Neon, Large Black/White, Organ; console_themes sets catBar.big): the
-@@ -1160,12 +1474,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1160,12 +1500,25 @@ export function XmbHome({ variant }: { variant: Variant }) {
      const d = pngDim(skinIcon(it.p3t));
      return d ? [d[0] * itemK, d[1] * itemK] : null;
    };
@@ -1600,7 +1852,7 @@ index c51796f..adff6c7 100644
    const selDrop = () => Math.max(L.selGapBelow, catLabelBottom + L.labelGap + (items[sel] ? cell(items[sel], true)[1] : L.iconSel[1]) / 2);
    const below = (i: number) =>
      (hang ? hang.y : catY + selDrop()) +
-@@ -1173,25 +1500,44 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1173,25 +1526,44 @@ export function XmbHome({ variant }: { variant: Variant }) {
        : lay.pitch // PSP-accurate: even rows, like the console (a selected game icon pushes them a little further)
          ? (items[sel]?.game ? L.iconSel[1] / 2 - L.icon[1] / 2 : 0) + (i - sel) * lay.pitch
          : L.iconSel[1] / 2 - L.icon[1] / 2 + 18 + (i - sel) * L.gap);
@@ -1651,7 +1903,7 @@ index c51796f..adff6c7 100644
      }
      if (it.track && player.album?.id === it.track.album && player.index === it.track.index)
        return player.error || `${player.playing ? "▶" : "❚❚"} ${fmtClock(player.time)}${player.duration ? " / " + fmtClock(player.duration) : ""}${player.shuffle ? "  ⤨" : ""}${player.repeat === "all" ? "  ↻" : player.repeat === "one" ? "  ↻1" : ""}${player.crossfade ? `  ⇌${player.crossfade}s` : ""}`;
-@@ -1215,40 +1561,183 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1215,40 +1587,184 @@ export function XmbHome({ variant }: { variant: Variant }) {
        </div>
      );
    };
@@ -1659,7 +1911,7 @@ index c51796f..adff6c7 100644
 +  // out evenly, 0.6 s each way (measured on firmware 6.61).
 +  const glowOn = native && fx.glowItem > 0 && !(stockLook && (choice || menu.isOpen)); // (it rests while a panel is open)
 +  const glowPulse: CSSProperties = { ["--dht-glow" as any]: Math.min(1, fx.glowItem / 100), opacity: "var(--dht-glow)", pointerEvents: "none", ...(fx.glowPulse && s.animations ? { animation: "dhtPspGlow 604ms linear infinite alternate" } : {}) };
-+  const covered = !!(infoPage || doomed || incoming || playing || viewer || profile || storeOpen || musicOpen || library); // no trailer goes on behind a page
++  const covered = !!(infoPage || publishing || doomed || incoming || playing || viewer || profile || storeOpen || musicOpen || library); // no trailer goes on behind a page
 +  const pictureGlow = (it: XItem, selected: boolean, icon: ReactNode) => !native || !(it.game || it.video || it.image) ? icon : (
 +    <div style={{ position: "relative", flexShrink: 0 }}>
 +      {selected && glowOn && <div className="dht-xmb-glow" style={{ position: "absolute", inset: 0, boxShadow: `0 0 ${12 * nat}px ${nat}px #fff`, ...glowPulse }} />}
@@ -1830,6 +2082,7 @@ index c51796f..adff6c7 100644
 +          : <div className="dht-xmb-focusline" style={{ position: "absolute", left: 0, right: 0, top: lineY * u, height: Math.max(1, 0.9 * u), background: "linear-gradient(90deg, rgba(255,255,255,0.95), rgba(255,255,255,0.8))", boxShadow: "0 1px 2px rgba(0,0,0,0.3)", pointerEvents: "none" }} />)}
 +        {it.value && !choice && <span className="dht-xmb-value" style={{ ...face, position: "absolute", left: W - 104 * u - colX - left, width: 98 * u, maxWidth: 98 * u, top: 0, transform: "translateY(-50%)", fontSize: 12.5 * u }}>{it.value()}</span>}
 +        {selected && it.help && <span style={{ ...face, ...at(20.5), fontSize: L.subFont }}>{it.help}</span>}
++        {selected && it.shot?.uploaded && <PublishedIcon size={11 * u} style={{ position: "absolute", right: 37 * u, top: 3 * u }} />}
 +        {selected && it.format && <FormatBadge text={it.format} sound={it.num !== undefined} u={u} color={rgb(palette.grid[1])} style={{ position: "absolute", right: 6 * u, top: 2.5 * u }} />}
 +        <span className="dht-xmb-title" style={{ ...face, ...at(!sub ? 0 : three ? -14 : -9.5), fontSize: `calc(${selected ? L.fontSel : L.font}px * var(--dht-xmb-text-scale, 1))`, textShadow: "var(--dht-xmb-text-shadow, 0 1px 2px rgba(0,0,0,0.5))", boxShadow: "none", filter: "none", background: "transparent" }}>{it.label}</span>
 +        {sub && <span style={{ ...face, ...at(three ? 3.5 : 10.5), fontSize: L.subFont, textShadow: "var(--dht-xmb-text-shadow, 0 1px 2px rgba(0,0,0,0.5))" }}>{sub}</span>}
@@ -1844,7 +2097,7 @@ index c51796f..adff6c7 100644
        </div>
      );
    };
-@@ -1262,102 +1751,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1262,102 +1778,15 @@ export function XmbHome({ variant }: { variant: Variant }) {
    // bigger words push the categories apart instead of running into each other
    const catGap = wordAspect > 1 ? Math.max(L.catGap, wordH * wordAspect * 1.08) : L.catGap;
  
@@ -1951,7 +2204,7 @@ index c51796f..adff6c7 100644
            // a turned bar (Persona 3): the rows below the selected one run down the left edge, under the bar's blue band and out past its
            // lower edge, where the console shows nothing (real shot: only the selected row's name, on the orange band)
            if (bar?.tilt && i > sel) return null;
-@@ -1389,7 +1791,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1389,7 +1818,7 @@ export function XmbHome({ variant }: { variant: Variant }) {
                  style={{ position: "absolute", left: hang.x - iw / 2, top: y - ih / 2, width: iw, height: ih }}>
                  {pic && nm
                    ? <img src={pic} alt="" data-icon-source="skin" data-dht-from-skin="" style={{ position: "absolute", inset: 0, width: iw, height: ih, clipPath: cut, WebkitClipPath: cut } as CSSProperties} />
@@ -1960,7 +2213,7 @@ index c51796f..adff6c7 100644
                  {nm?.fill && nm.x0 != null && nm.x1 != null && <div style={{ position: "absolute", left: nm.x0 * k, top: nm.top * k, width: (nm.x1 - nm.x0) * k, height: (nm.bottom - nm.top) * k, background: nm.fill }} />}
                  <div className="dht-xmb-label" style={{ position: "absolute", left: nm?.fill && nm.x0 != null && nm.x1 != null ? nm.x0 * k : "50%", width: nm?.fill && nm.x0 != null && nm.x1 != null ? (nm.x1 - nm.x0) * k : undefined, top: band.top, transform: nm?.fill ? undefined : "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", visibility: !it.game || showTitle(s, variant, selected) ? "visible" : "hidden" }}>
                    <span className="dht-xmb-title" style={{ fontFamily: tile ? "inherit" : "var(--dht-xmb-font, inherit)", color: ink ?? "var(--dht-xmb-text, #fff)", textShadow: ink ? undefined : "0 1px 2px rgba(0,0,0,0.65)", whiteSpace: "nowrap", overflow: tile ? "hidden" : undefined, textOverflow: tile ? "ellipsis" : undefined, maxWidth: tile ? "100%" : W * 0.7, fontSize: `calc(${fs}px * var(--dht-xmb-text-scale, 1))`, lineHeight: `${Math.max(band.bottom - band.top, fs)}px`, textTransform: tile ? "uppercase" : undefined, letterSpacing: tile ? "0.08em" : undefined }}>{it.label}</span>
-@@ -1407,44 +1809,197 @@ export function XmbHome({ variant }: { variant: Variant }) {
+@@ -1407,44 +1836,198 @@ export function XmbHome({ variant }: { variant: Variant }) {
                onClick={()=>{setSel(i);activate(it);}}
                style={{
                  position: "absolute",
@@ -2010,7 +2263,7 @@ index c51796f..adff6c7 100644
 +        </div>
 +        {/* the selected game's own backdrop fades in after a moment, like PIC1 on the console. (Its key must differ from the install page's, which
 +            lies next to it for the same game: with the same one React lost it, and it stayed on the screen for good.) */}
-+        {backdrop && !infoPage && !doomed && !profile && (stockLook ? (
++        {backdrop && !infoPage && !publishing && !doomed && !profile && (stockLook ? (
 +          <PspHero key={`hero${backdrop.appid}`} g={backdrop} ratio={W / H}>{(game) =>
 +            <div className="dht-xmb-pic0" style={{ position: "absolute", left: 172 * nat, right: 12 * nat, top: 96 * nat, bottom: 14 * nat, display: "flex", alignItems: "center", justifyContent: "center" }}>
 +              <Img srcs={game.art.logo} fit="contain" style={{ width: "100%", height: "100%", maxWidth: 250 * nat, maxHeight: 110 * nat, objectFit: "contain", filter: `drop-shadow(0 ${nat}px ${2 * nat}px rgba(0,0,0,0.6))` }} fallback={null} />
@@ -2022,7 +2275,7 @@ index c51796f..adff6c7 100644
 +            <div style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(0,0,0,0.55), rgba(0,0,0,0.25) 60%, rgba(0,0,0,0.15))" }} />
 +          </div>
 +        ))}
-+        <GameBackgroundLayer media={infoPage || doomed ? null : customBackground} paused={api.busy||gameBackgroundPicker.isOpen} onFailure={()=>setFailedBackground(assignedBackground?.url??"")}/>
++        <GameBackgroundLayer media={infoPage || publishing || doomed ? null : customBackground} paused={api.busy||gameBackgroundPicker.isOpen} onFailure={()=>setFailedBackground(assignedBackground?.url??"")}/>
 +        <style>{"@keyframes dhtPspGlow { from { opacity: 0 } to { opacity: var(--dht-glow, 1) } } @keyframes dhtPic1 { from { opacity: 0 } to { opacity: 1 } } @keyframes dhtPspStrip { 0%,100% { opacity: 0 } 5%,80% { opacity: 1 } } @keyframes dhtFocusIn { from { opacity: 0; transform: translate(-50%,-50%) scale(.7) } to { opacity: calc(.6 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1) } } @keyframes dhtFocusPulse { 0%,100% { opacity: calc(.45 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(.97) } 50% { opacity: calc(.7 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1.03) } } .dht-xmb-focus { animation: dhtFocusIn 280ms cubic-bezier(.2,.8,.2,1) both, dhtFocusPulse 2.6s ease-in-out 280ms infinite; } @keyframes dhtFocusInCat { from { opacity: 0; transform: translate(-50%,-50%) scale(.7) } to { opacity: calc(1 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1) } } @keyframes dhtFocusPulseCat { 0%,100% { opacity: calc(.78 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(.97) } 50% { opacity: calc(1 * var(--dht-glow, 1)); transform: translate(-50%,-50%) scale(1.04) } } .dht-xmb-focus { filter: brightness(max(1, var(--dht-glow, 1))); } .dht-xmb-focus--cat { animation: dhtFocusInCat 280ms cubic-bezier(.2,.8,.2,1) both, dhtFocusPulseCat 2.6s ease-in-out 280ms infinite; } .dht-xmb-focus.dht-xmb-nopulse { animation: dhtFocusIn 280ms cubic-bezier(.2,.8,.2,1) both; } .dht-xmb-focus--cat.dht-xmb-nopulse { animation: dhtFocusInCat 280ms cubic-bezier(.2,.8,.2,1) both; }"}</style>
 +        {fx.labels && skin?.text && <style>{themeTextCss(skin.text)}</style>}
 +        <style>{".dht-xmb-shadowed > div > div{box-shadow:none!important}"}</style>
@@ -2034,7 +2287,7 @@ index c51796f..adff6c7 100644
 +        {dimmed && <style>{dimmed}</style>}
 +
 +        {/* category bar */}
-+        <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, opacity: (inFolder && !nest) || musicOpen || infoPage || doomed || profile || library ? 0 : 1, transition: `opacity 200ms${move ? `, transform ${move}` : ""}`, transform: aside, zIndex: bar ? 2 : stockLook && (shifted || (closing && sideways.current)) ? 1 : undefined, pointerEvents: bar || panelOpen ? "none" : undefined }}>
++        <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, opacity: (inFolder && !nest) || musicOpen || infoPage || publishing || doomed || profile || library ? 0 : 1, transition: `opacity 200ms${move ? `, transform ${move}` : ""}`, transform: aside, zIndex: bar ? 2 : stockLook && (shifted || (closing && sideways.current)) ? 1 : undefined, pointerEvents: bar || panelOpen ? "none" : undefined }}>
 +          {cats.map((c, i) => {
 +            const selected = i === catIdx;
 +            if (words) {
@@ -2092,7 +2345,7 @@ index c51796f..adff6c7 100644
 +        </div>
 +
 +        {/* the PSP's music player takes the place of the menus while it is open */}
-+        <div style={{ position: "absolute", inset: 0, opacity: musicOpen || infoPage || doomed || profile || library ? 0 : 1, transition: `opacity 200ms${move ? `, transform ${move}` : ""}`, transform: aside, pointerEvents: musicOpen || infoPage || doomed || profile ? "none" : undefined }}>
++        <div style={{ position: "absolute", inset: 0, opacity: musicOpen || infoPage || publishing || doomed || profile || library ? 0 : 1, transition: `opacity 200ms${move ? `, transform ${move}` : ""}`, transform: aside, pointerEvents: musicOpen || infoPage || publishing || doomed || profile ? "none" : undefined }}>
 +        {/* folder breadcrumb */}
 +        {nest && (() => {
 +          // the level the folder was opened from: its icons, the opened one lit, and the ◀ that leads back
@@ -2141,9 +2394,9 @@ index c51796f..adff6c7 100644
 -        <MenuView menu={menu} variant={variant === "psp" ? "psp" : "xmb"} art={variant === "psp" && fx.visuals ? { panel: rawSkin?.visuals?.optionMenu, focus: rawSkin?.visuals?.menuFocus } : undefined} />
 +        {(downloads.running || theirs.some((d) => d.state === "active" && !d.elsewhere)) && <XmbBusy W={W} H={H} art={art} />}
 +        {variant === "psp" && (stockLook ? <PspMusicScreen W={W} H={H} u={nat} badge={rgb(palette.grid[1])} /> : <XmbMusicScreen W={W} H={H} art={art} />)}
-+        {stockLook && !musicOpen && !viewer && !storeOpen && !playing && !infoPage && !doomed && !profile && !library && <PspOptionsHint key={`${columnKey}/${sel}`} u={nat} on={!!cur?.game || !!cur?.track} away={menu.isOpen || !!choice} />}
++        {stockLook && !musicOpen && !viewer && !storeOpen && !playing && !infoPage && !publishing && !doomed && !profile && !library && <PspOptionsHint key={`${columnKey}/${sel}`} u={nat} on={!!cur?.game || !!cur?.track || !!cur?.shot || !!cur?.video} away={menu.isOpen || !!choice} />}
 +        {jumped && !panelOpen && !covered && <JumpLetter key={jumped.n} label={jumped.now} u={nat} H={H} fade={s.animations} />}
-+        {library && <PspLibrary lib={api.lib} times={arrived} {...wall} W={W} H={H} u={nat} hide={!!(infoPage || doomed || profile || viewer || playing || musicOpen)} input={libraryInput} label={(g) => readyLabel(ready(g))} onStart={(g) => activate(gameItem(g))} onOptions={gameOptions} onSort={sortLibrary} onClose={() => setLibrary(false)} />}
++        {library && <PspLibrary lib={api.lib} times={arrived} {...wall} W={W} H={H} u={nat} hide={!!(infoPage || publishing || doomed || profile || viewer || playing || musicOpen)} input={libraryInput} label={(g) => readyLabel(ready(g))} onStart={(g) => activate(gameItem(g))} onOptions={gameOptions} onSort={sortLibrary} onClose={() => setLibrary(false)} />}
 +        {profile && <PspProfile only={typeof profile === "object" ? profile : undefined} user={api.user} lib={api.lib} W={W} H={H} u={nat} onClose={() => setProfile(false)} onFriends={openFriends} choose={setChoice} />}
 +        {storeOpen && <PspStore W={W} H={H} lib={api.lib} onClose={() => setStoreOpen(false)} onLaunch={play} />}
 +        {writing && <PspTextDialog title="Enter your SteamGridDB API key." help="Free at steamgriddb.com: Preferences, API. It stays on this device." value="" u={nat} W={W} H={H} onClose={() => { setWriting(false); setGridRev((n) => n + 1); if (!gridKeySet()) setGrid(false); }} save={async (v) => {
@@ -2157,10 +2410,11 @@ index c51796f..adff6c7 100644
 +        {download && <PspDownloadPage {...download} first={api.lib.byId.has(download.appid) && !isComplete(ready(api.lib.byId.get(download.appid)!))} u={nat} H={H} onClose={() => setDownload(null)} />}
 +        {choice && <PspChoicePanel key={choice.title ?? ""} {...choice} tint={glassTint} u={nat} W={W} H={H} mid={catY + L.selGapBelow} ghosts={ghosts} still={hadPanel.current} onClose={() => setChoice(null)} />}
 +        {doomed && <PspDeletePage g={doomed} icon={<PspGameIcon g={doomed} plain />} when={arrived?.[doomed.appid]} u={nat} W={W} H={H} onDone={() => { noteDeleted(doomed.appid); if (doomed.shortcut) taken.add(doomed.appid); lookAgain(); }} onClose={() => setDoomed(null)} />}
-+        {incoming && <PspInstallPage key={`install${incoming.appid}`} g={incoming} icon={<PspGameIcon g={incoming} plain />} backdrop={<XmbBackground variant={variant} color={color} animate={s.animations} now={now} skin={skin} fx={fx} palette={palette} month={month} />} u={nat} W={W} H={H} onClose={() => setIncoming(null)} onSteam={() => { const g = incoming; setIncoming(null); api.launch({ ...g, installed: false }); }} />}
++        {incoming && <PspInstallPage key={`install${incoming.appid}`} g={incoming} icon={<PspGameIcon g={incoming} plain />} backdrop={pageBackdrop} u={nat} W={W} H={H} onClose={() => setIncoming(null)} onSteam={() => { const g = incoming; setIncoming(null); api.launch({ ...g, installed: false }); }} />}
 +        {infoPage && (infoPage.question ? <PspQuestionPage {...infoPage.question} u={nat} W={W} H={H} onClose={() => setInfoPage(null)} /> : infoPage.battery ? <PspBatteryPage u={nat} W={W} H={H} onClose={() => setInfoPage(null)} /> : <PspInfoPage image={infoPage.image} square={infoPage.square} rows={infoPage.rows} u={nat} W={W} H={H} onClose={() => setInfoPage(null)} />)}
-+        {playing && <PspVideoPlayer {...playing} nameOf={(v) => (v.kind === "file" || "trailer" in v ? v.name : (v.appid && api.lib.byId.get(v.appid)?.name) || "Steam")} W={W} H={H} u={nat} onClose={(i) => { setSel(clamp(sel + i - playing.index, 0, items.length - 1)); setPlaying(null); }} />}
-+        {viewer && <PspPhotoViewer {...viewer} W={W} H={H} u={nat} onClose={(i) => { setViewer(null); setSel(clamp(sel + i - viewer.index, 0, items.length - 1)); }} />}
++        {playing && <PspVideoPlayer {...playing} nameOf={videoName} tint={glassTint} backdrop={pageBackdrop} W={W} H={H} u={nat} onClose={(i) => { setSel(clamp(sel + i - playing.index, 0, items.length - 1)); setPlaying(null); }} />}
++        {publishing && <PspPublishPage {...publishing} u={nat} W={W} H={H} onClose={() => setPublishing(null)} />}
++        {viewer && <PspPhotoViewer {...viewer} tint={glassTint} W={W} H={H} u={nat} onClose={(i) => { setViewer(null); setSel(clamp(sel + i - viewer.index, 0, items.length - 1)); }} />}
 +        <MenuView menu={menu} wrapPanel={stockLook && !menu.stack[menu.stack.length - 1]?.settingsMenu ? () => <PspOptionsMenu menu={menu} tint={glassTint} u={nat} W={W} H={H} mid={catY + L.selGapBelow} ghosts={ghosts} still={hadPanel.current} /> : undefined} variant={variant === "psp" ? "psp" : "xmb"} art={variant === "psp" && fx.visuals ? { panel: rawSkin?.visuals?.optionMenu, focus: rawSkin?.visuals?.menuFocus } : undefined} />
 +        {stockLook && <div ref={ghosts} aria-hidden style={{ position: "absolute", inset: 0, zIndex: 46, overflow: "hidden", pointerEvents: "none" }} />}
          {gameBackgroundPicker.view}
@@ -2530,16 +2784,16 @@ index 0000000..22bee4c
 +}
 diff --git a/src/themes/psp/controlPanel.tsx b/src/themes/psp/controlPanel.tsx
 new file mode 100644
-index 0000000..7173bdf
+index 0000000..4349e46
 --- /dev/null
 +++ b/src/themes/psp/controlPanel.tsx
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,64 @@
 +// The console's control panel: rows of symbols over a picture, a video or the music player.
 +import { CSSProperties, ReactNode, useState } from "react";
 +import { playSound } from "../../steam";
 +import { FADE_IN, FadeIn, pspText } from "./ui";
 +
-+export interface PanelItem { id: string; label: string; icon: ReactNode; w?: number; off?: boolean; on?: boolean; run: () => void }
++export interface PanelItem { id: string; label: string; hint?: ReactNode; icon: ReactNode; w?: number; off?: boolean; on?: boolean; run: () => void }
 +const P = (d: string, stroke = false) => <svg viewBox="0 0 24 24" width="100%" height="100%"><path d={d} {...(stroke ? { fill: "none", stroke: "currentColor", strokeWidth: 2.6, strokeLinecap: "round", strokeLinejoin: "round" } : { fill: "currentColor" })} /></svg>;
 +const word = (t: string, frame = true) => <svg viewBox="0 0 48 24" width="100%" height="100%"><rect x="1" y="4" width="46" height="16" rx="8" fill={frame ? "currentColor" : "none"} /><text x="24" y="16.500" textAnchor="middle" fontSize="12" fontWeight="800" fill="#7a5a4a">{t}</text></svg>;
 +export const SYMBOL = {
@@ -2549,6 +2803,13 @@ index 0000000..7173bdf
 +  play: P("M5 3.500v17L21 12z"), pause: P("M6 4h4.500v16H6zM13.500 4H18v16h-4.500z"), stop: P("M4.500 4.500h15v15h-15z"),
 +  repeat: P("M6 17.500H5a4 4 0 0 1-4-4v-2a4 4 0 0 1 4-4h14a4 4 0 0 1 4 4v2a4 4 0 0 1-4 4h-7M15 14l-3.500 3.500L15 21", true), shuffle: word("SHUF"), clear: word("CLEAR"),
 +  clock: P("M12 2.500a9.500 9.500 0 1 0 .01 0M12 6.500V12l4 2.500", true), info: P("M3 4h18v16H3zM12 10.500V16M12 7.500v.01", true),
++  // the video player's and photo viewer's own
++  scenes: P("M3 19.500v-4.500M3 15a7 7 0 0 1 7-7h4M12.500 3.500 17.500 8l-5 4.500M8 19.500h3.500M14.500 19.500H21", true), goTo: P("M2.500 19.500C3 11.500 7 8 13 7.800V3.500l8.500 7-8.500 7v-4.700c-5-.2-8 1.600-10.500 6.700z"),
++  note: P("M9 2.500c.6 4.500 7 5.500 5.600 11.500-.2-2.500-1.800-4-3.400-4.800V18a4 3.300 0 1 1-2.200-3z"), subtitle: <svg viewBox="0 0 24 24" width="100%" height="100%"><path fill="currentColor" d="M5 4.500h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-9L6 21.500v-3H5a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3z" /><path d="M6.500 14.500h.01M10.200 14.500h.01M13.900 14.500h.01M17.600 14.500h.01" stroke="#222" strokeWidth="2" strokeLinecap="round" /></svg>,
++  display: <svg viewBox="0 0 24 24" width="100%" height="100%"><rect x="2" y="3.500" width="20" height="17" rx="4.500" fill="none" stroke="currentColor" strokeWidth="2.200" /><path d="M8 11v5.500M8 7.500v.01M12 12h6M15 9v6" fill="none" stroke="currentColor" strokeWidth="2.400" strokeLinecap="round" /></svg>,
++  help: P("M7 8a5 5 0 1 1 7.400 4.300C12.700 13.300 12 14 12 16M12 20.500v.01", true), slow: P("M4 5h3.200v14H4zM9.500 5v14L21 12z"), frame: P("M1.500 5h3v14h-3zM7 5h3v14H7zM12.500 5v14L23 12z"),
++  faster: P("M3 3.500v15L17 11zM17.500 15.500h2v2.500H22v2h-2.500v2.500h-2V20H15v-2h2.500z"), slower: P("M3 3.500v15L17 11zM15 18h7v2h-7z"), ab: <svg viewBox="0 0 34 24" width="100%" height="100%"><text x="17" y="18.500" textAnchor="middle" fontSize="18.500" fontWeight="600" fill="currentColor">A-B</text></svg>,
++  send: P("M12 2 20 10.500h-5V17H9v-6.500H4zM3 15.500h3v4h12v-4h3V22.500H3z"),
 +  viewMode: P("M2 5h20v14H2zM6.500 5v14M17.500 5v14", true), zoomOut: <svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M15 15l6 6" stroke="currentColor" strokeWidth="4.200" strokeLinecap="round" /><path fillRule="evenodd" fill="currentColor" d="M9.500 2a7.500 7.500 0 1 0 .01 0zM5.500 8.300h8v2.400h-8z" /></svg>, zoomIn: <svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M15 15l6 6" stroke="currentColor" strokeWidth="4.200" strokeLinecap="round" /><path fillRule="evenodd" fill="currentColor" d="M9.500 2a7.500 7.500 0 1 0 .01 0zM5.500 8.300h2.800V5.500h2.400v2.800h2.800v2.400h-2.800v2.800H8.300v-2.800H5.500z" /></svg>, zoomOne: <svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M15 15l6 6" stroke="currentColor" strokeWidth="4.200" strokeLinecap="round" /><path fillRule="evenodd" fill="currentColor" d="M9.500 2a7.500 7.500 0 1 0 .01 0zM5.800 6.500h7.400v2.100H5.800zM5.800 10.400h7.400v2.100H5.800z" /></svg>,
 +  // short, thick arrows that curl down to their side, as on the console
 +  left: <svg viewBox="0 0 24 24" width="100%" height="100%"><g><path d="M18.500 2.600C12.500 3.400 9.800 8 10.600 15.500" fill="none" stroke="currentColor" strokeWidth="4.400" /><path d="M4.200 15.600 17.400 12.800 14.600 23.200z" fill="currentColor" /></g></svg>, right: <svg viewBox="0 0 24 24" width="100%" height="100%"><g transform="matrix(-1 0 0 1 24 0)"><path d="M18.500 2.600C12.500 3.400 9.800 8 10.600 15.500" fill="none" stroke="currentColor" strokeWidth="4.400" /><path d="M4.200 15.600 17.400 12.800 14.600 23.200z" fill="currentColor" /></g></svg>,
@@ -2574,18 +2835,19 @@ index 0000000..7173bdf
 +    else if (btn === "b" || btn === "y") onClose();
 +    return true;
 +  };
-+  const view = (u: number, style: CSSProperties) => (
-+    <div className="dht-psp-panel" style={{ position: "absolute", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 * u, color: "#fff", animation: FADE_IN, ...style }}>
++  /** `film`: as over a picture or a video, whose rows stand further apart and whose symbols are grey. */
++  const view = (u: number, style: CSSProperties, film = false) => (
++    <div className="dht-psp-panel" style={{ position: "absolute", display: "flex", flexDirection: "column", alignItems: "center", gap: (film ? 12 : 8) * u, color: "#fff", animation: FADE_IN, ...style }}>
 +      <FadeIn /><style>{"@keyframes dhtPspPick{from{filter:drop-shadow(0 0 1px #fff)}to{filter:drop-shadow(0 0 7px #fff) drop-shadow(0 0 3px #fff)}}"}</style>
 +      {rows.map((row, k) => (
 +        <div key={k} style={{ display: "flex", alignItems: "center", gap: 12 * u }}>
 +          {row.map((x) => (
 +            <div key={x.id} role="button" aria-label={x.label} aria-disabled={x.off || undefined} aria-pressed={x.on} data-selected={x === cur} onClick={() => { setId(x.id); if (!x.off) x.run(); }}
-+              style={{ width: (x.w ?? 20) * u, height: 20 * u, opacity: x.off ? 0.35 : x === cur || x.on ? 1 : 0.62, filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.6))", animation: x === cur ? "dhtPspPick 604ms linear infinite alternate" : undefined }}>{x.icon}</div>
++              style={{ width: (x.w ?? 20) * u, height: 20 * u, color: film && !(x === cur || x.on) ? (x.off ? "#8d8d8d" : "#b9b9b9") : undefined, opacity: film ? (x.off ? 0.6 : 1) : x.off ? 0.35 : x === cur || x.on ? 1 : 0.62, filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.6))", animation: x === cur ? "dhtPspPick 604ms linear infinite alternate" : undefined }}>{x.icon}</div>
 +          ))}
 +        </div>
 +      ))}
-+      <div className="dht-psp-panel-name" style={{ ...pspText, fontSize: 14 * u, lineHeight: 1.1 }}>{cur.label}</div>
++      <div className="dht-psp-panel-name" style={{ ...pspText, fontSize: 14 * u, lineHeight: 1.1, ...(film ? { display: "flex", alignItems: "center", gap: 4 * u, marginTop: 5 * u, fontSize: 15 * u } : {}) }}>{cur.label}{cur.hint}</div>
 +    </div>
 +  );
 +  return { handle, view };
@@ -2664,7 +2926,7 @@ index 0000000..a4233f1
 +}
 diff --git a/src/themes/psp/dialogs.tsx b/src/themes/psp/dialogs.tsx
 new file mode 100644
-index 0000000..f4eedcf
+index 0000000..2ea90fd
 --- /dev/null
 +++ b/src/themes/psp/dialogs.tsx
 @@ -0,0 +1,102 @@
@@ -2741,7 +3003,7 @@ index 0000000..f4eedcf
 +
 +/** Name and value pairs. With a picture: a game's page. Without one: the console's System Information, in the middle of the screen
 + *  (measured on 6.61: names end at 234, values start at 245, 20 apart around the middle, "Back" keeps its place at 261). */
-+export function PspInfoPage({ image, square, rows, u, W, H, onClose }: { image?: ReactNode; square?: boolean; rows: [string, string][]; u: number; W: number; H: number; onClose: () => void }) {
++export function PspInfoPage({ image, square, rows, u, W, H, onClose }: { image?: ReactNode; square?: boolean; rows: [string, ReactNode][]; u: number; W: number; H: number; onClose: () => void }) {
 +  useEffect(() => pushModalInput((e) => { if (e.btn === "b" || e.btn === "a") { playSound("back"); onClose(); } return true; }), []);
 +  const y0 = H / 2 - 136 * u, x0 = W / 2 - 240 * u, names = x0 + (image ? 155 : 234) * u, values = x0 + (image ? 165 : 245) * u, first = image ? 104 : 136 - (rows.length - 1) * 10;
 +  return (
@@ -3738,10 +4000,10 @@ index 0000000..adbbb91
 +}
 diff --git a/src/themes/psp/mediaLists.ts b/src/themes/psp/mediaLists.ts
 new file mode 100644
-index 0000000..b2d1c23
+index 0000000..07cdc7c
 --- /dev/null
 +++ b/src/themes/psp/mediaLists.ts
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,38 @@
 +// The Photo, Video and Music columns: a Memory Stick with folders and files, as on the console.
 +import type { IconName } from "../../common";
 +import type { LocalVideo, Shot } from "../../media";
@@ -3749,11 +4011,12 @@ index 0000000..b2d1c23
 +import type { XItem } from "../Xmb";
 +import { dateTime, videoTime } from "./time";
 +
++const nameOf = (url: string) => { try { return decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() ?? "").replace(/\.\w+$/, ""); } catch { return ""; } };
++export const shotName = (sh: Shot, i: number) => (sh.url.startsWith("data:") ? "" : nameOf(sh.url)) || `Screenshot ${i + 1}`;
 +/** Steam's screenshots: all of them, then a folder for each game. (null: not known yet) */
 +export function photoCard(shots: Shot[] | null, gameName: (appid: number) => string | undefined, view: (list: Shot[], i: number) => void): XItem {
-+  const nameOf = (url: string) => { try { return decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() ?? "").replace(/\.\w+$/, ""); } catch { return ""; } };
 +  const formatOf = (url: string) => { const e = /\.(\w{3,4})(?:[?#]|$)/.exec(url)?.[1]?.toUpperCase() ?? "JPG"; return e === "JPEG" ? "JPG" : e; };
-+  const pictures = (list: Shot[]): XItem[] => list.map((sh, i) => ({ key: sh.url, label: (sh.url.startsWith("data:") ? "" : nameOf(sh.url)) || `Screenshot ${i + 1}`, sub: sh.created ? dateTime(sh.created) : undefined, image: sh.url, photo: sh.url, format: sh.url.startsWith("data:") ? "JPG" : formatOf(sh.url), icon: "photo" as IconName, action: () => view(list, i) }));
++  const pictures = (list: Shot[]): XItem[] => list.map((sh, i) => ({ key: sh.url, label: shotName(sh, i), shot: sh, sub: sh.created ? dateTime(sh.created) : undefined, image: sh.url, photo: sh.url, format: sh.url.startsWith("data:") ? "JPG" : formatOf(sh.url), icon: "photo" as IconName, action: () => view(list, i) }));
 +  const images = (n: number) => `${n} Image${n === 1 ? "" : "s"}`;
 +  const folders = new Map<number, Shot[]>();
 +  (shots ?? []).forEach((sh) => { const l = folders.get(sh.appid); if (l) l.push(sh); else folders.set(sh.appid, [sh]); });
@@ -4459,21 +4722,25 @@ index 0000000..77a06cf
 +}
 diff --git a/src/themes/psp/photo.tsx b/src/themes/psp/photo.tsx
 new file mode 100644
-index 0000000..bfc1592
+index 0000000..250dcc7
 --- /dev/null
 +++ b/src/themes/psp/photo.tsx
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,100 @@
 +// The console's photo viewer.
 +import { CSSProperties, useEffect, useRef, useState } from "react";
 +import { pushModalInput } from "../../input";
 +import type { Shot } from "../../media";
 +import { playSound } from "../../steam";
 +import { SYMBOL, useControlPanel } from "./controlPanel";
++import { shotName } from "./mediaLists";
++import { canPublish, PspPublishPage, PublishedIcon } from "./publish";
++import { dateTime } from "./time";
 +import { FadeIn, hintRow, PadKey, pspText, tallHint } from "./ui";
++import { StatusBox, TitleBar } from "./viewer";
 +
 +const VIEW_MODES = ["Normal", "Zoom", "Original"] as const;
 +/** A screenshot over the whole screen, with the console's control panel (zoom, turn, move, slideshow). */
-+export function PspPhotoViewer({ list, index, W, H, u, onClose }: { list: Shot[]; index: number; W: number; H: number; u: number; onClose: (index: number) => void }) {
++export function PspPhotoViewer({ list, index, play, tint, W, H, u, onClose }: { list: Shot[]; index: number; play?: boolean; tint: string; W: number; H: number; u: number; onClose: (index: number) => void }) {
 +  const [i, setI] = useState(index);
 +  const [panel, setPanel] = useState(false);
 +  const [hint, setHint] = useState(true);
@@ -4481,7 +4748,9 @@ index 0000000..bfc1592
 +  const [zoom, setZoom] = useState(1);
 +  const [turn, setTurn] = useState(0);
 +  const [at, setAt] = useState([0, 0]);
-+  const [show, setShow] = useState(false);
++  const [show, setShow] = useState(!!play);
++  const [publishing, setPublishing] = useState(false), [note, setNote] = useState("");
++  useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(""), 2500); return () => clearTimeout(t); }, [note]);
 +  const [info, setInfo] = useState(false);
 +  const [loaded, setLoaded] = useState("");
 +  const [size, setSize] = useState([0, 0]);
@@ -4495,21 +4764,24 @@ index 0000000..bfc1592
 +  useEffect(() => { // the neighbours are ready before they are asked for
 +    [i + 1, i - 1].forEach((k) => { if (list[k]) new Image().src = list[k].url; });
 +    if (!show) return;
++    if (publishing) return;
 +    const t = setTimeout(() => (i + 1 < list.length ? go(1) : setShow(false)), 5000);
 +    return () => clearTimeout(t);
-+  }, [i, show]);
++  }, [i, show, publishing]);
 +  const move = (dx: number, dy: number) => setAt(([x, y]) => [Math.max(-0.5, Math.min(0.5, x + dx)), Math.max(-0.5, Math.min(0.5, y + dy))]);
 +  const zoomed = zoom > 1 || mode > 0;
 +  const zoomBy = (k: number) => setZoom((z) => Math.max(1, Math.min(8, z * k)));
++  const say = (k: number) => setNote(k > 1 ? `Zoom ${Math.round(k * 100)}%` : "Normal");
 +  const ctl = useControlPanel([
 +    [
-+      { id: "mode", label: `View Mode: ${VIEW_MODES[mode]}`, icon: SYMBOL.viewMode, run: () => { setMode((mode + 1) % VIEW_MODES.length); setAt([0, 0]); } },
-+      { id: "info", label: "Display", icon: SYMBOL.info, on: info, run: () => setInfo(!info) },
++      ...(shot && shot.handle !== undefined ? [{ id: "publish", label: shot.uploaded ? "Published" : "Publish", icon: SYMBOL.send, off: !canPublish(shot), run: () => { setShow(false); setPublishing(true); } }] : []),
++      { id: "mode", label: "View Mode", icon: SYMBOL.viewMode, run: () => { const n = (mode + 1) % VIEW_MODES.length; setMode(n); setNote(VIEW_MODES[n]); setAt([0, 0]); } },
++      { id: "info", label: "Display", icon: SYMBOL.display, on: info, run: () => setInfo(!info) },
 +    ],
 +    [
-+      { id: "one", label: "Actual Size", icon: SYMBOL.zoomOne, off: zoom === 1, run: () => { setZoom(1); setAt([0, 0]); } },
-+      { id: "out", label: "Zoom Out", icon: SYMBOL.zoomOut, off: zoom === 1, run: () => zoomBy(1 / 1.5) },
-+      { id: "in", label: "Zoom In", icon: SYMBOL.zoomIn, off: zoom >= 8, run: () => zoomBy(1.5) },
++      { id: "one", label: "Clear Zoom", icon: SYMBOL.zoomOne, off: zoom === 1, run: () => { setZoom(1); say(1); setAt([0, 0]); } },
++      { id: "out", label: "Zoom Out", icon: SYMBOL.zoomOut, off: zoom === 1, run: () => { zoomBy(1 / 1.5); say(Math.max(1, zoom / 1.5)); } },
++      { id: "in", label: "Zoom In", icon: SYMBOL.zoomIn, off: zoom >= 8, run: () => { zoomBy(1.5); say(Math.min(8, zoom * 1.5)); } },
 +      { id: "tl", label: "Rotate Left", icon: SYMBOL.left, run: () => setTurn(turn - 90) },
 +      { id: "tr", label: "Rotate Right", icon: SYMBOL.right, run: () => setTurn(turn + 90) },
 +      { id: "up", label: "Up", icon: SYMBOL.arrowUp, off: !zoomed, run: () => move(0, 0.1) },
@@ -4546,9 +4818,11 @@ index 0000000..bfc1592
 +      <FadeIn />
 +      {shot && <img key={shot.url} src={shot.url} alt="" onLoad={(e) => { setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight]); setLoaded(shot.url); }} style={{ position: "absolute", left: "50%", top: "50%", ...fit, transform: `translate(-50%,-50%) translate(${at[0] * W * zoom}px, ${at[1] * H * zoom}px) rotate(${turn}deg) scale(${zoom * turned})`, transition: "transform 160ms ease-out, opacity 200ms", opacity: loaded === shot.url ? 1 : 0 }} />}
 +      {shot && loaded !== shot.url && <div style={{ ...pspText, position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14 * u }}>Please wait...</div>}
-+      {info && shot && <div style={{ ...pspText, position: "absolute", left: 0, right: 0, bottom: 0, padding: `${5 * u}px ${10 * u}px`, display: "flex", justifyContent: "space-between", background: "rgba(0,0,0,0.45)", fontSize: 12 * u }}><span>{shot.created ? new Date(shot.created * 1000).toLocaleString() : ""}</span><span>{i + 1}/{list.length}</span></div>}
++      {info && shot && <TitleBar kind="photo" name={shotName(shot, i)} right={<>{shot.uploaded && <PublishedIcon size={12 * u} />}{`(${i + 1}/${list.length})${shot.created ? ` ${dateTime(shot.created)}` : ""}`}</>} tint={tint} u={u} />}
++      {note && <StatusBox mode text={note} u={u} />}
 +      <div className="dht-psp-photohint" style={{ ...tallHint(u), bottom: 30 * u, opacity: hint && !panel ? 1 : 0, transition: "opacity 400ms" }}><div style={hintRow(u)}><PadKey k="B" u={u} />XMB™</div><div style={hintRow(u)}><PadKey k="Y" u={u} />Control Panel</div></div>
-+      {panel && ctl.view(u, { left: 160 * u, top: 48 * u, transform: "translateX(-50%)" })}
++      {panel && ctl.view(u, { left: 158 * u, top: 49 * u, transform: "translateX(-50%)" }, true)}
++      {publishing && shot && <PspPublishPage shot={shot} name={shotName(shot, i)} u={u} W={W} H={H} solid={`rgb(${tint})`} onClose={() => setPublishing(false)} />}
 +    </div>
 +  );
 +}
@@ -4869,6 +5143,91 @@ index 0000000..455655a
 +    </div>
 +  );
 +}
+diff --git a/src/themes/psp/publish.tsx b/src/themes/psp/publish.tsx
+new file mode 100644
+index 0000000..88b8f9b
+--- /dev/null
++++ b/src/themes/psp/publish.tsx
+@@ -0,0 +1,79 @@
++// Publishing a screenshot on the player's Steam profile, on a page like the console's "Delete": the picture on the left, the question on the
++// right. Who can see it is chosen first, and nothing is sent before "Yes". Steam does the uploading.
++import { CSSProperties, useEffect, useRef, useState } from "react";
++import { pushModalInput } from "../../input";
++import { notePublished, Shot } from "../../media";
++import { playSound } from "../../steam";
++import { dialogParts } from "./dialogs";
++import { ChoiceGlow, FADE_IN, FadeIn, pspText, Spinner } from "./ui";
++
++const steam = () => (globalThis as any).SteamClient?.Screenshots;
++/** Who can see it, in Steam's numbers. */
++const WHO: [number, string][] = [[8, "Public"], [4, "Friends Only"], [2, "Private"], [16, "Unlisted"]];
++export const whoSees = (s: Shot) => WHO.find(([n]) => n === s.privacy)?.[1] ?? "Yes";
++export const canPublish = (s: Shot) => !s.uploaded && s.handle !== undefined && typeof steam()?.UploadLocalScreenshot === "function";
++const LIMIT = 120_000;
++
++/** "" when it is on the profile, otherwise what to tell. */
++async function publish(s: Shot, who: number): Promise<string> {
++  const id = s.gameid ?? String(s.appid);
++  let ok: unknown;
++  try {
++    ok = await Promise.race([steam().UploadLocalScreenshot(id, s.handle, who), new Promise((r) => setTimeout(() => r("late"), LIMIT))]);
++  } catch { ok = false; }
++  if (ok !== true) { // Steam's own note on the picture decides
++    try { if ((await steam().GetLocalScreenshotByHandle?.(id, s.handle))?.bUploaded) ok = true; } catch { /* then it is not known */ }
++  }
++  if (ok === true) { notePublished(s, who); return ""; }
++  return ok === "late" ? "Steam has not answered yet.\nIt may still be published." : "The screenshot could not be published.\nCheck the connection to Steam.";
++}
++
++/** A cloud with an arrow: this picture is on the profile. */
++export const PublishedIcon = ({ size, style }: { size: number; style?: CSSProperties }) => (
++  <svg className="dht-psp-published" role="img" aria-label="Published" viewBox="0 0 28 20" width={size * 1.4} height={size} style={{ flex: "none", filter: "drop-shadow(0 1px 1px rgba(0,0,0,.45))", ...style }}><path fill="#fff" fillRule="evenodd" d="M7.500 19A6 6 0 0 1 6 7.200 8 8 0 0 1 21 6.500 6.300 6.300 0 0 1 21 19zM14 6.500 8.800 12h3.400v4.500h3.600V12h3.400z" /></svg>
++);
++
++export function PspPublishPage({ shot, name, u, W, H, solid, onClose }: { shot: Shot; name: string; u: number; W: number; H: number; solid?: string; onClose: () => void }) {
++  const [step, setStep] = useState<"who" | "ask" | "busy" | "done" | "failed">("who"), [who, setWho] = useState(0), [yes, setYes] = useState(false), [wrong, setWrong] = useState("");
++  const alive = useRef(true);
++  const send = () => {
++    playSound("select"); setStep("busy");
++    void publish(shot, WHO[who][0]).then((e) => { if (alive.current) { setWrong(e); setStep(e ? "failed" : "done"); } });
++  };
++  const ask = () => { playSound("select"); setYes(false); setStep("ask"); }, leave = () => { playSound("back"); onClose(); };
++  const input = useRef<(b: string) => void>(() => {});
++  input.current = (b) => {
++    if (step === "who") {
++      if (b === "up" || b === "down") { const n = who + (b === "up" ? -1 : 1); if (WHO[n]) { setWho(n); playSound("move"); } }
++      else if (b === "a") ask();
++      else if (b === "b") leave();
++    } else if (step === "ask") {
++      if (b === "left" || b === "right") setYes(b === "left"); // (silent, like in the other questions)
++      else if (b === "a" && yes) send();
++      else if (b === "a" || b === "b") { playSound("back"); setStep("who"); }
++    } else if (b === "b" || (b === "a" && step !== "busy")) leave(); // Steam goes on without this page
++  };
++  useEffect(() => { const off = pushModalInput((e) => { if (!e.repeat || e.btn === "up" || e.btn === "down") input.current(e.btn); return true; }); return () => { alive.current = false; off(); }; }, []);
++  const { x, y, text, line, answer, key } = dialogParts(u, W, H), many: CSSProperties = { lineHeight: `${19 * u}px`, whiteSpace: "pre", textAlign: "center" };
++  const rule = (n: number) => <div style={line(n, 201, 264)} />;
++  return (
++    <div className="dht-psp-publish" data-step={step} style={{ position: "absolute", inset: 0, zIndex: 50, background: solid, animation: FADE_IN }}>
++      <FadeIn />
++      <div style={{ position: "absolute", left: 10.500 * u, top: y(92), width: 144 * u, height: 90 * u, overflow: "hidden", boxShadow: "0 3px 8px rgba(0,0,0,0.4)", background: "#000" }}><img src={shot.url} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} /></div>
++      <div style={{ ...pspText, position: "absolute", left: 10.500 * u, width: x(201) - 18 * u, top: y(200), transform: "translateY(-50%)", fontSize: 14 * u, overflow: "hidden", textOverflow: "ellipsis" }}>{name}</div>
++      {step === "who" ? <>
++        {rule(64)}{rule(208)}
++        <div style={text(333, 88, many)}>{"Publish on your Steam profile.\nWho can see it?"}</div>
++        {WHO.map(([n, label], i) => <div key={n} role="button" className="dht-psp-dialog-choice" data-selected={i === who} onClick={() => { setWho(i); ask(); }} style={text(333, 122 + i * 21, { padding: `0 ${8 * u}px`, lineHeight: `${17 * u}px`, zIndex: 0 })}>{i === who && <ChoiceGlow u={u} />}<span style={{ opacity: i === who ? 1 : 0.88 }}>{label}</span></div>)}
++      </> : step === "ask" ? <>
++        {rule(80)}{rule(190)}
++        <div style={text(333, 120.5, many)}>{`This screenshot will be published\non your Steam profile (${WHO[who][1]}).\nAre you sure?`}</div>
++        {answer("Yes", yes, 298, 168, send)}{answer("No", !yes, 364, 168, () => setStep("who"))}
++      </> : <>
++        {rule(104)}{rule(168)}
++        <div className="dht-psp-publish-note" style={text(333, 136, { ...many, display: "flex", alignItems: "center", gap: 8 * u, fontSize: (step === "failed" ? 12.5 : 14.5) * u })}>{step === "busy" ? <><Spinner size={13 * u} />{"Publishing...\nPlease wait."}</> : step === "done" ? <><PublishedIcon size={13 * u} />Published.</> : wrong}</div>
++      </>}
++      {(step === "who" || step === "ask") && key("A", "Enter", 184, undefined, 5 * u)}{key("B", "Back", 261, undefined, 5 * u)}
++    </div>
++  );
++}
 diff --git a/src/themes/psp/rarity.ts b/src/themes/psp/rarity.ts
 new file mode 100644
 index 0000000..1533373
@@ -5026,7 +5385,7 @@ index 0000000..807e927
 +}
 diff --git a/src/themes/psp/settingsMenu.ts b/src/themes/psp/settingsMenu.ts
 new file mode 100644
-index 0000000..f280615
+index 0000000..0e1879d
 --- /dev/null
 +++ b/src/themes/psp/settingsMenu.ts
 @@ -0,0 +1,98 @@
@@ -5046,7 +5405,7 @@ index 0000000..f280615
 +import { setTriggersSwitch, triggersSwitch } from "./triggers";
 +
 +/** A page over the menu: name and value pairs, the battery, or a question. */
-+export interface InfoPage { image?: ReactNode; square?: boolean; rows: [string, string][]; battery?: boolean; question?: { text: string; done: string; run: () => void } }
++export interface InfoPage { image?: ReactNode; square?: boolean; rows: [string, ReactNode][]; battery?: boolean; question?: { text: string; done: string; run: () => void } }
 +
 +export interface SettingsContext {
 +  user: string;
@@ -5304,7 +5663,7 @@ index 0000000..3f92b19
 +}
 diff --git a/src/themes/psp/store.tsx b/src/themes/psp/store.tsx
 new file mode 100644
-index 0000000..18d8dd3
+index 0000000..485b6ab
 --- /dev/null
 +++ b/src/themes/psp/store.tsx
 @@ -0,0 +1,308 @@
@@ -5612,7 +5971,7 @@ index 0000000..18d8dd3
 +        </div>
 +      </div>}
 +      {film && <NewsVideo media={film} W={W} H={H} u={u} onClose={() => { setFilm(null); if (scrollBox.current) measure(scrollBox.current); }} />}
-+      {shots && <PspPhotoViewer list={shots.urls.map((url) => ({ appid: 0, url, created: 0, caption: "", w: 0, h: 0 }))} index={shots.at} W={W} H={H} u={u} onClose={() => setShots(null)} />}
++      {shots && <PspPhotoViewer list={shots.urls.map((url) => ({ appid: 0, url, created: 0, caption: "", w: 0, h: 0 }))} index={shots.at} tint="12,40,92" W={W} H={H} u={u} onClose={() => setShots(null)} />}
 +    </div>
 +  );
 +}
@@ -5780,10 +6139,10 @@ index 0000000..710995e
 +}
 diff --git a/src/themes/psp/time.ts b/src/themes/psp/time.ts
 new file mode 100644
-index 0000000..85b9666
+index 0000000..915f25b
 --- /dev/null
 +++ b/src/themes/psp/time.ts
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,15 @@
 +// Times and dates as the console writes them.
 +import { fmtClock } from "../../musicPlayer";
 +
@@ -5797,6 +6156,8 @@ index 0000000..85b9666
 +  const d = new Date(t * 1000), n = even ? two : String;
 +  return `${d.getFullYear()}/${n(d.getMonth() + 1)}/${n(d.getDate())}  ${n(d.getHours())}:${two(d.getMinutes())}`;
 +}
++/** "00:02:46", as the video player writes it. */
++export const longClock = (sec: number) => { const s = Math.max(0, Math.floor(sec || 0)); return `${two(Math.floor(s / 3600))}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}`; };
 diff --git a/src/themes/psp/triggers.ts b/src/themes/psp/triggers.ts
 new file mode 100644
 index 0000000..7caa42a
@@ -5953,100 +6314,302 @@ index 0000000..b2d7af1
 +export const ChoiceGlow = ({ u }: { u: number }) => <><style>{GLOW_CSS}</style><span className="dht-psp-rowbar" style={{ position: "absolute", inset: 0, zIndex: -1, ...glowStyle(u) }} /></>;
 diff --git a/src/themes/psp/video.tsx b/src/themes/psp/video.tsx
 new file mode 100644
-index 0000000..9d91463
+index 0000000..c47e1af
 --- /dev/null
 +++ b/src/themes/psp/video.tsx
-@@ -0,0 +1,90 @@
-+// The console's video player.
-+import { useEffect, useRef, useState } from "react";
+@@ -0,0 +1,161 @@
++// The console's video player (buttons, control panel and places measured on firmware 6.61, in its 480 × 272 units).
++import { ReactNode, useEffect, useRef, useState } from "react";
 +import { pushModalInput } from "../../input";
 +import { LocalVideo, LocalVideoView, TrailerVideo } from "../../media";
 +import { playSound } from "../../steam";
++import { holdVideoAudio } from "../../videoAudio";
 +import { SYMBOL, useControlPanel } from "./controlPanel";
-+import { clock } from "./time";
-+import { cut, KeyHint, pspText, Spinner } from "./ui";
++import { dateTime, longClock } from "./time";
++import { KeyHint, PadKey, pspText, Spinner } from "./ui";
++import { GoTo, SceneSearch, VideoHelp } from "./videoPages";
++import { StatusBox, TitleBar } from "./viewer";
 +
 +/** A game's store trailer as an entry of the video player. */
 +export const trailerEntry = (appid: number, name: string): LocalVideo & { trailer: true } => ({ id: `trailer-${appid}`, kind: "clip", name, appid, created: 0, duration: 0, size: 0, thumb: "", folder: "", trailer: true });
-+/** A video over the whole screen with the console's control panel. */
-+export function PspVideoPlayer({ list, index, nameOf, W, H, u, onClose }: { list: LocalVideo[]; index: number; nameOf: (v: LocalVideo) => string; W: number; H: number; u: number; onClose: (index: number) => void }) {
-+  const [i, setI] = useState(index);
-+  const [panel, setPanel] = useState(false);
-+  const [info, setInfo] = useState(false);
-+  const [mode, setMode] = useState(0);
-+  const [repeat, setRepeat] = useState(false);
-+  const [speed, setSpeed] = useState(1);
-+  const [paused, setPaused] = useState(false);
-+  const [failed, setFailed] = useState(false);
-+  const [t, setT] = useState([0, 0]);
-+  const [flash, setFlash] = useState(0); // the time shows for a moment after a jump
-+  const v = useRef<HTMLVideoElement | null>(null);
-+  const video = list[i], store = !!(video as { trailer?: boolean } | undefined)?.trailer;
-+  const [started, setStarted] = useState(false), [hint, setHint] = useState(true);
++
++const MODES = ["Normal", "Zoom", "Full Screen", "Original", "4:3"] as const, REPEAT = ["Repeat Off", "Repeat One", "Repeat All"] as const;
++const SCAN = [0, 8, 24, 64]; // Forward and Reverse 1 to 3, in seconds of the video per second
++const INFO = "dht-psp-video-display"; // "Display" stays as it was left
++const shownInfo = () => { try { return localStorage.getItem(INFO) === "1"; } catch { return false; } };
++const BLUE = "#4a68ff";
++
++export function PspVideoPlayer({ list, index, nameOf, tint, backdrop, W, H, u, onClose }: { list: LocalVideo[]; index: number; nameOf: (v: LocalVideo) => string; tint: string; backdrop?: ReactNode; W: number; H: number; u: number; onClose: (index: number) => void }) {
++  const [i, setI] = useState(index), [page, setPage] = useState<"" | "panel" | "scenes" | "goto" | "help">("");
++  const [info, setInfo] = useState(shownInfo), [mode, setMode] = useState(0), [speed, setSpeed] = useState(1), [repeat, setRepeat] = useState(0), [shuffle, setShuffle] = useState(false), [ab, setAb] = useState<number[]>([]);
++  const [scan, setScan] = useState(0), [slow, setSlow] = useState(false), [paused, setPaused] = useState(false), [failed, setFailed] = useState(false), [started, setStarted] = useState(false), [hint, setHint] = useState(true);
++  const [t, setT] = useState([0, 0]), [note, setNote] = useState<{ text: string; mode?: boolean } | null>(null), [awake, setAwake] = useState(1); // the time shows for a moment after every button
++  const v = useRef<HTMLVideoElement | null>(null), video = list[i], store = !!(video as { trailer?: boolean } | undefined)?.trailer;
++  const total = Number.isFinite(t[1]) && t[1] > 0 ? t[1] : video?.duration ?? 0, now = useRef({ total, ab, speed, slow, repeat }); now.current = { total, ab, speed, slow, repeat };
++
 +  useEffect(() => { if (!hint || !started) return; const k = setTimeout(() => setHint(false), 3500); return () => clearTimeout(k); }, [hint, started]);
-+  const total = Number.isFinite(t[1]) && t[1] > 0 ? t[1] : video?.duration ?? 0;
-+  useEffect(() => { setFailed(false); setPaused(false); setT([0, 0]); }, [i]);
++  useEffect(() => { setFailed(false); setStarted(false); setPaused(false); setScan(0); setSlow(false); setAb([]); setT([0, 0]); setAwake((n) => n + 1); }, [i]);
++  useEffect(() => { if (!awake || (!started && !failed)) return; const k = setTimeout(() => setAwake(0), 4000); return () => clearTimeout(k); }, [awake, started, failed]);
++  useEffect(() => { if (!note) return; const k = setTimeout(() => setNote(null), 2500); return () => clearTimeout(k); }, [note]);
++  const scanning = useRef(0); scanning.current = scan;
 +  useEffect(() => {
-+    const k = setInterval(() => { const e = v.current; if (!e) return; setT([e.currentTime, e.duration]); setPaused(e.paused && !e.ended && e.readyState > 1); if (e.playbackRate !== speed) e.playbackRate = speed; }, 250);
++    const k = setInterval(() => {
++      const e = v.current, { ab, speed, slow } = now.current;
++      if (!e || scanning.current) return;
++      if (ab.length === 2 && e.currentTime >= ab[1]) e.currentTime = ab[0];
++      setT([e.currentTime, e.duration]); setPaused(e.paused && !e.ended && e.readyState > 1);
++      const rate = slow ? 0.5 : speed; if (e.playbackRate !== rate) e.playbackRate = rate;
++    }, 200);
 +    return () => clearInterval(k);
-+  }, [speed]);
-+  useEffect(() => { if (!flash) return; const k = setTimeout(() => setFlash(0), 2500); return () => clearTimeout(k); }, [flash]);
-+  const go = (d: number) => { if (list[i + d]) { setI(i + d); playSound("move"); } };
-+  const seek = (d: number) => { const e = v.current; if (e) { e.currentTime = Math.max(0, Math.min((total || e.currentTime + d) - 0.3, e.currentTime + d)); setFlash(Date.now()); } };
-+  const toggle = () => { const e = v.current; if (!e) return; if (e.paused) void e.play().catch(() => {}); else e.pause(); setPaused(e.paused); setFlash(Date.now()); };
++  }, []);
++  // fast forward and reverse: a jump every quarter of a second, without sound
++  const playAfter = useRef(true);
++  useEffect(() => {
++    const e = v.current;
++    if (!scan || !e) return;
++    const release = holdVideoAudio(); // (no other music in between)
++    let at = e.currentTime;
++    playAfter.current = true; e.pause();
++    const k = setInterval(() => {
++      const end = now.current.total - 0.3;
++      at += Math.sign(scan) * SCAN[Math.abs(scan)] * 0.25;
++      if (at <= 0 || (end > 0 && at >= end)) { at = Math.max(0, Math.min(end, at)); setScan(0); }
++      if (!e.seeking) e.currentTime = at;
++      setT([at, e.duration]);
++    }, 250);
++    return () => { clearInterval(k); e.currentTime = Math.max(0, at); if (playAfter.current && e.isConnected) void e.play().catch(() => {}); release(); };
++  }, [scan]);
++
++  const say = (text: string, m?: boolean) => setNote({ text, mode: m });
 +  const close = () => { playSound("back"); onClose(i); };
++  const file = (d: number, sound = true) => { const k = shuffle && list.length > 1 ? (i + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length : i + d; if (!list[k]) return false; setI(k); if (sound) playSound("move"); return true; };
++  /** To the beginning first, then to the file before, as on the console. */
++  const previous = () => { if (v.current && t[0] > 3) { setScan(0); v.current.currentTime = 0; playSound("move"); } else file(-1); };
++  const seek = (to: number) => { const e = v.current; if (!e) return; setScan(0); e.currentTime = Math.max(0, total ? Math.min(total - 0.3, to) : to); setT([to, e.duration]); void e.play().catch(() => {}); setPaused(false); };
++  const play = () => { setScan(0); setSlow(false); void v.current?.play().catch(() => {}); setPaused(false); };
++  const pause = () => { playAfter.current = false; setScan(0); v.current?.pause(); setPaused(true); };
++  const toggle = () => (scan || slow || v.current?.paused ? play() : pause());
++  const wind = (d: number) => { const n = Math.sign(scan) === d ? (Math.abs(scan) % 3) + 1 : 1; setSlow(false); setScan(d * n); say(`${d > 0 ? "Forward" : "Reverse"} ${n}`); };
++  const slowly = () => { setScan(0); setSlow(true); void v.current?.play().catch(() => {}); setPaused(false); say("Slow Motion"); };
++  const step = () => { const e = v.current; if (!e) return; pause(); e.currentTime = Math.min(total ? total - 0.05 : Infinity, e.currentTime + 1 / 30); };
++  const faster = (d: number) => { const n = Math.round(Math.max(5, Math.min(20, speed * 10 + d))) / 10; if (n !== speed) setSpeed(n); };
++  const show = () => setInfo((x) => { try { localStorage.setItem(INFO, x ? "0" : "1"); } catch { /* until the next start */ } return !x; });
++  const resume = useRef(false), open = (p: "scenes" | "goto" | "help") => { resume.current = !v.current?.paused || !!scan; pause(); setPage(p); }, shut = () => { setPage(""); if (resume.current) play(); };
++  const canSearch = total >= 30 && !failed, loops = repeat || shuffle || ab.length;
++  const ended = () => { if (repeat === 1) return; if (store && list.length < 2) { if (!repeat) close(); return; } if (!file(1, false)) { if (repeat === 2) { if (i) setI(0); else seek(0); } else close(); } };
++
++  const key = (k: string) => <PadKey k={k} u={u} plain />;
 +  const ctl = useControlPanel([
 +    [
-+      { id: "start", label: "Play from the Beginning", icon: SYMBOL.repeat, run: () => { if (v.current) v.current.currentTime = 0; } },
-+      { id: "mode", label: `Screen Mode: ${["Normal", "Zoom", "Full Screen"][mode]}`, icon: SYMBOL.viewMode, run: () => setMode((mode + 1) % 3) },
-+      { id: "info", label: "Display", icon: SYMBOL.info, on: info, run: () => setInfo(!info) },
++      { id: "scenes", label: "Scene Search", hint: key("X"), icon: SYMBOL.scenes, off: !canSearch, run: () => open("scenes") },
++      { id: "goto", label: "Go To", icon: SYMBOL.goTo, off: !total, run: () => open("goto") },
++      { id: "audio", label: "Audio Options", icon: SYMBOL.note, off: true, run: () => {} },
++      { id: "subtitles", label: "Subtitle Options", icon: SYMBOL.subtitle, off: true, run: () => {} },
++      { id: "mode", label: "Screen Mode", icon: SYMBOL.viewMode, run: () => { const n = (mode + 1) % MODES.length; setMode(n); say(MODES[n], true); } },
++      { id: "info", label: "Display", icon: SYMBOL.display, on: info, run: show },
++      { id: "help", label: "Help", icon: SYMBOL.help, run: () => open("help") },
 +    ],
 +    [
-+      { id: "prev", label: "Previous", icon: SYMBOL.prev, off: i === 0, run: () => go(-1) },
-+      { id: "next", label: "Next", icon: SYMBOL.next, off: i === list.length - 1, run: () => go(1) },
-+      { id: "rew", label: "Fast Reverse", icon: SYMBOL.rewind, run: () => seek(-10) },
-+      { id: "ff", label: "Fast Forward", icon: SYMBOL.forward, run: () => seek(10) },
-+      { id: "play", label: "Play", icon: SYMBOL.play, on: !paused, run: () => { if (v.current?.paused) toggle(); } },
-+      { id: "pause", label: "Pause", icon: SYMBOL.pause, on: paused, run: () => { if (!v.current?.paused) toggle(); } },
-+      { id: "stop", label: "Stop", icon: SYMBOL.stop, run: close },
++      { id: "prev", label: "Previous", hint: key("L1"), icon: SYMBOL.prev, run: previous },
++      { id: "next", label: "Next", hint: key("R1"), icon: SYMBOL.next, off: !list[i + 1] && !shuffle, run: () => { file(1); } },
++      { id: "rew", label: "Fast Reverse", hint: key("◀"), icon: SYMBOL.rewind, run: () => wind(-1) },
++      { id: "ff", label: "Fast Forward", hint: key("▶"), icon: SYMBOL.forward, run: () => wind(1) },
++      { id: "slow", label: "Slow Motion", icon: SYMBOL.slow, on: slow, run: slowly },
++      { id: "frame", label: "Frame Advance", icon: SYMBOL.frame, run: step },
++      { id: "play", label: "Play", icon: SYMBOL.play, run: play },
++      { id: "faster", label: "Playback Speed (+)", hint: key("▲"), icon: SYMBOL.faster, off: speed >= 2, run: () => faster(1) },
++      { id: "slower", label: "Playback Speed (-)", hint: key("▼"), icon: SYMBOL.slower, off: speed <= 0.5, run: () => faster(-1) },
++      { id: "pause", label: "Pause", icon: SYMBOL.pause, run: toggle },
++      { id: "stop", label: "Stop", hint: key("B"), icon: SYMBOL.stop, run: close },
 +    ],
 +    [
-+      { id: "speed", label: `Playback Speed: ${speed}×`, icon: SYMBOL.clock, on: speed !== 1, run: () => setSpeed(speed === 1 ? 1.5 : speed === 1.5 ? 2 : speed === 2 ? 0.5 : 1) },
-+      { id: "repeat", label: repeat ? "Repeat: On" : "Repeat", icon: SYMBOL.repeat, w: 26, on: repeat, run: () => setRepeat(!repeat) },
-+      { id: "clear", label: "Clear", icon: SYMBOL.clear, w: 38, off: !repeat && speed === 1, run: () => { setRepeat(false); setSpeed(1); } },
++      { id: "ab", label: "A-B Repeat", icon: SYMBOL.ab, w: 28, on: !!ab.length, run: () => { const at = v.current?.currentTime ?? 0; if (ab.length === 1 && at > ab[0] + 0.5) { setAb([ab[0], at]); say("A-B Repeat"); } else if (ab.length === 2) { setAb([]); say("Repeat Off"); } else { setAb([at]); say("A-"); } } },
++      { id: "repeat", label: "Repeat", icon: SYMBOL.repeat, w: 26, on: !!repeat, run: () => { const n = (repeat + 1) % 3; setRepeat(n); say(REPEAT[n]); } },
++      { id: "shuffle", label: "Shuffle", icon: SYMBOL.shuffle, w: 38, on: shuffle, off: list.length < 2, run: () => { setShuffle(!shuffle); say(shuffle ? "Shuffle Off" : "Shuffle On"); } },
++      { id: "clear", label: "Clear", icon: SYMBOL.clear, w: 38, off: !loops, run: () => { setRepeat(0); setShuffle(false); setAb([]); say("Repeat Off"); } },
 +    ],
-+  ], "play", () => setPanel(false));
-+  const input = useRef<(b: string) => boolean>(() => true);
-+  input.current = (btn) => {
-+    if (btn === "l1" || btn === "l2") { go(-1); return true; }
-+    if (btn === "r1" || btn === "r2") { go(1); return true; }
-+    if (panel) return ctl.handle(btn);
-+    if (btn === "b") close();
++  ], "info", () => setPage(""));
++  const sub = useRef<(b: string) => void>(() => {}), hold = useRef<{ t?: ReturnType<typeof setTimeout> }>({});
++  useEffect(() => () => clearTimeout(hold.current.t), []);
++  const input = useRef<(b: string, again: boolean) => void>(() => {});
++  input.current = (btn, again) => {
++    if (page === "scenes" || page === "goto" || page === "help") { if (!(again && (btn === "a" || btn === "b" || btn === "x"))) sub.current(btn); return; }
++    setAwake((n) => n + 1);
++    if (btn === "b") { if (!again) { if (page) ctl.handle(btn); else close(); } return; }
++    if (btn === "l1" || btn === "r1") { if (!again) { if (btn === "l1") previous(); else file(1); } return; }
++    if (btn === "menu") { if (!again) toggle(); return; }
++    if (page) { ctl.handle(btn); return; }
++    if ((btn === "left" || btn === "right") && again) { // held: as long as the button is down
++      clearTimeout(hold.current.t); hold.current.t = setTimeout(() => (slow ? pause() : play()), 500);
++    } else if (btn === "left" || btn === "right") { clearTimeout(hold.current.t); if (btn === "right" && paused && !scan) slowly(); else wind(btn === "left" ? -1 : 1); }
++    else if (btn === "up" || btn === "down") faster(btn === "up" ? 1 : -1);
++    else if (again) return;
 +    else if (btn === "a") toggle();
-+    else if (btn === "left") seek(-10);
-+    else if (btn === "right") seek(10);
-+    else if (btn === "y" || btn === "menu") setPanel(true);
-+    return true;
++    else if (btn === "x") { if (canSearch) { playSound("select"); open("scenes"); } }
++    else if (btn === "y") { playSound("menu"); setPage("panel"); }
 +  };
-+  useEffect(() => pushModalInput((e) => input.current(e.btn)), []);
-+  const showTime = info || paused || !!flash || panel;
++  useEffect(() => pushModalInput((e) => { input.current(e.btn, e.repeat); return true; }), []);
++
++  const showTime = info || paused || !!scan || slow || !!awake || page === "scenes" || page === "goto";
++  const box = mode === 4 ? { left: (W - (H * 4) / 3) / 2, top: 0, width: (H * 4) / 3, height: H, objectFit: "fill" as const } : { left: 0, top: 0, width: W, height: H, objectFit: (["contain", "cover", "fill", "none"] as const)[mode] };
++  const common = { sound: true, loop: repeat === 1, videoRef: (e: HTMLVideoElement | null) => { v.current = e; }, onReady: () => setStarted(true), onNone: () => setFailed(true), onEnded: ended, style: { position: "absolute" as const, ...box } };
++  const sign = scan ? <>{scan > 0 ? SYMBOL.forward : SYMBOL.rewind}</> : paused ? SYMBOL.pause : slow ? SYMBOL.slow : SYMBOL.play, left = Math.max(0, total - t[0]);
 +  return (
 +    <div className="dht-psp-video" style={{ position: "absolute", inset: 0, zIndex: 40, background: "#000", overflow: "hidden" }}>
-+      {video && store && !failed && <TrailerVideo key={video.id} appid={video.appid} sound quality="high" loop={repeat} videoRef={(e) => { v.current = e; }} onReady={() => setStarted(true)} onNone={() => setFailed(true)} onEnded={() => { if (!repeat) close(); }} style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: (["contain", "cover", "fill"] as const)[mode] }} />}
-+      {store && !failed && !started && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}><Spinner size={26 * u} /></div>}
-+      {store && !panel && <div className="dht-psp-video-back" style={{ ...pspText, position: "absolute", left: 0, right: 0, bottom: 5 * u, display: "flex", justifyContent: "center", fontSize: 14 * u, opacity: hint || failed ? 1 : 0, transition: "opacity 300ms" }}><KeyHint k="B" label="Back" u={u} /></div>}
-+      {video && !store && !failed && <LocalVideoView key={video.id} video={video} sound loop={repeat} videoRef={(e) => { v.current = e; }} onNone={() => setFailed(true)} onEnded={() => { if (!repeat) { if (list[i + 1]) setI(i + 1); else close(); } }} style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: (["contain", "cover", "fill"] as const)[mode] }} />}
++      {video && !failed && (store ? <TrailerVideo key={video.id} appid={video.appid} quality="high" {...common} /> : <LocalVideoView key={video.id} video={video} {...common} />)}
++      {!failed && !started && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}><Spinner size={26 * u} /></div>}
 +      {failed && <div style={{ ...pspText, position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14 * u }}>{store ? "There is no trailer for this game." : "This video cannot be played."}</div>}
-+      {info && video && <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: 22 * u, background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", padding: `0 ${14 * u}px`, ...pspText, fontSize: 14.500 * u }}><span style={{ ...cut, flex: 1 }}>{nameOf(video)}</span><span>({i + 1}/{list.length})</span></div>}
-+      <div className="dht-psp-video-time" style={{ opacity: showTime ? 1 : 0, transition: "opacity 250ms", pointerEvents: "none" }}>
-+        <div style={{ position: "absolute", left: 15 * u, bottom: 4 * u, width: 21 * u, height: 16 * u, color: "#fff", filter: "drop-shadow(0 1px 2px rgba(0,0,0,.7))" }}>{paused ? SYMBOL.pause : SYMBOL.play}</div>
-+        <div style={{ ...pspText, position: "absolute", right: 6 * u, bottom: 16 * u, fontSize: 14.5 * u, lineHeight: 1.1 }}>{clock(t[0])} / {total ? clock(total) : "--:--"}</div>
-+        <div style={{ position: "absolute", right: 6 * u, bottom: 10 * u, width: 233 * u, height: 3 * u, background: "#fff" }}><div style={{ height: "100%", width: `${total ? Math.min(100, (t[0] / total) * 100) : 0}%`, background: "#3853d8" }} /></div>
-+      </div>
-+      {panel && ctl.view(u, { left: 173 * u, top: 48 * u, transform: "translateX(-50%)" })}
++      {page === "scenes" && <SceneSearch video={video} store={store} total={total} at={t[0]} W={W} H={H} u={u} input={sub} onAt={(x) => setT([x, total])} onPick={(x) => { setPage(""); seek(x); }} onClose={shut} />}
++      {(info || page === "scenes") && video && <TitleBar kind="video" name={nameOf(video)} right={video.created ? dateTime(video.created) : undefined} tint={tint} u={u} />}
++      {store && !page && <div className="dht-psp-video-back" style={{ ...pspText, position: "absolute", left: 0, right: 0, bottom: 34 * u, display: "flex", justifyContent: "center", fontSize: 14 * u, opacity: hint || failed ? 1 : 0, transition: "opacity 300ms" }}><KeyHint k="B" label="Back" u={u} /></div>}
++      {!failed && <div className="dht-psp-video-time" style={{ opacity: showTime ? 1 : 0, transition: "opacity 250ms", pointerEvents: "none", ...pspText }}>
++        <div style={{ position: "absolute", left: 14 * u, bottom: 3.5 * u, display: "flex", alignItems: "center", gap: 2 * u, visibility: page === "scenes" ? "hidden" : undefined }}>
++          <span style={{ width: (scan ? 22 : 18) * u, height: 18 * u, filter: "drop-shadow(0 1px 2px rgba(0,0,0,.7))" }}>{sign}</span>
++          {!!scan && <span style={{ width: 11 * u, height: 11 * u, borderRadius: "50%", background: "#fff", color: "#222", fontSize: 9.5 * u, lineHeight: `${11 * u}px`, fontWeight: 800, textAlign: "center", textShadow: "none" }}>{Math.abs(scan)}</span>}
++          {!scan && speed !== 1 && <span className="dht-psp-video-speed" style={{ fontSize: 12.5 * u }}>x{speed.toFixed(1)}</span>}
++        </div>
++        {total > 0 && <span className="dht-psp-video-left" style={{ position: "absolute", left: W - 304 * u, bottom: 18 * u, fontSize: 13 * u, lineHeight: 1.3 }}>-{longClock(left)}</span>}
++        <span className="dht-psp-video-clock" style={{ position: "absolute", right: 6 * u, bottom: 17.5 * u, fontSize: 15 * u, lineHeight: 1.3, padding: `0 ${2 * u}px`, background: "rgba(10,10,16,0.45)" }}><span style={{ color: BLUE }}>{longClock(t[0])}</span>/{total ? longClock(total) : "--:--:--"}</span>
++        <div style={{ position: "absolute", right: 6 * u, bottom: 10 * u, width: 298 * u, height: 4 * u, background: "linear-gradient(#fff, #cfcfcf)", boxShadow: "0 1px 3px rgba(0,0,0,.6)" }}><div style={{ height: "100%", width: `${total ? Math.min(100, (t[0] / total) * 100) : 0}%`, background: `linear-gradient(${BLUE}, #2a3fc0)` }} /></div>
++      </div>}
++      {note && !page.match(/scenes|help/) && <StatusBox {...note} u={u} />}
++      {page === "goto" && <GoTo total={total} at={t[0]} u={u} input={sub} onPick={(x) => { setPage(""); seek(x); }} onClose={shut} />}
++      {page === "help" && <VideoHelp backdrop={backdrop} tint={tint} u={u} H={H} input={sub} onClose={() => { setPage("panel"); if (resume.current) play(); }} />}
++      {page === "panel" && ctl.view(u, { left: 189.5 * u, top: 49 * u, transform: "translateX(-50%)" }, true)}
 +    </div>
 +  );
 +}
+diff --git a/src/themes/psp/videoPages.tsx b/src/themes/psp/videoPages.tsx
+new file mode 100644
+index 0000000..9edc026
+--- /dev/null
++++ b/src/themes/psp/videoPages.tsx
+@@ -0,0 +1,95 @@
++// The video player's own pages: Scene Search, Go To and the help (firmware 6.61, in its 480 × 272 units).
++import { ReactNode, useEffect, useRef, useState } from "react";
++import { LocalVideo, LocalVideoView, TrailerVideo } from "../../media";
++import { playSound } from "../../steam";
++import { longClock } from "./time";
++import { FADE_IN, FadeIn, KeyHint, PadKey, pspText } from "./ui";
++
++type Handler = { current: (btn: string) => void };
++const STEPS = [15, 30, 60, 120, 300, 600];
++const stepName = (s: number) => (s < 60 ? `${s} Second Intervals` : `${s / 60} Minute Intervals`);
++/** The pictures of a video at regular times; ✕ plays from the chosen one. A second, silent player finds them, one after the other. */
++export function SceneSearch({ video, store, total, at, W, H, u, input, onAt, onPick, onClose }: { video: LocalVideo; store: boolean; total: number; at: number; W: number; H: number; u: number; input: Handler; onAt: (t: number) => void; onPick: (t: number) => void; onClose: () => void }) {
++  const steps = STEPS.filter((s, i) => !i || total / s > 1), [step, setStep] = useState(() => { const i = steps.findIndex((s) => total / s <= 20); return i < 0 ? steps.length - 1 : i; });
++  const every = steps[step], count = Math.max(1, Math.ceil(total / every)), [i, setI] = useState(() => Math.min(count - 1, Math.floor(at / every)));
++  const helper = useRef<HTMLVideoElement | null>(null), [able, setAble] = useState(false), frames = useRef(new Map<number, HTMLCanvasElement>()), [, drawn] = useState(0);
++  useEffect(() => onAt(i * every), [i, every]);
++  useEffect(() => {
++    const v = helper.current;
++    if (!able || !v) return;
++    let on = true;
++    const next = () => { // the chosen one first, then its neighbours
++      if (!on) return;
++      const t = [0, 1, -1, 2, -2, 3].map((d) => i + d).filter((k) => k >= 0 && k < count).map((k) => k * every).find((x) => !frames.current.has(x));
++      if (t === undefined) return;
++      const take = () => {
++        if (!on) return;
++        const c = v.ownerDocument.createElement("canvas"); c.width = 240; c.height = Math.round(240 * (v.videoHeight / (v.videoWidth || 1) || 9 / 16));
++        c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
++        frames.current.set(t, c); drawn((n) => n + 1); next();
++      };
++      v.pause();
++      const want = Math.min(t + 0.05, Math.max(0, total - 0.3));
++      if (Math.abs(v.currentTime - want) < 0.02 && v.readyState > 1) take();
++      else { v.onseeked = () => { v.onseeked = null; take(); }; v.currentTime = want; }
++    };
++    next();
++    return () => { on = false; v.onseeked = null; };
++  }, [able, i, every]);
++  input.current = (b) => {
++    if (b === "b" || b === "x") { playSound("back"); onClose(); }
++    else if (b === "a") { playSound("select"); onPick(i * every); }
++    else if (b === "left" || b === "right") { const n = i + (b === "left" ? -1 : 1); if (n >= 0 && n < count) { setI(n); playSound("move"); } }
++    else if (b === "up" || b === "down") { const n = step + (b === "up" ? 1 : -1); if (steps[n]) { setStep(n); setI(Math.min(Math.ceil(total / steps[n]) - 1, Math.floor((i * every) / steps[n]))); playSound("move"); } }
++  };
++  const ready = () => { helper.current?.pause(); setAble(true); }, view = { videoRef: (e: HTMLVideoElement | null) => { helper.current = e; }, onReady: ready, style: { position: "absolute" as const, width: 2, height: 2, left: 0, top: 0, opacity: 0, transition: "none" } };
++  const cx = W / 2, cy = H / 2, arrow = (up: boolean, on: boolean) => <svg viewBox="0 0 10 6" width={8 * u} height={5 * u} style={{ display: "block", margin: "0 auto", opacity: on ? 1 : 0.25 }}><path fill="#fff" d={up ? "M5 0l5 6H0z" : "M0 0h10L5 6z"} /></svg>;
++  const side = (left: boolean) => <span style={{ width: 11 * u, height: 11 * u, borderRadius: "50%", background: "#333", boxShadow: `0 0 0 ${0.8 * u}px #aaa`, display: "inline-flex", alignItems: "center", justifyContent: "center" }}><svg viewBox="0 0 10 10" width={6 * u}><path fill="#fff" d={left ? "M8 0v10L2 5z" : "M2 0v10l6-5z"} /></svg></span>;
++  return (
++    <div className="dht-psp-scenes" style={{ position: "absolute", inset: 0, background: "#000", overflow: "hidden", animation: FADE_IN }}>
++      <FadeIn />
++      {store ? <TrailerVideo appid={video.appid} quality="low" loop={false} {...view} /> : <LocalVideoView video={video} sound={false} {...view} />}
++      <div style={{ ...pspText, position: "absolute", left: cx, top: cy - 66 * u, transform: "translate(-50%,-50%)", fontSize: 15.5 * u, textAlign: "center" }}>{arrow(true, step < steps.length - 1)}<div className="dht-psp-scenes-step" style={{ lineHeight: `${22 * u}px` }}>{stepName(every)}</div>{arrow(false, step > 0)}</div>
++      {Array.from({ length: 7 }, (_, k) => i + k - 3).filter((k) => k >= 0 && k < count).map((k) => { const on = k === i, w = (on ? 91 : 79) * u, h = (on ? 51 : 44) * u, c = frames.current.get(k * every); return (
++        <div key={`${every}/${k}`} data-selected={on} style={{ position: "absolute", left: cx + (k - i) * 123 * u, top: cy + 12 * u, width: w, height: h, transform: "translate(-50%,-50%)", transition: "left 160ms ease-out, width 160ms, height 160ms", outline: on ? `${Math.max(1, 0.8 * u)}px solid #ccc` : undefined, outlineOffset: 9 * u, background: "#161616" }}>
++          {c && <canvas width={c.width} height={c.height} ref={(e) => { e?.getContext("2d")?.drawImage(c, 0, 0); }} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", background: "#000" }} />}
++        </div>); })}
++      <div style={{ ...pspText, position: "absolute", left: cx, top: cy + 80 * u, transform: "translate(-50%,-50%)", fontSize: 15.5 * u, display: "flex", alignItems: "center", gap: 6 * u }}>{side(true)}Scene Search{side(false)}</div>
++    </div>
++  );
++}
++
++/** "Go To": the time is set digit by digit. */
++export function GoTo({ total, at, u, input, onPick, onClose }: { total: number; at: number; u: number; input: Handler; onPick: (t: number) => void; onClose: () => void }) {
++  const [d, setD] = useState(() => longClock(at).replace(/\D/g, "").split("").map(Number)), [n, setN] = useState(3), of = [6, 10, 6, 10, 6, 10];
++  const time = (x: number[]) => (x[0] * 10 + x[1]) * 3600 + (x[2] * 10 + x[3]) * 60 + x[4] * 10 + x[5], wrong = time(d) >= total;
++  input.current = (b) => {
++    if (b === "b") { playSound("back"); onClose(); }
++    else if (b === "a") { if (wrong) playSound("end"); else { playSound("select"); onPick(time(d)); } }
++    else if (b === "left" || b === "right") { const k = n + (b === "left" ? -1 : 1); if (k >= 0 && k < 6) { setN(k); playSound("move"); } }
++    else if (b === "up" || b === "down") { setD(d.map((x, k) => (k === n ? (x + (b === "up" ? 1 : of[k] - 1)) % of[k] : x))); playSound("move"); }
++  };
++  return (
++    <div className="dht-psp-goto" style={{ ...pspText, position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)", display: "flex", alignItems: "center", fontSize: 18 * u, padding: `${8 * u}px ${14 * u}px`, background: "rgba(20,20,20,0.7)", animation: FADE_IN }}>
++      <FadeIn />
++      {d.map((x, k) => <span key={k} style={{ display: "contents" }}>{k > 0 && k % 2 === 0 && ":"}<span data-selected={k === n} style={{ width: 12 * u, textAlign: "center", background: k === n ? "rgba(255,255,255,0.9)" : undefined, color: k === n ? "#222" : undefined, textShadow: k === n ? "none" : undefined }}>{x}</span></span>)}
++      <span style={{ opacity: wrong ? 0.5 : 1 }}>&nbsp;/ {longClock(total)}</span>
++    </div>
++  );
++}
++
++const HELP: [string, string][] = [["L1", "Previous"], ["R1", "Next"], ["X", "Scene Search"], ["B", "Stop"], ["A", "Play/Pause"], ["☰", "Play/Pause"], ["▶", "Fast Forward"], ["◀", "Fast Reverse"], ["▲", "Playback Speed (+)"], ["▼", "Playback Speed (-)"], ["Y", "Control Panel"]];
++/** What the buttons do. */
++export function VideoHelp({ backdrop, tint, u, H, input, onClose }: { backdrop: ReactNode; tint: string; u: number; H: number; input: Handler; onClose: () => void }) {
++  input.current = (b) => { if (b === "b" || b === "a") { playSound("back"); onClose(); } };
++  return (
++    <div className="dht-psp-videohelp" style={{ position: "absolute", inset: 0, zIndex: 3, background: "#000", overflow: "hidden", animation: FADE_IN }}>
++      <FadeIn />{backdrop}
++      <div style={{ ...pspText, position: "absolute", left: 0, right: 0, top: 0, height: 21.5 * u, display: "flex", alignItems: "center", gap: 8 * u, padding: `0 ${11 * u}px`, background: `rgba(${tint},0.6)`, fontSize: 15 * u }}><b>?</b>Video Help</div>
++      <div style={{ ...pspText, position: "absolute", left: "50%", top: H / 2 + 2 * u, transform: "translate(-50%,-50%)", display: "grid", gridTemplateColumns: `${28 * u}px auto`, columnGap: 6 * u, rowGap: 4.5 * u, alignItems: "center", fontSize: 14.5 * u }}>
++        {HELP.map(([k, what], i) => <span key={i} style={{ display: "contents" }}><span style={{ justifySelf: "end", display: "flex" }}><PadKey k={k} u={u} plain /></span><span>: {what}</span></span>)}
++      </div>
++      <KeyHint k="B" label="Back" u={u} style={{ ...pspText, position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: 5 * u, fontSize: 14 * u }} />
++    </div>
++  );
++}
+diff --git a/src/themes/psp/viewer.tsx b/src/themes/psp/viewer.tsx
+new file mode 100644
+index 0000000..8b56623
+--- /dev/null
++++ b/src/themes/psp/viewer.tsx
+@@ -0,0 +1,24 @@
++// What the video player and the photo viewer have in common (measured on firmware 6.61, in its 480 × 272 units).
++import type { ReactNode } from "react";
++import { SYMBOL } from "./controlPanel";
++import { cut, pspText } from "./ui";
++
++/** "Display": a bar at the upper edge with the name on the left and the date on the right. */
++export function TitleBar({ kind, name, right, tint, u }: { kind: "video" | "photo"; name: string; right?: ReactNode; tint: string; u: number }) {
++  return (
++    <div className="dht-psp-titlebar" style={{ ...pspText, position: "absolute", left: 0, right: 0, top: 0, height: 21.5 * u, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 4 * u, padding: `0 ${5.5 * u}px`, background: `rgba(${tint},0.55)`, fontSize: 15 * u }}>
++      <svg viewBox="0 0 24 24" width={18 * u} height={18 * u} style={{ flex: "none" }}>{kind === "video"
++        ? <path fill="#fff" fillRule="evenodd" d="M1 4h22v16H1zM3 6v2h2V6zM3 11v2h2v-2zM3 16v2h2v-2zM19 6v2h2V6zM19 11v2h2v-2zM19 16v2h2v-2zM7.500 6v5h9V6zM7.500 13v5h9v-5z" />
++        : <path fill="#fff" fillRule="evenodd" d="M2 7h5l1.500-3h7L17 7h5v13H2zM12 9a4.300 4.300 0 1 0 .01 0zM12 11.500a1.800 1.800 0 1 1-.01 0z" />}</svg>
++      <span style={{ ...cut, flex: 1, minWidth: 0 }}>{name}</span>
++      <span style={{ flex: "none", whiteSpace: "pre", display: "flex", alignItems: "center", gap: 5 * u }}>{right}</span>
++    </div>
++  );
++}
++
++/** What has just been changed ("Normal", "Forward 1"), at the lower left for a moment. */
++export const StatusBox = ({ text, mode, u, bottom = 29 }: { text: string; mode?: boolean; u: number; bottom?: number }) => (
++  <div className="dht-psp-status" style={{ ...pspText, position: "absolute", left: 5 * u, bottom: bottom * u, height: 16.5 * u, padding: `0 ${4 * u}px`, display: "flex", alignItems: "center", gap: 4 * u, background: "rgba(20,20,20,0.5)", fontSize: 14.5 * u, pointerEvents: "none" }}>
++    {mode && <span style={{ width: 13 * u, height: 13 * u }}>{SYMBOL.viewMode}</span>}{text}
++  </div>
++);
 diff --git a/src/themes/psp/volume.tsx b/src/themes/psp/volume.tsx
 new file mode 100644
 index 0000000..c33a2b2
@@ -7226,6 +7789,103 @@ index 0000000..5a8ca6f
 +  })()]);
 +  console.log("PASS PSP rows of other plugins");
 +} finally { await browser.close(); server.closeAllConnections(); server.close(); }
+diff --git a/tests/verify-psp-player.mjs b/tests/verify-psp-player.mjs
+new file mode 100644
+index 0000000..0c974be
+--- /dev/null
++++ b/tests/verify-psp-player.mjs
+@@ -0,0 +1,91 @@
++// The PSP home's video player and the publishing of screenshots. Build the preview first: node preview/build.mjs
++import assert from 'node:assert/strict';
++import { launch } from './browser.mjs';
++import { startPreviewServer } from '../preview/server.mjs';
++const { server, url } = await startPreviewServer(0);
++const browser = await launch(), errors = [], out = process.env.SHOTS;
++try {
++  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
++  p.setDefaultTimeout(8000); p.on('pageerror', (e) => errors.push(String(e)));
++  const shot = (n) => out && p.screenshot({ path: `${out}-${n}.png` }), key = async (k, ms = 250) => { await p.keyboard.press(k); await p.waitForTimeout(ms); };
++  // two seconds, recorded here, cut into head and body: a hundred bodies are a recording of 200 s in pieces, as Steam keeps them
++  await p.goto(url + '?theme=psp&embed=1');
++  const [init, chunk] = await p.evaluate(async () => {
++    const c = document.createElement('canvas'); c.width = 320; c.height = 180; const g = c.getContext('2d');
++    const r = new MediaRecorder(c.captureStream(15), { mimeType: 'video/webm;codecs=vp8' }), parts = []; r.ondataavailable = (e) => parts.push(e.data);
++    const done = new Promise((ok) => (r.onstop = ok)); r.start();
++    for (let i = 0; i < 30; i++) { g.fillStyle = `hsl(${200 + i * 3} 50% 30%)`; g.fillRect(0, 0, 320, 180); g.fillStyle = '#fff'; g.fillRect(i * 9, 80, 20, 20); await new Promise((ok) => setTimeout(ok, 66)); }
++    r.stop(); await done;
++    const all = new Uint8Array(await new Blob(parts).arrayBuffer()), at = all.findIndex((b, i) => b === 0x1f && all[i + 1] === 0x43 && all[i + 2] === 0xb6 && all[i + 3] === 0x75 && all[i + 4] === 1), size = all.slice(at + 5, at + 12).reduce((n, b) => n * 256 + b, 0); // (the index names the block, too: without a length)
++    const link = (b) => new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(new Blob([b])); });
++    return [await link(all.slice(0, at)), await link(all.slice(at, at + 12 + size))];
++  });
++  await p.addInitScript(([init, chunk]) => {
++    const st = () => ({ kind: 'video', mime: 'video/webm', codecs: 'vp8', init, chunks: Array(50).fill(chunk) });
++    window.__testVideos = { ok: true, videos: [{ id: 'long', kind: 'recording', name: '', appid: 0, created: 1790000000, duration: 200, size: 0, thumb: '', folder: 'video', parts: [{ streams: [st()], duration: 100 }, { streams: [st()], duration: 100 }] }] };
++    window.__sent = []; window.__answer = true;
++    (window.SteamClient ??= {}).Screenshots = { UploadLocalScreenshot: async (...a) => { window.__sent.push(a); await new Promise((r) => setTimeout(r, 300)); return window.__answer; }, GetLocalScreenshotByHandle: async () => ({ bUploaded: false }) };
++  }, [init, chunk]);
++  await p.goto(`${url}?theme=psp&h=800&still=1&embed=1`);
++  const sel = p.locator('.dht-xmb-item[data-selected="true"]'), cat = async (name) => { for (let i = 0; i < 9 && (await p.locator('.dht-xmb-cat[data-selected="true"], [data-category][data-selected="true"]').first().innerText().catch(() => '')) !== name; i++) await key('ArrowLeft', 200); };
++  await sel.waitFor(); await p.waitForTimeout(500); await key('ArrowUp', 100);
++  void cat;
++  const toColumn = async (text) => { for (let i = 0; i < 9; i++) await key('ArrowLeft', 60); await p.waitForTimeout(250); for (let i = 0; i < 9 && !text.test(await sel.innerText().catch(() => '')); i++) await key('ArrowRight', 300); assert.match(await sel.innerText(), text); };
++  const video = p.locator('.dht-psp-video video').first(), clock = async () => (await p.locator('.dht-psp-video-clock').innerText()).replace(/\s/g, ''), sec = (t) => t.split(':').reduce((a, x) => a * 60 + +x, 0), at = async () => sec((await clock()).split('/')[0]);
++  const label = () => p.locator('.dht-psp-panel-name').innerText(), status = () => p.locator('.dht-psp-status').innerText(), seen = () => p.locator('.dht-psp-video-time').evaluate((e) => e.style.opacity);
++  const to = async (row, name) => { for (let i = 0; i < 3; i++) await key('ArrowUp', 40); for (let i = 0; i < row; i++) await key('ArrowDown', 40); for (let i = 0; i < 11; i++) await key('ArrowLeft', 25); for (let i = 0; i < 11 && !(await label()).startsWith(name); i++) await key('ArrowRight', 40); assert.ok((await label()).startsWith(name), `${name}: ${await label()}`); };
++
++  await toColumn(/\d Video/); await key('Enter', 500); await key('Enter', 1200);
++  // how long it is and what is left are known at once, though only the first pieces are loaded
++  assert.match(await clock(), /^00:00:0\d\/00:03:20$/); assert.equal(await seen(), '1', 'the time shows at the start');
++  const left = sec((await p.locator('.dht-psp-video-left').innerText()).slice(1)); assert.ok(left >= 196 && left <= 200, `left: ${left}`);
++  assert.ok((await video.evaluate((v) => v.buffered.end(0))) < 60, 'not everything is loaded');
++  await p.waitForTimeout(4200); assert.equal(await seen(), '0', 'then only the video'); assert.equal(await p.locator('.dht-psp-titlebar').count(), 0);
++  // the control panel: "Display" is chosen first, and stays as it was left
++  await key('y', 400); assert.equal(await label(), 'Display'); await shot('panel'); await key('Enter', 300); assert.match(await p.locator('.dht-psp-titlebar').innerText(), /Steam[\s\S]*2026\//); await shot('display');
++  for (const [row, names] of [[0, ['Scene Search', 'Go To', 'Audio Options', 'Subtitle Options', 'Screen Mode', 'Display', 'Help']], [1, ['Previous', 'Next', 'Fast Reverse', 'Fast Forward', 'Slow Motion', 'Frame Advance', 'Play', 'Playback Speed (+)', 'Playback Speed (-)', 'Pause', 'Stop']], [2, ['A-B Repeat', 'Repeat', 'Shuffle', 'Clear']]]) for (const n of [names[0], names.at(-1)]) await to(row, n);
++  await to(0, 'Screen Mode'); await key('Enter'); assert.equal(await status(), 'Zoom'); assert.equal(await video.evaluate((v) => v.style.objectFit), 'cover'); for (let i = 0; i < 4; i++) await key('Enter', 120); assert.equal(await status(), 'Normal');
++  await to(1, 'Frame Advance'); await key('Enter', 400); const still = await video.evaluate((v) => v.currentTime); await key('Enter', 400); const one = (await video.evaluate((v) => v.currentTime)) - still; assert.ok(one > 0.02 && one < 0.05, `one picture: ${one}`);
++  await to(0, 'Help'); await key('Enter', 400); assert.match(await p.locator('.dht-psp-videohelp').innerText(), /Scene Search[\s\S]*Fast Forward/); await shot('help'); await key('Escape', 300); assert.equal(await p.locator('.dht-psp-panel').count(), 1);
++  await key('Escape', 300); assert.equal(await p.locator('.dht-psp-panel').count(), 0);
++  // ▲ ▼ change the speed, ▶ winds forward in three steps, ✕ plays on
++  await key('Enter', 300); if (await video.evaluate((v) => v.paused)) await key('Enter', 300);
++  await key('ArrowDown', 350); assert.equal(await p.locator('.dht-psp-video-speed').innerText(), 'x0.9'); assert.equal(await video.evaluate((v) => v.playbackRate), 0.9); await key('ArrowUp', 350); assert.equal(await p.locator('.dht-psp-video-speed').count(), 0);
++  const from = await at(); await key('ArrowRight', 1000); assert.equal(await status(), 'Forward 1'); await shot('forward'); const one1 = (await at()) - from; assert.ok(one1 >= 4 && one1 <= 16, `Forward 1: ${one1} s`);
++  await key('ArrowRight', 150); assert.equal(await status(), 'Forward 2'); await key('ArrowRight', 1200); assert.equal(await status(), 'Forward 3'); await key('Enter', 1500);
++  const far = await at(); assert.ok(far > 60 && far < 200, `far ahead: ${far}`); assert.equal(await video.evaluate((v) => v.paused), false); await p.waitForTimeout(1500); assert.ok((await at()) > far, 'it plays there, though it was not loaded');
++  // …and all the way back, to what has been dropped meanwhile
++  await key('ArrowLeft', 100); await key('ArrowLeft', 100); await key('ArrowLeft', 100); for (let i = 0; i < 40 && (await at()) > 0; i++) await p.waitForTimeout(200); await p.waitForTimeout(1800);
++  const near = await at(); assert.ok(near >= 1 && near < 15, `from the start again: ${near}`);
++  // Go To: digit by digit
++  await key('y', 300); await to(0, 'Go To'); await key('Enter', 400); const goto = p.locator('.dht-psp-goto'); await shot('goto'); await key('ArrowLeft', 80); await key('ArrowRight', 80); await key('ArrowUp', 100); await key('ArrowUp', 100); assert.match(await goto.innerText(), /3/); await key('Enter', 1500); assert.equal(await goto.count(), 0); const went = await at(); assert.ok(went >= 120 && went < 145, `Go To: ${went}`);
++  // Scene Search: pictures at equal distances, found by a second, silent player
++  await key('x', 1500); const scenes = p.locator('.dht-psp-scenes'); assert.match(await scenes.innerText(), /15 Second Intervals[\s\S]*Scene Search/); for (let i = 0; i < 25 && (await scenes.locator('canvas').count()) < 5; i++) await p.waitForTimeout(200); assert.ok((await scenes.locator('canvas').count()) >= 5, 'the pictures come'); await shot('scenes');
++  assert.ok(await scenes.locator('[data-selected="true"] canvas').evaluate((c) => { const d = c.getContext('2d').getImageData(10, 10, 1, 1).data; return d[2] > 40; }), 'a picture of the video');
++  await key('ArrowUp', 200); assert.match(await scenes.innerText(), /30 Second/); for (let i = 0; i < 7; i++) await key('ArrowLeft', 60); await key('ArrowRight', 100); await key('Enter', 1200); const scene = await at(); assert.ok(scene >= 30 && scene < 36, `the chosen scene: ${scene}`);
++  // A-B: the part between the two presses again and again
++  await key('y', 300); await to(2, 'A-B'); await key('Enter', 100); assert.equal(await status(), 'A-'); await p.waitForTimeout(1300); const a = await at(); await key('Enter', 100); await p.waitForTimeout(3500); assert.ok((await at()) <= a + 1, 'it stays in the part'); await to(2, 'Clear'); await key('Enter', 100); await key('Escape', 200);
++  await key('l', 10); await key('Escape', 500); assert.equal(await p.locator('.dht-psp-video').count(), 0);
++  // the menu of a video
++  await key('y', 500); const menu = p.locator('.dht-psp-menu, .dht-xmb-menu, [role="menu"]').first(); void menu; assert.match(await p.locator('body').innerText(), /Play[\s\S]*Information/); await key('ArrowDown', 150); await key('Enter', 500); assert.match(await p.locator('.dht-psp-info').innerText(), /Length\s+00:03:20/); await shot('vinfo'); await key('Escape', 400);
++  await key('Enter', 900); assert.equal(await p.locator('.dht-psp-titlebar').count(), 1, 'Display is remembered'); await key('Escape', 400);
++
++  // screenshots: the published one carries the sign, the others can be published
++  await key('Escape', 300); await toColumn(/\d Image/); await key('Enter', 500); await key('ArrowDown', 200); for (let i = 0; i < 9 && !/^[2-9] Images/m.test((await sel.innerText()).split('\n').at(-1)); i++) await key('ArrowDown', 200); await key('Enter', 500);
++  const sign = p.locator('.dht-xmb-label .dht-psp-published'); assert.equal(await sign.count(), 0); await key('ArrowDown', 300); assert.equal(await sign.count(), 1); await shot('row');
++  const rows = async () => (await p.locator('.dht-psp-options, .dht-psp-menupage, [class*="dht-psp-row"], [role="menuitem"]').allInnerTexts()).map((t) => t.trim()).filter(Boolean); void rows;
++  const pick = async (name) => { await key('y', 500); const all = p.getByText(name, { exact: true }); if (!(await all.count())) return false; for (let i = 0; i < 6; i++) { if ((await p.locator('[data-selected="true"]', { hasText: new RegExp(`^${name}$`) }).count()) || (await p.locator('[aria-selected="true"]', { hasText: new RegExp(`^${name}$`) }).count())) break; await key('ArrowDown', 120); } return true; };
++  assert.equal(await pick('Publish'), false, 'published already'); await key('Escape', 300);
++  assert.ok(await pick('Information')); await key('Enter', 500); assert.match(await p.locator('.dht-psp-info').innerText(), /Published\s+Public/); assert.equal(await p.locator('.dht-psp-info .dht-psp-published').count(), 1); await shot('pinfo'); await key('Escape', 400);
++  await key('ArrowUp', 300); assert.ok(await pick('Publish')); await shot('pmenu'); await key('Enter', 500);
++  const page = p.locator('.dht-psp-publish'), step = () => page.getAttribute('data-step'), chosen = () => page.locator('[data-selected="true"]').innerText();
++  assert.equal(await step(), 'who'); assert.equal(await chosen(), 'Public'); await shot('who'); await key('ArrowDown', 120); assert.equal(await chosen(), 'Friends Only'); await key('Enter', 300);
++  assert.equal(await step(), 'ask'); assert.match(await page.innerText(), /will be published[\s\S]*Friends Only/); assert.equal(await chosen(), 'No'); await shot('ask'); await key('Enter', 300); assert.equal(await step(), 'who'); assert.deepEqual(await p.evaluate(() => window.__sent), [], 'nothing is sent without Yes');
++  await key('Enter', 300); await p.evaluate(() => { window.__answer = false; }); await key('ArrowLeft', 120); await key('Enter', 150); assert.equal(await step(), 'busy'); await p.waitForTimeout(500); assert.equal(await step(), 'failed'); assert.match(await page.innerText(), /could not be published/); await shot('failed'); await key('Escape', 400); assert.equal(await sign.count(), 0);
++  await p.evaluate(() => { window.__answer = true; window.__sent = []; }); assert.ok(await pick('Publish')); await key('Enter', 400); await key('ArrowDown', 100); await key('Enter', 300); await key('ArrowLeft', 100); await key('Enter', 700); assert.equal(await step(), 'done'); await shot('done');
++  const sent = await p.evaluate(() => window.__sent); assert.equal(sent.length, 1); assert.equal(typeof sent[0][0], 'string'); assert.deepEqual(sent[0].slice(1), [1, 4]); await key('Escape', 400); assert.equal(await page.count(), 0); assert.equal(await sign.count(), 1, 'the sign is there at once');
++  // the viewer: name, number and date at the top, "Publish" in its control panel
++  await key('Enter', 700); await key('y', 400); assert.equal(await label(), 'View Mode'); await key('ArrowLeft', 100); assert.equal(await label(), 'Published'); await key('ArrowRight', 60); await key('ArrowRight', 100); assert.equal(await label(), 'Display'); await key('Enter', 300); assert.match(await p.locator('.dht-psp-titlebar').innerText(), /\(1\/\d\)/); assert.equal(await p.locator('.dht-psp-titlebar .dht-psp-published').count(), 1); await shot('viewer');
++  assert.deepEqual(errors, []); console.log('PASS PSP video player, publishing screenshots');
++} catch (e) { if (out) for (const c of browser.contexts()) for (const q of c.pages()) await q.screenshot({ path: `${out}-error.png` }); console.log(errors); throw e;
++} finally { await browser.close(); server.closeAllConnections?.(); server.close(); }
 diff --git a/tests/verify-psp-polite.mjs b/tests/verify-psp-polite.mjs
 new file mode 100644
 index 0000000..2720ae7

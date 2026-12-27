@@ -50,7 +50,8 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
 - backgrounds for newer games too (Steam keeps them at addresses only its own data knows), and pictures cropped around their title and
   characters instead of in the middle
 - the soft white glow behind the selected icon, 0.6 s in and 0.6 s out
-- **Photo**: screenshots by game, with thumbnails, a full-screen viewer and its control panel (△): zoom, turn, slideshow
+- **Photo**: screenshots by game, with thumbnails, a full-screen viewer and its control panel (△): zoom, turn, slideshow.
+  △ on a screenshot → Publish puts it on your Steam profile, after asking who can see it; published ones carry a cloud
 - **Music**: albums and numbered tracks, and the console's player with its control panel (△): shuffle, repeat, crossfade
 - **PlayStation Network → PlayStation Store**: the PSP's store page as it looked in 2010, filled with the Steam Store (new releases, top
   sellers, offers, your wishlist, search, prices, screenshots); **What's New** lists the news of the games you
@@ -62,8 +63,9 @@ ThemeHub's PSP home, reworked against the real menu of firmware 6.61:
   In a game's list the earned ones come first, the most common at the top; □ leaves only those not earned yet, and △ picks one achievement set (the base game, each expansion) when it has several.
 - **Few requests to Steam**: rarity, sets, news and artwork addresses are asked for one after the other with pauses, kept for a while,
   and not at all for some time if Steam says it was too much
-- **Video** with the console's list and player: ✕ pauses, left / right skip ten seconds, △ opens the control panel (screen mode, speed,
-  repeat, display)
+- **Video** with the console's list and player, its buttons and its control panel after firmware 6.61: elapsed time and length (and what is
+  left), left / right wind back and forward in three speeds, up / down change the speed, □ is Scene Search, △ the control panel with
+  Go To, screen mode, frame advance, A-B repeat, help and more
 - **Settings** sorted like the console's, each with its value on the right; colours change while you move through them
 - **Information** (△ on a game) as the console's own page: play time, last played, size
 - **System Information** and **Battery Information** as on the console: software version, nickname, MAC address; charge, hours left
