@@ -627,7 +627,7 @@ index 401e333..4cd8aee 100644
  }
  
 diff --git a/src/themes/Xmb.tsx b/src/themes/Xmb.tsx
-index c51796f..835ffc4 100644
+index c51796f..adff6c7 100644
 --- a/src/themes/Xmb.tsx
 +++ b/src/themes/Xmb.tsx
 @@ -1,3 +1,4 @@
@@ -2139,7 +2139,7 @@ index c51796f..835ffc4 100644
 -        {downloads.running && <XmbBusy W={W} H={H} art={art} />}
 -        {variant === "psp" && <XmbMusicScreen W={W} H={H} art={art} />}
 -        <MenuView menu={menu} variant={variant === "psp" ? "psp" : "xmb"} art={variant === "psp" && fx.visuals ? { panel: rawSkin?.visuals?.optionMenu, focus: rawSkin?.visuals?.menuFocus } : undefined} />
-+        {fetching && <XmbBusy W={W} H={H} art={art} />}
++        {(downloads.running || theirs.some((d) => d.state === "active" && !d.elsewhere)) && <XmbBusy W={W} H={H} art={art} />}
 +        {variant === "psp" && (stockLook ? <PspMusicScreen W={W} H={H} u={nat} badge={rgb(palette.grid[1])} /> : <XmbMusicScreen W={W} H={H} art={art} />)}
 +        {stockLook && !musicOpen && !viewer && !storeOpen && !playing && !infoPage && !doomed && !profile && !library && <PspOptionsHint key={`${columnKey}/${sel}`} u={nat} on={!!cur?.game || !!cur?.track} away={menu.isOpen || !!choice} />}
 +        {jumped && !panelOpen && !covered && <JumpLetter key={jumped.n} label={jumped.now} u={nat} H={H} fade={s.animations} />}
@@ -4367,10 +4367,10 @@ index 0000000..c94e739
 +}
 diff --git a/src/themes/psp/partners.ts b/src/themes/psp/partners.ts
 new file mode 100644
-index 0000000..9591dd6
+index 0000000..77a06cf
 --- /dev/null
 +++ b/src/themes/psp/partners.ts
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,86 @@
 +// Other Decky plugins in the menu: one that brings a page of its own gets a row under the PlayStation Store, and its downloads are
 +// listed with Steam's. They share this window, so a plugin only puts itself into the map and says so with an event:
 +//   (globalThis.__pspXmbPartners ??= new Map()).set("my-plugin", partner); dispatchEvent(new Event("psp-xmb-partners"));
@@ -4390,6 +4390,7 @@ index 0000000..9591dd6
 +  rate?: number; // bytes per second
 +  secondsLeft?: number;
 +  images?: string[]; // the first one that loads is shown
++  elsewhere?: boolean; // another machine is at it: the menu does not turn its busy sign for that
 +}
 +export interface Partner {
 +  label: string;
@@ -4417,7 +4418,7 @@ index 0000000..9591dd6
 +      partners.push([id, p]);
 +      try {
 +        for (const d of p.downloads?.() ?? []) if (d && text(d.id) && STATES.includes(d.state))
-+          downloads.push({ id: d.id, key: `${id}/${d.id}`, from: p, name: text(d.name) || "Unknown", state: d.state, step: text(d.step), error: text(d.error), progress: Math.min(1, num(d.progress)), bytes: num(d.bytes), total: num(d.total), rate: num(d.rate), secondsLeft: num(d.secondsLeft), images: (Array.isArray(d.images) ? d.images : []).filter((x) => /^https:\/\//.test(text(x))) });
++          downloads.push({ id: d.id, key: `${id}/${d.id}`, from: p, name: text(d.name) || "Unknown", state: d.state, step: text(d.step), error: text(d.error), progress: Math.min(1, num(d.progress)), bytes: num(d.bytes), total: num(d.total), rate: num(d.rate), secondsLeft: num(d.secondsLeft), elsewhere: d.elsewhere === true, images: (Array.isArray(d.images) ? d.images : []).filter((x) => /^https:\/\//.test(text(x))) });
 +      } catch (e) { console.error("[psp-xmb] downloads of", id, e); }
 +    }
 +  } catch (e) { console.error("[psp-xmb] partners", e); }
