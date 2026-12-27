@@ -1,5 +1,5 @@
 // Keeps the short, small trailers that play inside game icons on the device, so that they start at once and are downloaded only once.
-// A quiet background job fetches them ahead of time: one small piece after another, with pauses, only while the home is on the screen.
+// A quiet background job fetches their beginnings ahead of time; the rest comes while one watches and is the first to go when space runs out: one small piece after another, with pauses, only while the home is on the screen.
 import type { Game } from "./library";
 
 const STORE = "dht-trailers-v1", INDEX = "dht-trailer-index-v1", INFO = "dht-trailer-info-v1";
@@ -7,12 +7,12 @@ const STORE = "dht-trailers-v1", INDEX = "dht-trailer-index-v1", INFO = "dht-tra
 export const CACHE_LIMITS = [100, 300, 500, 1000];
 const DAY = 86400_000;
 const g = globalThis as any;
-interface Entry { size: number; used: number; full?: boolean; none?: number }
+interface Entry { size: number; rest?: number /* of `size`: what comes after the beginning */; used: number; full?: boolean; none?: number }
 const read = <T,>(k: string): Record<string, T> => { try { return JSON.parse(localStorage.getItem(k) ?? "{}") ?? {}; } catch { return {}; } };
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full: only the speed is lost */ } };
 let index = read<Entry>(INDEX);
 const infos = read<{ at: number; v: unknown }>(INFO);
-const name = (appid: number, url: string) => `https://dht.invalid/${appid}/${encodeURIComponent(url.replace(/\?.*$/, ""))}`;
+const name = (appid: number, url: string, rest = false) => `https://dht.invalid/${appid}/${rest ? "rest/" : ""}${encodeURIComponent(url.replace(/\?.*$/, ""))}`;
 const box = () => (typeof caches === "undefined" ? Promise.reject(new Error("no storage")) : caches.open(STORE));
 export const trailerCacheOn = () => { try { return localStorage.getItem("dht-trailer-cache") !== "off"; } catch { return false; } };
 export function setTrailerCache(on: boolean) {
@@ -37,12 +37,14 @@ export function trailerInfo<T>(appid: number): T | null | undefined {
 export function rememberTrailer(appid: number, v: unknown) { infos[appid] = { at: Date.now(), v }; write(INFO, infos); }
 
 async function room(keep: number) {
-  while (trailerCacheSize() > trailerLimit() * 1e6) { // the one not seen for the longest time goes first
-    const old = Object.entries(index).filter(([k, e]) => +k !== keep && e.size).sort((a, b) => a[1].used - b[1].used)[0];
+  while (trailerCacheSize() > trailerLimit() * 1e6) { // the one not seen for the longest time goes first, and beginnings only when nothing else is left
+    const others = Object.entries(index).filter(([k, e]) => +k !== keep && e.size).sort((a, b) => a[1].used - b[1].used);
+    const long = others.find(([, e]) => e.rest), old = long ?? others[0];
     if (!old) return;
     const c = await box();
-    for (const r of await c.keys()) if (r.url.startsWith(`https://dht.invalid/${old[0]}/`)) await c.delete(r);
-    delete index[old[0]];
+    for (const r of await c.keys()) if (r.url.startsWith(`https://dht.invalid/${old[0]}/${long ? "rest/" : ""}`)) await c.delete(r);
+    if (long) { long[1].size -= long[1].rest!; delete long[1].rest; }
+    else delete index[old[0]];
   }
 }
 /** Written down once a minute at most: the theme is loaded anew on every return to the home. */
@@ -50,10 +52,10 @@ function used(appid: number) {
   const e = index[appid], now = Date.now();
   if (e && now - e.used > 60_000) { e.used = now; write(INDEX, index); }
 }
-/** A piece of a trailer: from the device, otherwise from Steam (and then kept). */
-export async function cachedPiece(appid: number, url: string, get: (url: string) => Promise<ArrayBuffer>): Promise<ArrayBuffer> {
+/** A piece of a trailer: from the device, otherwise from Steam (and then kept). `rest`: it comes after the beginning. */
+export async function cachedPiece(appid: number, url: string, get: (url: string) => Promise<ArrayBuffer>, rest = false): Promise<ArrayBuffer> {
   if (!trailerCacheOn()) return get(url);
-  const key = name(appid, url);
+  const key = name(appid, url, rest);
   try {
     const hit = await (await box()).match(key);
     if (hit) { used(appid); return await hit.arrayBuffer(); }
@@ -63,7 +65,8 @@ export async function cachedPiece(appid: number, url: string, get: (url: string)
   try {
     await (await box()).put(key, new Response(data.slice(0)));
     const e = (index[appid] ??= { size: 0, used: 0 });
-    e.size += data.byteLength; e.used = Date.now();
+    e.size += data.byteLength; if (rest) e.rest = (e.rest ?? 0) + data.byteLength;
+    e.used = Date.now();
     await room(appid);
     write(INDEX, index);
   } catch { /* no space left on the device: play it anyway */ }

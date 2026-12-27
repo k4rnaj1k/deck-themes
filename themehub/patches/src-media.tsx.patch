@@ -1,7 +1,7 @@
 Trailers: kept on the device and fetched ahead, jumps and total length for the player. Screenshots: whether they are published.
 
 diff --git a/src/media.tsx b/src/media.tsx
-index 5c241a8..a755ccd 100644
+index 5c241a8..ed9b47a 100644
 --- a/src/media.tsx
 +++ b/src/media.tsx
 @@ -2,6 +2,8 @@
@@ -83,7 +83,7 @@ index 5c241a8..a755ccd 100644
    }
    trailerCache.set(appid, t);
    return t;
-@@ -151,20 +174,26 @@ export interface PlanStream {
+@@ -151,20 +174,30 @@ export interface PlanStream {
    codecs: string;
    urls: string[];
    inits?: Set<number>; // indexes in `urls` that are init segments (besides 0)
@@ -94,15 +94,19 @@ index 5c241a8..a755ccd 100644
    fetch: (url: string) => Promise<ArrayBuffer>;
    sequence?: boolean; // ignore the segments' own timestamps (Steam recordings start mid-timeline)
 +  total?: number; // seconds, known before everything is loaded
++  whole?: boolean; // small enough to stay loaded, so that it starts over without a pause
  }
  
 -async function trailerPlan(appid: number, sound: boolean, seconds: number | undefined, quality: "low" | "high"): Promise<Plan | null> {
 -  const t = await getTrailer(appid);
++/** How much of an icon's trailer is fetched ahead of time, in seconds; the rest is loaded while it plays. */
++const BEGINNING = 18;
 +async function trailerPlan(appid: number, sound: boolean, seconds: number | undefined, quality: "low" | "high", ahead = false): Promise<Plan | null> {
 +  const t = await getTrailer(appid, ahead);
 +  // the short ones in icons stay on the device; a whole trailer is only watched
 +  const keep = quality === "low" && !!seconds && !previewTrailer;
-+  const get = keep ? (url: string) => cachedPiece(appid, url, (u) => { if (!ahead) trailerWanted(); return getBytes(u); }) : getBytes;
++  const later = new Set<string>(); // what comes after the beginning
++  const get = keep ? (url: string) => cachedPiece(appid, url, (u) => { if (!ahead) trailerWanted(); return getBytes(u); }, later.has(url)) : getBytes;
    if (!t) return null;
    let mpd: Mpd | null = null;
    try {
@@ -114,7 +118,7 @@ index 5c241a8..a755ccd 100644
      mpd = null;
    }
    if (!mpd) return null;
-@@ -173,12 +202,17 @@ async function trailerPlan(appid: number, sound: boolean, seconds: number | unde
+@@ -173,12 +206,18 @@ async function trailerPlan(appid: number, sound: boolean, seconds: number | unde
    const vrep = quality === "high" ? mpd.video[mpd.video.length - 1] : mpd.video.find((r) => r.height >= 340) ?? mpd.video[0];
    const count = Math.max(1, Math.ceil(Math.min(seconds ?? mpd.total, mpd.total || 9999) / mpd.segSeconds));
    const urls = (rep: Rep) => [base + fill(mpd!.init, rep.id) + q, ...Array.from({ length: count }, (_, i) => base + fill(mpd!.media, rep.id, mpd!.start + i) + q)];
@@ -124,19 +128,20 @@ index 5c241a8..a755ccd 100644
 +  const at = [0, ...Array.from({ length: count }, (_, i) => i * mpd!.segSeconds)];
 +  const streams: PlanStream[] = [{ kind: "video", mime: "video/mp4", codecs: vrep.codecs, urls: urls(vrep), at }];
 +  if (sound && mpd.audio) streams.push({ kind: "audio", mime: "audio/mp4", codecs: mpd.audio.codecs, urls: urls(mpd.audio), at });
-+  return { streams, fetch: get, total: seconds ? undefined : mpd.total };
++  for (const st of streams) st.urls.forEach((u, i) => { if (i && at[i] >= BEGINNING) later.add(u); });
++  return { streams, fetch: get, total: seconds ? undefined : mpd.total, whole: !!seconds && quality === "low" };
  }
  
 -const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-+/** Fetches the icons' trailers ahead of time, slowly, while `free()`. */
-+export function cacheTrailers(games: Game[], sound: boolean, seconds: number, free: () => boolean): () => void {
++/** Fetches the beginnings of the icons' trailers ahead of time, slowly, while `free()`. */
++export function cacheTrailers(games: Game[], sound: boolean, free: () => boolean): () => void {
 +  if (previewTrailer) return () => {};
-+  return startTrailerJob(games, free, async (appid) => (await trailerPlan(appid, sound, seconds, "low", true))?.streams.flatMap((s) => s.urls) ?? null, getBytes);
++  return startTrailerJob(games, free, async (appid) => (await trailerPlan(appid, sound, BEGINNING, "low", true))?.streams.flatMap((s) => s.urls) ?? null, getBytes);
 +}
  
  /**
   * <video> fed segment by segment. Loads ahead of the playhead (not the whole
-@@ -218,6 +252,12 @@ export function SegmentVideo({
+@@ -218,6 +257,12 @@ export function SegmentVideo({
      if (!video) return;
      let dead = false;
      let url = "";
@@ -149,13 +154,14 @@ index 5c241a8..a755ccd 100644
      setReady(false);
      const none = () => !dead && cb.current.onNone?.();
      (async () => {
-@@ -241,10 +281,12 @@ export function SegmentVideo({
+@@ -241,10 +286,12 @@ export function SegmentVideo({
        video.src = url;
        await new Promise((res) => ms.addEventListener("sourceopen", res, { once: true }));
        if (dead) return;
 +      if (p.total) ms.duration = p.total; // otherwise the length is only known once everything is loaded
        const AHEAD = 40; // seconds buffered ahead of the playhead
-       const KEEP = 60; // seconds kept behind it
+-      const KEEP = 60; // seconds kept behind it
++      const KEEP = p.whole ? Infinity : 60; // seconds kept behind it
 +      const complete = new Set<PlanStream>();
        const feed = async (st: PlanStream) => {
 -        const sb = ms.addSourceBuffer(type(st));
@@ -163,7 +169,7 @@ index 5c241a8..a755ccd 100644
          if (p!.sequence) sb.mode = "sequence";
          const wait = () =>
            new Promise<void>((res, rej) => {
-@@ -266,28 +308,68 @@ export function SegmentVideo({
+@@ -266,28 +313,68 @@ export function SegmentVideo({
            sb.appendBuffer(buf);
            await w;
          };
@@ -240,7 +246,7 @@ index 5c241a8..a755ccd 100644
              // recordings can start mid-timeline: jump to the first frame
              if (sb.buffered.length && sb.buffered.start(0) > video.currentTime + 0.1) video.currentTime = sb.buffered.start(0);
              setReady(true);
-@@ -299,17 +381,19 @@ export function SegmentVideo({
+@@ -299,17 +386,19 @@ export function SegmentVideo({
                  video.play?.().catch(() => {});
                });
            }
@@ -261,7 +267,7 @@ index 5c241a8..a755ccd 100644
        try {
          video.pause();
          video.removeAttribute("src");
-@@ -352,11 +436,13 @@ export function TrailerVideo({
+@@ -352,11 +441,13 @@ export function TrailerVideo({
    loop = true,
    quality = "low",
    style,
@@ -275,7 +281,7 @@ index 5c241a8..a755ccd 100644
    sound?: boolean;
    seconds?: number;
    loop?: boolean;
-@@ -373,6 +459,7 @@ export function TrailerVideo({
+@@ -373,6 +464,7 @@ export function TrailerVideo({
        muted={!sound}
        loop={loop}
        style={style}
@@ -283,7 +289,7 @@ index 5c241a8..a755ccd 100644
        onReady={onReady}
        onEnded={onEnded}
        onNone={onNone}
-@@ -440,20 +527,25 @@ async function localBytes(url: string): Promise<ArrayBuffer> {
+@@ -440,20 +532,25 @@ async function localBytes(url: string): Promise<ArrayBuffer> {
  
  export function recordingPlan(v: LocalVideo, sound: boolean): Plan | null {
    const out: PlanStream[] = [];

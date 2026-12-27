@@ -89,7 +89,7 @@ export function pspSettings(c: SettingsContext): XItem[] {
         const again = c.cacheChanged, mb = (n: number) => (n < 1000 ? `${n} MB` : `${n / 1000} GB`);
         return [
           { key: "vc-on", label: "Save Videos", icon, set: true, help: "Off also deletes the saved videos.", ...onOff(trailerCacheOn, (v) => { setTrailerCache(v); again(); }) },
-          { key: "vc-ahead", label: "Download in Advance", icon, set: true, help: "Downloads slowly while the menu is not in use.", ...onOff(trailersAhead, (v) => { setTrailersAhead(v); again(); }) },
+          { key: "vc-ahead", label: "Download in Advance", icon, set: true, help: "Downloads their beginnings while the menu is not in use.", ...onOff(trailersAhead, (v) => { setTrailersAhead(v); again(); }) },
           { key: "vc-limit", label: "Maximum Size", icon, set: true, help: "The oldest videos are deleted first.", value: () => mb(trailerLimit()), choice: (): PspChoice => ({ options: CACHE_LIMITS.map((n) => ({ label: mb(n) })), value: CACHE_LIMITS.indexOf(trailerLimit()), pick: (i) => { void setTrailerLimit(CACHE_LIMITS[i]).then(again); } }) },
           { key: "vc-clear", label: "Delete Video Cache", icon, set: true, value: () => fmtSize(trailerCacheSize()) || "Empty", action: () => c.show({ rows: [], question: { text: "Do you want to delete the saved videos?", done: "The video cache has been deleted.", run: () => { clearTrailerCache(); again(); } } }) },
         ];

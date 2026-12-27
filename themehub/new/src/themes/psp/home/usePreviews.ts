@@ -52,7 +52,7 @@ export function usePreviews({ api, s, stockLook, mark, downloads, theirsRef, cac
   const pressed = useRef(0); // nothing is fetched ahead while the menu is in use
   const shown = useThemeActive(), quiet = useRef<() => boolean>(() => true);
   quiet.current = () => shown && Date.now() - pressed.current > 12_000 && !api.busy && !downloads.running && !theirsRef.current.some((d) => d.state === "active") && !mark.current?.ownerDocument.hidden && navigator.onLine !== false && !(globalThis as any).DFL?.Router?.MainRunningApp;
-  useEffect(() => (stockLook && s.trailers.preview ? cacheTrailers(api.lib.games, s.trailers.sound, 18, () => quiet.current()) : undefined), [stockLook, s.trailers.preview, s.trailers.sound, api.lib.games, cacheRun]);
+  useEffect(() => (stockLook && s.trailers.preview ? cacheTrailers(api.lib.games, s.trailers.sound, () => quiet.current()) : undefined), [stockLook, s.trailers.preview, s.trailers.sound, api.lib.games, cacheRun]);
 
   const passing = useJustMoved(cur?.key ?? "", 150); // still scrolling: Steam is asked for the details of a game one stays on
   const curArt = usePspArt(cur?.game, stockLook, !passing);

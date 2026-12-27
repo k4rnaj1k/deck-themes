@@ -67,7 +67,7 @@ export function rowPictures({ s, stockLook, L, fx, vis, skinIcon, nat, previewKe
           {vis("defaultThumb") && <img src={vis("defaultThumb")} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />}
           {stockLook ? <PspGameIcon g={it.game} /> : <GameArt g={it.game} kind="landscape" style={{ width: "100%", height: "100%", position: "relative" }} />}
           {/* like the console's animated icons: after resting on a game, its trailer plays inside the icon */}
-          {selected && previewKey === it.key && !covered && <TrailerVideo appid={it.game.appid} seconds={18} sound={s.trailers.sound} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
+          {selected && previewKey === it.key && !covered && <TrailerVideo appid={it.game.appid} seconds={120} sound={s.trailers.sound} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
         </div>
       );
     if (it.video)
